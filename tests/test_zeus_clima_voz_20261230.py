@@ -23,4 +23,22 @@ def test_voz_aparelho_avanca_e_antonio_reserva():
 
 def test_clima_retry_cliente_e_loader_v112():
     assert "conversa_retry_local" in JS
-    assert "VERSAO_FIX='112'" in LOADER
+    assert "VERSAO_FIX='113'" in LOADER
+
+
+def test_erro_nao_conta_como_respondido():
+    # bronca de repeticao so apos entrega com sucesso
+    assert "normP===ultimaPerguntaRespondida" in JS
+    assert "limparRespondidaSe(texto)" in JS
+    assert "marcarRespondida(texto)" in JS
+
+def test_pagina_direta_sem_token_sem_ponte_morta():
+    assert "erroSemToken:true" in JS
+    assert "Math.max(tetoMs||9000,45000)" not in JS
+    assert "tetoMs:12000" in JS
+
+def test_clima_prazo_duro_e_log_chegada():
+    assert "clima direto chegou" in SERV
+    assert "_th_clima.join(6.0)" in SERV
+    assert '"acao": "clima_erro"' in SERV
+    assert "auth 403 rota=" in SERV

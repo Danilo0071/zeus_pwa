@@ -12403,7 +12403,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=113#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"

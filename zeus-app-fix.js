@@ -1601,7 +1601,7 @@
   }
   function esperarPedido(pid,texto,estado,entregar,desistir,turno){
     var st=(estado&&typeof estado==='object')?estado:{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:''};
-    function restante(){return PEDIDO_TETO_MS-(Date.now()-st.inicio);}
+    function restante(){return (st.tetoMs||PEDIDO_TETO_MS)-(Date.now()-st.inicio);}
     function sair(outcome){
       if(outcome==='deadline_exceeded'||outcome==='transport_error'){
         if(!st.descartou){st.descartou=true;descartarPedido(pid,turno);}}
@@ -1652,7 +1652,7 @@
   function conversaStreamlit(texto,tetoMs){
     return new Promise(function(res){
       var id=novoTurnoId();
-      var teto=Math.max(tetoMs||9000,45000);
+      var teto=Math.min(Math.max(tetoMs||9000,1000),20000); /* sem piso de 45s: ponte morta nao segura a pergunta */
       var timer=setTimeout(function(){delete _ponteStreamlit[id];res(null);},teto);
       _ponteStreamlit[id]=function(r){clearTimeout(timer);res(r);};
       try{window.parent.postMessage({tipo:'zeus:pergunta',id:id,
@@ -1671,13 +1671,22 @@
   window.__zeusFixConversaStreamlit=conversaStreamlit;
   function conversaServidor(texto,tetoMs){
     if(modoStreamlit()&&!_tokenStreamlit){
-      /* token pode chegar logo apos a tela abrir: espera ate 2s e so
-         entao cai na ponte antiga do Streamlit (ultimo recurso). */
+      /* Token pode chegar logo apos a tela abrir (postMessage no
+         componente, fragmento na pagina direta): espera ate 2s.
+         Dentro do iframe, cai na ponte do Streamlit. Na pagina
+         DIRETA (top-level, sem pai) a ponte nao tem quem responda:
+         esperar nela era o buraco de ~45s x2 do clima (21:09).
+         Sem token aqui = erro honesto em segundos. */
+      var dentroIframe=false;
+      try{dentroIframe=(window.parent&&window.parent!==window);}catch(e){dentroIframe=true;}
       return new Promise(function(res){
         var t0=Date.now();
         (function checa(){
           if(_tokenStreamlit){res(conversaServidor(texto,tetoMs));return;}
-          if(Date.now()-t0>2000){res(conversaStreamlit(texto,tetoMs));return;}
+          if(Date.now()-t0>2000){
+            telemetria('conversa_sem_token',dentroIframe?'iframe':'direta');
+            res(dentroIframe?conversaStreamlit(texto,tetoMs)
+                            :{erroSemToken:true});return;}
           setTimeout(checa,120);
         })();
       });
@@ -1702,7 +1711,7 @@
       .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
-          return {erro403:true,resposta:'Minha ligacao com o servidor caiu, Danilo. A resposta local segue aqui e eu tento de novo em seguida.'};}
+          return {erro403:true};}
         return r.ok?r.json().then(function(j){
           if(j&&typeof j==='object'){j._turno=turno;}
           return j;}):null;})
@@ -1713,6 +1722,13 @@
   window.__zeusFixConversa=conversaServidor;
   var ultimoMe='', ultimoMeTs=0;
   var ultimaPergunta='', ultimaPerguntaTs=0;
+  /* Erro nunca conta como respondido (Danilo 30/12 21:09): a bronca
+     de repeticao so vale se a mesma pergunta JA foi entregue com
+     sucesso. Falhou, repetir tenta de novo. */
+  var ultimaPerguntaRespondida='', ultimaRespondidaTs=0;
+  function marcarRespondida(txt){ultimaPerguntaRespondida=semAcento(txt).replace(/[^a-z0-9 ]/g,'').trim();ultimaRespondidaTs=Date.now();}
+  function limparRespondidaSe(txt){var n=semAcento(txt).replace(/[^a-z0-9 ]/g,'').trim();if(n&&n===ultimaPerguntaRespondida){ultimaPerguntaRespondida='';ultimaRespondidaTs=0;}}
+  window.__zeusFixRespondida=function(){return ultimaPerguntaRespondida;};
   function estadoBravo(){
     seguro('estado-bravo',function(){
       var ph=document.getElementById('phone');
@@ -2033,7 +2049,7 @@
     var calc=null;
     seguro('calc',function(){calc=calcular(texto);});
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
-    var repetida=!!(normP&&normP===ultimaPergunta&&Date.now()-ultimaPerguntaTs<180000);
+    var repetida=!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000);
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(repetida&&calc===null){
       estadoBravo();
@@ -2112,6 +2128,8 @@
          pedido, o cliente fala "Ja te respondo" e entrega a resposta
          completa quando chega. Falha/timeout = texto honesto, nada mudo. */
       function entregar(r){
+        if(!/erro|falha/.test(String(r.acao||'')))marcarRespondida(texto);
+        else limparRespondidaSe(texto);
         var respNatural=humanizarFala(r.resposta);
         registrarTroca('zeus',respNatural);
         if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
@@ -2122,6 +2140,7 @@
         status('te esperando');
       }
       function desistir(motivo){
+        limparRespondidaSe(texto);
         var m=motivo||{};
         if(m.poll_outcome==='reparear')return; /* repareamento ja falou */
         var causa=(m.poll_outcome==='transport_error')?
@@ -2150,7 +2169,9 @@
       },800);
       var _tentativaConversa=0;
       function tentarConversa(){
-      conversaServidor(texto,_tentativaConversa?20000:9000).then(function(r){
+      var _local=intentLocal(texto);
+      var _teto=_local?(_tentativaConversa?9000:7000):(_tentativaConversa?20000:9000);
+      conversaServidor(texto,_teto).then(function(r){
         clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
           entregar(r);
@@ -2158,7 +2179,14 @@
           telemetria('voz_ack_pedido');
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
-          esperarPedido(r.pedido,texto,null,entregar,desistir,r._turno);
+          esperarPedido(r.pedido,texto,_local?{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:12000}:null,entregar,desistir,r._turno);
+        }else if(r&&(r.erroSemToken||r.erro403)){
+          limparRespondidaSe(texto);
+          telemetria(r.erro403?'conversa_403':'conversa_sem_token_final');
+          var erroTok='Danilo, minha ligacao com o servidor venceu aqui. Abre o Zeus pelo Streamlit e aperta na barra azul Abrir o Zeus falando, que eu respondo na hora. Nao precisa codigo.';
+          registrarErro('responder sua fala',r.erro403?'token vencido':'sem token','pagina direta sem ligacao valida','abrir pelo Streamlit barra azul',false);
+          registrarTroca('zeus',erroTok);
+          bolha('zeus',erroTok); falarJarvis(erroTok); status('te esperando');
         }else if(!_tentativaConversa&&intentLocal(texto)){
           /* Danilo 30/12 21:01: clima/ferramenta local nao vira bolha
              de erro na primeira falha de rede: repete 1x com teto
@@ -2169,7 +2197,8 @@
           /* v71 pedido executavel/noticia NUNCA cai no generico da
              previa: erro especifico com etapa e tentativa seguinte */
           var nomeExec2=tipo65==='noticia'?'buscar a noticia':(tipo65==='foto'?'mexer na foto':'buscar isso');
-          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em 9s','pedir de novo daqui a pouco',false);
+          limparRespondidaSe(texto);
+          registrarErro(nomeExec2,'rede/servidor','meu servidor nao respondeu em '+Math.round(_teto/1000)+'s','pedir de novo daqui a pouco',false);
           var erroExec='Danilo, tentei '+nomeExec2+' e meu servidor nao respondeu. Tenta em seguida: pede de novo daqui a pouco que eu confiro na hora.';
           registrarTroca('zeus',erroExec);
           bolha('zeus',erroExec); falarJarvis(erroExec); status('te esperando');

@@ -4613,18 +4613,36 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     if any(w in _n_clima for w in ("clima", "temperatura", "previsao",
                                    "vai chover", "sensacao termica")):
         _t0_clima = time.monotonic()
-        try:
-            _det_clima = _deterministico_v108(texto)
-        except Exception as _e_clima:
+        print("[zeus-app] clima direto chegou owner=%s" % (owner or "?"),
+              flush=True)
+        _caixa_clima = {}
+        def _rodar_clima():
+            try:
+                _caixa_clima["r"] = _deterministico_v108(texto)
+            except Exception as _e_clima:
+                _caixa_clima["erro"] = str(_e_clima)[:160]
+        _th_clima = threading.Thread(target=_rodar_clima, daemon=True,
+                                     name="zeus-clima-direto")
+        _th_clima.start()
+        _th_clima.join(6.0)
+        _det_clima = _caixa_clima.get("r")
+        if _th_clima.is_alive():
             _det_clima = None
-            print("[zeus-app] clima direto falhou: %s" % str(_e_clima)[:160],
-                  flush=True)
+            _caixa_clima["erro"] = "timeout 6s"
+        if _caixa_clima.get("erro"):
+            print("[zeus-app] clima direto falhou: %s"
+                  % _caixa_clima["erro"], flush=True)
         print("[zeus-app] clima direto ms=%d ok=%s"
               % (int((time.monotonic() - _t0_clima) * 1000),
                  bool(_det_clima)), flush=True)
         if _det_clima is not None:
             _det_clima["final"] = True
             return _det_clima
+        # Ferramenta local falhou: erro honesto na hora, nunca cair
+        # em LLM/busca nem segurar o cliente por minutos.
+        return {"resposta": ("Nao conferi o clima agora, Danilo. "
+                             "Pede de novo que eu tento outra vez."),
+                "acao": "clima_erro", "fonte": "clima", "final": True}
     atalho = _atalho_v104(texto, contexto, spotify_comando)
     if atalho is not None:
         atalho["final"] = True
@@ -5145,6 +5163,10 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     chave="tts" if self.path == "/tts" else "conversa"):
                 return self._json({"erro": "muitas perguntas seguidas"}, 429)
             if not self._auth() and not _escopo_st:
+                print("[zeus-app] auth 403 rota=%s token_curto=%s"
+                      % (self.path,
+                         str(self.headers.get("X-Zeus-Token") or "")
+                         .startswith("st1.")), flush=True)
                 return self._json({"erro": "nao autorizado"}, 403)
             _ESCOPO.somente_conversa = bool(_escopo_st)
             _spotify_req = None if _escopo_st else spotify_comando
@@ -5208,6 +5230,9 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     pass  # barge-in: Danilo interrompeu, nao e erro
                 return
             if self.path == "/conversa" and self.headers.get("X-Zeus-Rapido") == "1":
+                print("[zeus-app] conversa rapida chegou escopo_streamlit=%s chars=%d"
+                      % (bool(_escopo_st),
+                         len(str(dados.get("texto") or ""))), flush=True)
                 # v104 voz: prazo total. Atalho local sai na hora; o resto
                 # vira pedido (fala curta agora + resposta completa depois).
                 # Cliente antigo (sem o header) segue esperando como antes.
@@ -5256,7 +5281,7 @@ def entender_e_executar(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
     try:
-        interna = (_deterministico_v108(texto) if any(p in str(texto).lower() for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto)))
+        interna = (_deterministico_v108(texto) if any(p in _sem_acento(str(texto)) for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto)))
     except Exception:
         interna = None
     if interna:
