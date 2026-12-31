@@ -6748,7 +6748,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6996,7 +6996,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
+            _cod["versao_servidor"] = "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
             return _cod
     except Exception as _e_cod:
         # v147: rota codigo NUNCA cai em pesquisa (49 vazava Fontes
@@ -7012,7 +7012,7 @@ def _entender_proc_impl(*args, **kwargs):
         if _ic147(texto):
             return {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou aqui no servidor agora. Nao vou trocar por busca nem inventar saida; pede de novo em seguida que eu rodo.",
                     "acao": "codigo_erro_servidor", "aprendeu": False,
-                    "versao_servidor": "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"}
+                    "versao_servidor": "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"}
     try:
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
@@ -7057,7 +7057,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna",
+                        "versao_servidor": "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado",
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7070,7 +7070,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
+                _rp["versao_servidor"] = "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
                 return _rp
     except Exception:
         pass
@@ -7103,7 +7103,7 @@ def _entender_proc_impl(*args, **kwargs):
                     _rp=dict(_rp); _rp["resposta"]=_r1
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
             return _rp
         except Exception:
             pass
@@ -7113,7 +7113,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7158,7 +7158,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v147-servidor-vivo-sem-fonte-interna"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-iris-v148-streamlit-rapido-codigo-forcado"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
@@ -7180,7 +7180,24 @@ def entender_e_executar(*args, **kwargs):
     except Exception:
         pedido = None
     try:
-        r = _entender_proc_impl(*args, **kwargs)
+        # v148: codigo forcado no wrapper (originais 44/45/49 vivo
+        # caiam em busca/computer desconhecida; local sandbox ok)
+        r=None
+        try:
+            from agentes.zeus_rota_codigo import intencao_codigo as _ic148, responder_codigo as _rc148
+        except Exception:
+            try:
+                from zeus_rota_codigo import intencao_codigo as _ic148, responder_codigo as _rc148
+            except Exception:
+                _ic148=lambda x:False; _rc148=None
+        if _rc148 and _ic148(texto):
+            r=_rc148(texto)
+            print('rota codigo v148 forcada acao=%s'%((r or {}).get('acao'),),flush=True)
+        if not r or r.get('acao') not in ('codigo_sandbox',):
+            if r and _ic148(texto):
+                pass  # codigo sem gerador: nao cai em busca/computer
+            else:
+                r = _entender_proc_impl(*args, **kwargs)
     except Exception:
         if pedido:
             try:
@@ -7208,8 +7225,11 @@ def entender_e_executar(*args, **kwargs):
         if isinstance(r, dict) and r.get("resposta"):
             _resp147=re.sub(r'https?://[^\s)]*(?:codespace|github\.dev|bot-hosting|vnc|novnc|localhost)[^\s)]*','[interno]',str(r["resposta"]),flags=re.I)
             _resp147=re.sub(r'/(?:tmp|home)/[^\s:)]+','[arquivo de teste]',_resp147)
+            _resp147=re.sub(r'\{[^}]*"(?:ferramenta|tool|computer|args)"[^}]*\}','',_resp147,flags=re.I)
+            if re.search(r'ferramenta desconhecida|unknown tool|computer',_resp147,re.I):
+                _resp147='Nao consegui executar essa ferramenta agora, Danilo. Pede de novo que eu faco pelo caminho certo, sem inventar.'
             if _resp147!=r["resposta"]:
-                r=dict(r); r["resposta"]=_resp147
+                r=dict(r); r["resposta"]=_resp147.strip() or 'Estou aqui, Danilo. Repete pra mim?'
     except Exception:
         pass
     return r
