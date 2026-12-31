@@ -1510,6 +1510,75 @@ def _resposta_conceitual_direta(texto):
     def _r(resp, acao="conhecimento_geral"):
         return {"resposta": resp, "acao": acao, "fonte": "conceitual",
                 "final": True}
+    # Repeticao 30, q4: encontro de trens repetiu a dor da q1 pelo
+    # historico do toolcall. Conta contextual deterministica, sem
+    # historico/LLM: velocidades somam (sentidos opostos) ou
+    # subtraem (mesmo sentido), distancia / velocidade relativa.
+    if _re.search(r"\b(trem|trens|carro|carros|onibus|moto|motos)\b", n) and _re.search(r"\b(encontr|alcanc|quanto tempo|em quanto tempo|demora)\w*\b", n):
+        _vels = [float(v.replace(",", ".")) for v in _re.findall(r"(\d+(?:[.,]\d+)?)\s*km\s*/\s*h", n)]
+        _dists = [float(v.replace(",", ".")) for v in _re.findall(r"(\d+(?:[.,]\d+)?)\s*km(?!\s*/)", n)]
+        if len(_vels) >= 2 and _dists and _vels[0] > 0 and _vels[1] > 0:
+            _dist = _dists[-1]
+            _mesmo = bool(_re.search(r"mesmo sentido|mesma direcao|atras do outro|alcanc", n))
+            _rel = abs(_vels[0] - _vels[1]) if _mesmo else _vels[0] + _vels[1]
+            if _rel > 0:
+                _horas = _dist / _rel
+                _fmt = lambda x: ("%g" % x).replace(".", ",")
+                if abs(_horas - round(_horas)) < 0.01:
+                    _tempo = "%s hora%s" % (_fmt(round(_horas)), "s" if round(_horas) != 1 else "")
+                elif _horas < 1:
+                    _tempo = "%s minutos" % _fmt(round(_horas * 60))
+                else:
+                    _h = int(_horas); _min = round((_horas - _h) * 60)
+                    _tempo = "%dh%02d" % (_h, _min)
+                _conta = ("%s - %s" % (_fmt(max(_vels[:2])), _fmt(min(_vels[:2])))) if _mesmo else ("%s + %s" % (_fmt(_vels[0]), _fmt(_vels[1])))
+                return _r("Eles se encontram em %s, Danilo. A velocidade "
+                          "relativa e %s = %s km/h, e %s km divididos "
+                          "por %s km/h dao %s." % (
+                              _tempo, _conta, _fmt(_rel), _fmt(_dist),
+                              _fmt(_rel), _tempo), acao="calculadora")
+    # Repeticao 30, q11: capital e fato estavel, nunca busca/snippet.
+    _capitais = {
+        "australia": ("Canberra", " Nao e Sydney nem Melbourne: Canberra foi construida pra ser a capital."),
+        "canada": ("Ottawa", " Nao e Toronto nem Vancouver."),
+        "nova zelandia": ("Wellington", " Nao e Auckland."),
+        "brasil": ("Brasilia", ""),
+        "portugal": ("Lisboa", ""),
+        "argentina": ("Buenos Aires", ""),
+        "chile": ("Santiago", ""),
+        "peru": ("Lima", ""),
+        "colombia": ("Bogota", ""),
+        "mexico": ("Cidade do Mexico", ""),
+        "estados unidos": ("Washington, D.C.", " Nao e Nova York."),
+        "eua": ("Washington, D.C.", " Nao e Nova York."),
+        "espanha": ("Madri", ""),
+        "franca": ("Paris", ""),
+        "italia": ("Roma", ""),
+        "alemanha": ("Berlim", ""),
+        "inglaterra": ("Londres", ""),
+        "reino unido": ("Londres", ""),
+        "japao": ("Toquio", ""),
+        "china": ("Pequim", ""),
+        "india": ("Nova Delhi", ""),
+        "russia": ("Moscou", ""),
+        "africa do sul": ("Pretoria", " E a capital administrativa; o Legislativo fica na Cidade do Cabo e o Judiciario em Bloemfontein."),
+        "suica": ("Berna", " Berna e a capital de fato, sede do governo."),
+        "turquia": ("Ancara", " Nao e Istambul."),
+    }
+    _mc = _re.search(r"capital\s+(?:da|do|de|das|dos)\s+([a-z ]+?)\s*(?:\?|$)", n)
+    if not _mc:
+        _mc = _re.search(r"([a-z ]+?)\s*(?:,)?\s*(?:qual|quais)\s+(?:e\s+)?(?:a\s+)?capital", n)
+    if "capital" in n and not (_mc and _mc.group(1).strip(" .,!?") in _capitais):
+        for _nome in _capitais:
+            if _re.search(r"\b" + _re.escape(_nome) + r"\b", n):
+                _cap, _extra = _capitais[_nome]
+                return _r("A capital e %s, Danilo.%s" % (_cap, _extra))
+    if _mc:
+        _pais = _mc.group(1).strip(" .,!?")
+        _pais = _re.sub(r"^(?:e\s+)?(?:a\s+)?capital\s+(?:da|do|de)\s+", "", _pais)
+        if _pais in _capitais:
+            _cap, _extra = _capitais[_pais]
+            return _r("A capital e %s, Danilo.%s" % (_cap, _extra))
     if "antibiotico" in n and "gripe" in n:
         return _r("Nao, Danilo. Gripe e causada por virus, e antibiotico "
                   "so trata infeccao por bacteria, com indicacao medica. "
@@ -2445,9 +2514,13 @@ def _sem_oferta_conceitual(texto, pergunta=""):
     limpas = []
     for f in frases:
         n = _sem_acento(f)
-        if _re.search(r"quer que eu (fique de olho|acompanhe)|"
+        if _re.search(r"quer que eu (fique de olho|acompanhe|monitore|"
+                      r"te avise|avise|olhe|verifique)|"
+                      r"se quiser (eu )?(acompanho|monitoro|fico de olho|te aviso)|"
+                      r"posso (acompanhar|monitorar|ficar de olho)|"
                       r"fique de olho nisso|acompanhe e te avise|"
-                      r"viu o que rolou", n):
+                      r"viu o que rolou|no mercado (isso|o recado)|"
+                      r"pro trade|para o trade", n):
             continue
         if _re.search(r"\b(na minha leitura|pra mim o que importa|"
                       r"pra mim o recado|pra mim vale)\b", n) and \
@@ -3524,7 +3597,7 @@ def _conhecimento_geral(t):
         return True
     if _re.search(r"\b(hoje|agora|noticia|noticias|preco|cotacao|quanto custa|ultimas|amanha)\b",n):
         return False
-    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia|posso misturar|o que sao|backup|significa|quer dizer)\b",n))
+    return bool(_re.search(r"\b(como funciona|como e que funciona|o que e|o que significa|por que|porque|qual a diferenca|diferenca entre|qual o maior|qual a maior|qual e a capital|capital da|capital do|capital de|qual e|qual foi|quem foi|quem e o autor|onde fica|como se faz|pra que serve|para que serve|quais sao|quais sinais|sinais podem|antibiotico|apneia|posso misturar|o que sao|backup|significa|quer dizer)\b",n))
 
 
 def interpretar_sentido(texto, contexto=None):
@@ -4195,6 +4268,17 @@ def _historico_conversa(contexto=None):
     return msgs[-14:]
 
 
+def _pergunta_standalone(texto):
+    """Pergunta nova e completa (conceitual/fato estavel): nao leva
+    historico. Repeticao 30: trem repetiu dor da q1 e capital caiu
+    em snippet porque o toolcall com historico rodava antes."""
+    import re as _re
+    n = _sem_acento(texto or "")
+    if _re.search(r"\b(isso|aquilo|disso|daquilo|ele|ela|esse|essa|esses|essas|depois|e ai|entao|tambem)\b", n):
+        return False
+    return _conhecimento_geral(texto) or _resposta_conceitual_direta(texto) is not None
+
+
 def _conversa_toolcall(texto, contexto=None):
     try:
         from agentes.zeus_toolcall import executar_loop
@@ -4215,10 +4299,10 @@ def _conversa_toolcall(texto, contexto=None):
         'ler_memoria': lambda args: _exec_toolcall(_contexto_memoria_app_v100),
     }
     try:
-        r = executar_loop(texto, _historico_conversa(contexto), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))
+        r = executar_loop(texto, [] if _pergunta_standalone(texto) else _historico_conversa(contexto), _llm_fn_toolcall, executores, system_persona=_persona_system(texto))
     except TypeError:
         try:
-            r = executar_loop(texto, _historico_conversa(contexto), _llm_fn_toolcall, executores)
+            r = executar_loop(texto, [] if _pergunta_standalone(texto) else _historico_conversa(contexto), _llm_fn_toolcall, executores)
         except Exception:
             return None
     except Exception:
@@ -4247,7 +4331,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
     hist = []
     # Conceitual standalone nao leva historico: a resposta anterior
     # (El Nino da 47) vazava pra pergunta seguinte (49) no LLM.
-    _ultimas_hist = [] if _conhecimento_geral(t) else (ctx.get("ultimas") or [])
+    _ultimas_hist = [] if _pergunta_standalone(t) else (ctx.get("ultimas") or [])
     for x in _ultimas_hist[-6:]:
         if not isinstance(x, dict):
             continue
@@ -4743,7 +4827,7 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
     iid = interaction_id or _nova_interaction_id()
     t0 = time.monotonic()
     _atalho_deterministico = any(k in str(texto).lower() for k in ('link', 'rede', 'seguranca', 'segurança', 'darkweb', 'porta', 'escaneia', 'scan'))
-    if len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que')) and not _atalho_deterministico:
+    if not _pergunta_standalone(texto) and (len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))) and not _atalho_deterministico:
         _res_toolcall = _conversa_toolcall(texto, contexto)
         if _res_toolcall:
             return _res_toolcall
@@ -5243,7 +5327,10 @@ def conversar(texto):
             salvo = _ex.submit(_memoria_ler, chave).result(timeout=0.7)
     except Exception:
         salvo = None
-    if salvo and salvo.get("resposta"):
+    if salvo and salvo.get("resposta") and not (
+            _conhecimento_geral(t)
+            and str(salvo.get("fonte") or "") in ("web", "busca_web", "rss")):
+        # Snippet cru salvo nunca entrega conceitual (capital q11).
         return {"resposta": _estilo_zeus(salvo["resposta"], t), "fonte": "memoria", "aprendeu": False}
     resposta, erro_llm = _llm_diag(_PERSONA_ZEUS + "\nPergunta do Danilo: " + t)
     resposta = _sem_oferta_conceitual(_humanizar_texto(resposta), t)
