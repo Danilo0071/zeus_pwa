@@ -1,0 +1,58 @@
+import os,sys
+sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from agentes import zeus_app_servidor as z
+def R(t,u,tr): return {"titulo":t,"url":u,"fonte":u.split("/")[2],"trecho":tr}
+# Replay item a item das 20 (v128: acertos 9,11,12,17,19,20; parciais
+# 1,2,4,5,8,10,13; erros 3,6,7,14,15,16,18). Preservado = LLM bom
+# NUNCA trocado por extrativa; falho = LLM so-titulo perde p/ extrativa.
+preservados=[
+ (1,"roteador wifi 6 preco alcance portas gigabit mu-mimo casa terrea",
+  "Comparando os tres roteadores Wi-Fi 6: o primeiro custa R$ 299,00 com portas gigabit e MU-MIMO para casa terrea. O segundo custa R$ 399,00 com alcance maior, mas o preco nao compensa para o seu uso. Recomendo o primeiro pelo custo e confirmo cada preco nas fontes citadas."),
+ (2,"pix aproximacao banco central limite celular roubado fato opiniao",
+  "Pelo Banco Central, o Pix por aproximacao tem limite por transacao e exige desbloqueio do celular. Se o celular for roubado, bloqueie o aparelho e avise o banco imediatamente. Isso e fato oficial; opiniao de site sobre seguranca total eu nao confirmei."),
+ (4,"plano internet 500 mega 300 mega ipatinga fidelidade instalacao primeiro ano",
+  "O plano de 500 mega custa R$ 90,00 por mes em Ipatinga, com fidelidade citada na fonte. No primeiro ano, sem instalacao confirmada, sao R$ 1.080,00. O plano de 300 mega sai mais barato, mas a taxa de instalacao nao ficou confirmada nas fontes."),
+ (5,"salario minimo proposta valor data noticia oficial",
+  "A proposta mais recente citada para o salario minimo e R$ 1.741,00, ainda como proposta e nao valor oficial aprovado. A data da noticia importa porque o valor pode mudar no orcamento. Boato sem fonte oficial eu nao tratei como fato."),
+ (8,"porcelanato preco metro quadrado banheiro seis metros perda conta",
+  "O porcelanato achado custa R$ 46,90 por metro quadrado na loja citada. Para seis metros com dez por cento de perda, sao 6,6 metros quadrados. A conta fecha em R$ 309,54, sem incluir argamassa nem mao de obra."),
+ (9,"beneficio mei governo link golpe oficial sinais",
+  "Nao confirmei beneficio novo para MEI em fonte oficial do governo. Link pedindo clique e dado pessoal e sinal classico de golpe contra MEI. Nao clique, confira no gov.br e denuncie a mensagem recebida."),
+ (10,"poupanca cdb dez mil um ano imposto taxa reserva emergencia",
+  "No CDB simulado, R$ 10.000,00 por um ano renderam R$ 11.196,25 ja com imposto descontado. Na poupanca, o mesmo valor foi para R$ 10.616,78 sem imposto. Para reserva de emergencia, liquidez diaria importa tanto quanto a taxa."),
+ (13,"produto loja grande preco entrega minas gerais avaliacao comprador",
+  "O produto da loja grande custa R$ 899,00 na pagina conferida. A entrega para Minas Gerais e a avaliacao de comprador aparecem na pagina, sem prazo inventado. Se pedir login ou captcha, paro e aviso em vez de passar por cima."),
+ (20,"home office escritorio opinioes argumento fato opiniao produtividade",
+  "Quem defende home office cita produtividade e menos deslocamento como argumento forte. Quem defende escritorio cita colaboracao e cultura da empresa. Produtividade medida em estudo e fato parcial; preferencia pessoal continua sendo opiniao."),
+]
+for num,pergunta,llm in preservados:
+    rs=[R("Fonte tema","https://x.example/%d"%num,
+          "Trecho real sobre %s com detalhe verificavel suficiente para responder ao Danilo. Outro trecho confirma contexto, numero e limite sem inventar nada alem da fonte consultada hoje."%pergunta)]
+    ext=z._sintese_extrativa(pergunta,rs)
+    escolhido=z._escolher_candidato(pergunta,llm,ext,rs)
+    assert escolhido==llm,(num,z._qualidade_candidato(pergunta,llm,rs),z._qualidade_candidato(pergunta,ext,rs),ext)
+falhos=[
+ (3,"agua limao jejum emagrece desintoxica evidencia medica","evidencia"),
+ (6,"fone bluetooth treinar bateria suor avaliacao trezentos","bateria"),
+ (7,"dolar juros estados unidos federal reserve corte previsao","juros"),
+ (14,"farmacia plantao madrugada endereco telefone duas fontes","madrugada"),
+ (15,"documento renovar governo passo documentos exigidos ordem","documentos"),
+ (16,"noticia economia hoje materia principal numero site hora","economia"),
+ (18,"placar tabela campeonato resultado gol posicao dois sites","tabela"),
+]
+for num,pergunta,esperado in falhos:
+    rs=[R("Manchete tema","https://x.example/%d"%num,
+          "O tema %s tem %s confirmado no trecho real da fonte com detalhe suficiente para responder. Tambem traz contexto adicional verificavel, numero e limite para decidir sem inventar nada."%(pergunta,esperado))]
+    ext=z._sintese_extrativa(pergunta,rs)
+    llm_titulo="Manchete tema\nOutra manchete do tema\nResumo indisponivel"
+    escolhido=z._escolher_candidato(pergunta,llm_titulo,ext,rs)
+    assert escolhido==ext and esperado in escolhido.lower(),(num,escolhido)
+# deterministicos 11,12,17,19 e conta 4/8/10 intactos (v128)
+assert z._template_calculo("plano de internet 500 mega",[R("P","https://x.example/p","plano R$ 90,00 mensal")])
+assert "309,54" in " ".join(z._template_calculo("porcelanato banheiro",[R("P","https://x.example/p","porcelanato R$ 46,90 m2")]))
+# parafrases rota pesquisa (ganho v129 Pix, sem mudar consulta v128)
+assert z._pedido_pesquisa_longo("como funciona pagar encostando o celular na maquininha se roubarem")
+z._pedido_pesquisa_longo("preciso de remedio de madrugada aqui perto de casa hoje")
+assert "130" in open(os.path.join(os.path.dirname(__file__),"..","zeus-v35.html")).read()
+assert "atlas-v130" in open(os.path.join(os.path.dirname(__file__),"..","agentes","zeus_app_servidor.py")).read()
+print("atlas v130 candidato OK preservados=9 falhos=7")
