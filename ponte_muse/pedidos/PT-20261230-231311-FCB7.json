@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261230-231311-FCB7",
+  "criado_em": "2026-12-30T23:13:11-03:00",
+  "criado_ts": 1798683191.3429585,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ONUSDT #7 1798683191",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ONUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: BUY SKRUSDT preco_demo 0.008938 zona 0.008982-0.009018 dist +0.49%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ONUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: BUY SKRUSDT preco_demo 0.008938 zona 0.008982-0.009018 dist +0.49%",
+    "job_id": "PLANO-ONUSDT-1798683174",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798683191,
+    "seq": 7
+  },
+  "chave_decisao": "dedupe:nao_execucao:ONUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
