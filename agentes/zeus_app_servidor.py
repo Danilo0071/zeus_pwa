@@ -2764,12 +2764,34 @@ def _web_gratis_resultados(consulta, maximo=5):
         print("web gratis duckduckgo falhou:", _erro_http(e), flush=True)
     return saida
 
+def _consulta_curta(pergunta):
+    """Frase longa do Danilo (60+ palavras) como consulta volta VAZIA
+    no Google News RSS/DDG (provado 31/12: longa=0, curta=3). Pega o
+    trecho apos o verbo de pesquisa (o topico), termos de conteudo."""
+    import re as _re
+    n = _sem_acento(pergunta or "")
+    m = _re.search(r"\b(pesquisa|pesquisar|busca|buscar|procura|procurar|compara|comparar|confere|conferir|abre|abrir|entra|entrar)\b(.*)", n, _re.S)
+    trecho = m.group(2) if m else n
+    trecho = _re.sub(r"\b(na internet|no navegador|na web|no google)\b", " ", trecho)
+    parar = set("eu voce ele ela a o as os um uma uns umas de do da dos das em no na nos nas por pelo pela para pra com sem que se me te lhe meu minha seu sua isso esse essa este esta aquele aquela ja nao sim mas ou e ao aos ser estar ter vai vou quero quer queria preciso pode podia ajuda diz fala mostra conta hoje agora la aqui ai entao porque quando onde como qual quais quanto quanta quantos quantas mais menos muito pouco direito jeito coisa tres dois duas".split())
+    termos=[]
+    for w in _re.findall(r"[a-z0-9][a-z0-9\-]{1,}", trecho):
+        if w in parar or w in termos: continue
+        termos.append(w)
+        if len(termos)>=9: break
+    if len(termos)<3:  # sem verbo claro: termos da frase toda
+        for w in _re.findall(r"[a-z0-9][a-z0-9\-]{1,}", n):
+            if w in parar or w in termos or w=="zeus": continue
+            termos.append(w)
+            if len(termos)>=9: break
+    return " ".join(termos) or (pergunta or "")[:80]
+
 def _web_gratis(pergunta):
     """(texto_com_fonte, erro_pt): reserva sem chave pra conversa/
     noticia quando o Tavily estoura o plano (432) ou cai."""
-    resultados = _web_gratis_resultados(_consulta_noticia(pergunta), 5)
+    resultados = _web_gratis_resultados(_consulta_curta(_consulta_noticia(pergunta)), 5)
     if not resultados:
-        resultados = _web_gratis_resultados(pergunta, 5)
+        resultados = _web_gratis_resultados(_consulta_curta(pergunta), 5)
     if not resultados:
         return "", "as fontes gratuitas tambem nao responderam"
     linhas = []
@@ -2801,7 +2823,7 @@ def _buscar_web_diag(pergunta):
     if not chave:
         return _web_gratis(pergunta)
     consultas = []
-    for q in (_consulta_noticia(pergunta), pergunta):
+    for q in (_consulta_curta(_consulta_noticia(pergunta)), _consulta_curta(pergunta)):
         if q and q not in consultas:
             consultas.append(q)
     erro = ""
@@ -3563,8 +3585,10 @@ def _entendimento_local_v84(texto, contexto=None):
             if not est.turnos and ctx.get("topico"):
                 est.topico = _sem_acento(str(ctx.get("topico")))[:40]
             r85 = _ze_classificar(t, est)
-            # polaridade: frase negada nao executa acao, so confirma
-            if r85.get("intencao") == "negacao":
+            # polaridade: frase negada nao executa acao, so confirma.
+            # EXCECAO: pedido longo positivo com restricao ("sem
+            # inventar", "nao altera nada") nao e negacao do pedido.
+            if r85.get("intencao") == "negacao" and not _pedido_pesquisa_longo(t):
                 est.registrar("user", t, "negacao")
                 return _mk("conversa", 0.9, r85.get("entidades"),
                            resp=r85.get("resposta_negacao")
@@ -4075,6 +4099,11 @@ def _pesquisa_agente(texto):
     import re as _re
     t = (texto or "").strip()
     n = _sem_acento(t)
+    if _pergunta_status_trade(t):
+        try:
+            return _trade_acao(t)
+        except Exception:
+            pass
     quer_computador = bool(_re.search(
         r"\b(abre|abrir|entra|entrar)\b[^.]{0,60}\b(pagina|site|github|painel|loja|farmacia|documentacao)\b"
         r"|\bno (seu|teu) computador\b|\btesta o exemplo\b", n))
@@ -4082,7 +4111,11 @@ def _pesquisa_agente(texto):
         r = _enfileirar_computador_v108(
             "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: " + t,
             "navegador", {}, "navegador")
-        if r.get("acao") == "navegador":
+        # Enfileirar sem retorno nao e resposta (11/16/19): so vale
+        # se o computador devolveu conteudo; senao busca web agora e
+        # diz honesto que o computador nao retornou ainda.
+        if r.get("acao") == "navegador" and len(str(r.get("resposta") or "")) > 120 \
+                and "me pergunta o resultado" not in _sem_acento(str(r.get("resposta"))):
             return r
     web, erro = "", ""
     for _tent in range(2):
@@ -5355,15 +5388,16 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     (final=False) + pedido; a resposta completa sai em pedido_pronto().
     Falha na thread vira texto honesto, nunca tela muda."""
     prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
+    _pesq_longo = _pedido_pesquisa_longo(texto)
     # Danilo 30/12 21:01: clima falado caia em "servidor nao respondeu".
     # Clima e ferramenta deterministica (Open-Meteo, cache 10min): roda
     # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
-    _conceitual_direta = _resposta_conceitual_direta(texto)
+    _conceitual_direta = None if _pesq_longo else _resposta_conceitual_direta(texto)
     if _conceitual_direta is not None:
         return _conceitual_direta
     _n_clima = _sem_acento(texto or "")
     _conceitual = _conhecimento_geral(texto) or any(w in _n_clima for w in ("diferenca entre","o que e clima","o que e tempo","significa clima","mesma temperatura"))
-    if not _conceitual and any(w in _n_clima for w in ("clima", "temperatura", "previsao",
+    if not _pesq_longo and not _conceitual and any(w in _n_clima for w in ("clima", "temperatura", "previsao",
                                    "vai chover", "sensacao termica",
                                    "ta calor", "ta quente", "ta frio",
                                    "faz calor", "faz frio", "quantos graus",
@@ -5411,11 +5445,13 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         _rp = executar_comando(texto, spotify_comando, _so_spotify=True)
         _rp["final"] = True
         return _rp
-    atalho = _atalho_v104(texto, contexto, spotify_comando)
+    # Atalho local tratava "nao inventa/nao altera" (restricao do
+    # pedido longo) como negacao e recusava pesquisar (1,6,8,17,18).
+    atalho = None if _pesq_longo else _atalho_v104(texto, contexto, spotify_comando)
     if atalho is not None:
         atalho["final"] = True
         return atalho
-    existente = _pedido_existente(owner, conversa_id, texto)
+    existente = None if _pesq_longo else _pedido_existente(owner, conversa_id, texto)
     if existente is not None:
         _pid_ex, _estado_ex, _res_ex = existente
         if _estado_ex == "completo" and _res_ex:
