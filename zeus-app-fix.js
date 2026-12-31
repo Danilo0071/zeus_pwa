@@ -1802,7 +1802,7 @@
     if(!d||d.tipo!=='zeus:resposta'||!d.id)return;
     var fn=_ponteStreamlit[d.id];
     if(fn){delete _ponteStreamlit[d.id];
-      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),versao_servidor:String(d.versao_servidor||''),rota:String(d.rota||'streamlit-direta-v150'),final:true,_turno:d.id});}
+      fn({resposta:String(d.texto||''),acao:String(d.acao||'conversa'),versao_servidor:String(d.versao_servidor||''),rota:String(d.rota||'streamlit-direta-v151'),final:true,_turno:d.id});}
   });}catch(e){}
   window.__zeusFixConversaStreamlit=conversaStreamlit;
   function conversaServidor(texto,tetoMs,turnoFixo,contextoExtra){
@@ -1848,12 +1848,12 @@
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true};}
-        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v150')<0)telemetria('servidor_velho',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');}return j;}):(telemetria('rota_direta_v150_ausente',String(r.status)),null);})
+        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v151')<0){telemetria('servidor_velho_v151',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v151_ausente',String(r.status)),null);})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
   }
-  window.__zeusFixConversa=conversaServidor;
+  window.__zeusFixConversa=conversaServidor;try{fetch(url()+'/prova').then(function(r){return r.ok?r.json():null;}).then(function(j){window.__zeusProvaServidor=j;telemetria('prova_servidor_v151',j?String(j.versao_servidor||'sem_marcador').slice(0,60):'ausente');}).catch(function(){telemetria('prova_servidor_v151','erro');});}catch(e){}
   var ultimoMe='', ultimoMeTs=0;
   var _filaConversa=[], _conversaOcupada=false; /* serial: resposta nunca cai na pergunta seguinte */
   var ultimaPergunta='', ultimaPerguntaTs=0;
@@ -2347,7 +2347,7 @@
       var _tentativaConversa=0, _turnoConversa=novoTurnoId();
       function tentarConversa(){
       var _local=intentLocal(texto);
-      var _teto=_local?(_tentativaConversa?9000:7000):20000; /* pergunta livre falada: POST nao morre em 9s */
+      var _teto=(ehCodigo(texto)||/roteador|wi-?fi 6|compar/i.test(texto))?45000:(_local?(_tentativaConversa?9000:7000):20000); /* pergunta livre falada: POST nao morre em 9s */
       conversaServidor(texto,_teto,_turnoConversa).then(function(r){
         clearTimeout(ackTimerV107);
         if(r&&r.resposta&&r.final!==false){
@@ -2357,7 +2357,7 @@
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
           esperarPedido(r.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:_local?12000:65000},entregar,desistir,r._turno,r.texto_hash);
-        }else if(r&&(r.erroSemToken||r.erro403)){
+        }else if(r&&r.erroServidorVelho){limparRespondidaSe(texto);var erroVelho='Danilo, o servidor que respondeu ainda nao e o novo v151. Nao vou entregar resposta velha nem inventar: reinicia o Zeus e pede de novo.';bolha('zeus',erroVelho);falarJarvis(erroVelho);status('te esperando');finalizarConversa();}else if(r&&(r.erroSemToken||r.erro403)){
           limparRespondidaSe(texto);
           telemetria(r.erro403?'conversa_403':'conversa_sem_token_final');
           var erroTok='Danilo, minha ligacao com o servidor venceu aqui. Abre o Zeus pelo Streamlit e aperta na barra azul Abrir o Zeus falando, que eu respondo na hora. Nao precisa codigo.';
