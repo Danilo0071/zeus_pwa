@@ -1920,7 +1920,9 @@ VOZ_JARVIS = os.getenv("ZEUS_TTS_VOZ", "").strip() or "pt-BR-AntonioNeural"
 PROSODIA_JARVIS = {
     "pitch": _tts_env("ZEUS_TTS_PITCH", "-10Hz", r"[+-]\d+Hz"),
     "rate": _tts_env("ZEUS_TTS_RATE", "-8%", r"[+-]\d+%"),
-    "volume": _tts_env("ZEUS_TTS_VOLUME", "+0%", r"[+-]\d+%"),
+    # Iris v134 (Danilo: voz baixa): teto do edge-tts sempre, sem
+    # depender de ambiente antigo que possa ter ZEUS_TTS_VOLUME baixo.
+    "volume": "+100%",
 }
 PROSODIA_BRAVO = {"pitch": "-42Hz", "rate": "+0%", "volume": "+100%"}  # v34 pergunta boba/repetida: grave demoníaco
 
@@ -1961,7 +1963,7 @@ def sintetizar_jarvis(texto, bravo=False, prioridade=False, interaction_id=None)
     import unicodedata as _ud
     _norm = "".join(c for c in _ud.normalize("NFKD", (texto or "").strip().lower())
                     if not _ud.combining(c))
-    chave_tts = hashlib.sha256(("v67-antonio|" + ("bravo|" if bravo else "") + _norm).encode()).hexdigest()
+    chave_tts = hashlib.sha256(("v134-antonio-volume-max|" + ("bravo|" if bravo else "") + _norm).encode()).hexdigest()
     if chave_tts in _TTS_CACHE:
         _voz_log_etapa(iid, "tts_cache", int((time.monotonic() - t0) * 1000), "cache")
         return _TTS_CACHE[chave_tts]
@@ -2113,7 +2115,10 @@ def _sintetizar_jarvis_sem_cache(texto, bravo=False, prioridade=False,
                   % (tentativa, len(limpo), len(audio),
                      time.monotonic() - t0), flush=True)
             _voz_log_etapa(iid, "tts_sintese", int((time.monotonic() - t0) * 1000), "ok")
-            return audio  # v41 anti-lag: sem ffmpeg por pedaco
+            # Iris v134: Antonio no maximo percebido sem clipping:
+            # edge +100% + ganho com limitador 0.98; sem ffmpeg, o
+            # audio ja sai no teto do edge-tts (nunca abaixo).
+            return _levantar_volume(audio)
         except Exception as e:
             ultimo_erro = e
             _tts_registrar_falha()
@@ -6478,7 +6483,7 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 return self._json({"erro": "nao autorizado"}, 403)
             if rota.path == "/saude":
                 return self._json({"ok": True, "conectores": status_conectores(),
-                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v133-reverte-v131"})
+                                   "versao_entendimento": _ZE_VERSAO, "versao_servidor": "2026-12-31-atlas-v135-rota-codigo"})
             if rota.path == "/conversa/pronto":
                 # v104: resposta que nao cabia no prazo da voz. Dono vem do
                 # token; turno (X-Zeus-Conversa) tem de ser o mesmo do POST.
@@ -6689,12 +6694,80 @@ def _entender_proc_impl(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
     _sp_w = args[2] if len(args) > 2 else kwargs.get("spotify_comando")
+    # Atlas v135: rota codigo antes de saude/busca/clima/cache/
+    # confirmacao (lote21-35 caia nessas rotas, 0/5/10). Gera+roda
+    # sandbox+saida real; sem trade.
+    try:
+        try:
+            from agentes.zeus_rota_codigo import responder_codigo as _rc
+        except Exception:
+            from zeus_rota_codigo import responder_codigo as _rc
+        _cod = _rc(texto)
+        if _cod:
+            _cod = dict(_cod)
+            _cod["versao_servidor"] = "2026-12-31-atlas-v135-rota-codigo"
+            return _cod
+    except Exception:
+        pass
     try:
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
             return _saude_w if _saude_w.get("resposta") else _responder_saude_geral(texto)
         if _sp_w is not None and _plano_spotify_composto(texto):
             return executar_comando(texto, _sp_w, _so_spotify=True)
+    except Exception:
+        pass
+    # Iris v134: busca com localizacao (Danilo 31/12) antes de pesquisa
+    # longa/cache. Sem cidade/coords = pedir_localizacao pro cliente
+    # (geolocation tempo real, coords so nesta requisicao, nao salvam;
+    # negou = cidade digitada). Com cidade/coords = pesquisa agente
+    # enriquecida, so fonte+link conferivel, sem inventar preco/distancia.
+    try:
+        try:
+            from agentes.zeus_busca_localizacao import (
+                intencao_busca_local as _loc_intencao,
+                pedido_localizacao_cliente as _loc_pedido,
+                texto_busca_local as _loc_texto)
+        except Exception:
+            from zeus_busca_localizacao import (
+                intencao_busca_local as _loc_intencao,
+                pedido_localizacao_cliente as _loc_pedido,
+                texto_busca_local as _loc_texto)
+        _loc = _loc_intencao(texto)
+        if _loc:
+            _ctx_loc = contexto if isinstance(contexto, dict) else {}
+            _coords = None
+            _cl = _ctx_loc.get("localizacao")
+            if isinstance(_cl, dict):
+                try:
+                    _coords = (float(_cl["lat"]), float(_cl["lon"]))
+                except Exception:
+                    _coords = None
+            _cidade_loc = (_ctx_loc.get("cidade_local") or "").strip() or None
+            if _loc["precisa_localizacao"] and not _coords and not _cidade_loc:
+                return {"resposta": ("Pra achar perto de onde voce esta "
+                                     "agora, Danilo, me libera sua "
+                                     "localizacao ai no aparelho. Uso so "
+                                     "nesta busca, nao salvo. Se nao "
+                                     "quiser, me fala a cidade que eu "
+                                     "busco por ela."),
+                        "acao": "pedir_localizacao",
+                        "dados": _loc_pedido(_loc),
+                        "versao_servidor": "2026-12-31-atlas-v135-rota-codigo",
+                        "aprendeu": False}
+            if _coords or _cidade_loc or _loc.get("cidade"):
+                _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
+                                                  _cidade_loc))
+                _rp = dict(_rp)
+                _rp["acao"] = "busca_local"
+                _dados_loc = dict(_rp.get("dados") or {})
+                _dados_loc["busca_local"] = {
+                    "categoria": _loc["categoria"],
+                    "cidade": _cidade_loc or _loc.get("cidade"),
+                    "com_coordenadas": bool(_coords)}
+                _rp["dados"] = _dados_loc
+                _rp["versao_servidor"] = "2026-12-31-atlas-v135-rota-codigo"
+                return _rp
     except Exception:
         pass
     if _pedido_pesquisa_longo(texto):
@@ -6719,7 +6792,7 @@ def _entender_proc_impl(*args, **kwargs):
                         print("conta garantida wrapper v122",flush=True)
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v133-reverte-v131"
+            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-atlas-v135-rota-codigo"
             return _rp
         except Exception:
             pass
@@ -6764,7 +6837,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v133-reverte-v131"
+        r = dict(r); r["versao_servidor"] = "2026-12-31-atlas-v135-rota-codigo"
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
