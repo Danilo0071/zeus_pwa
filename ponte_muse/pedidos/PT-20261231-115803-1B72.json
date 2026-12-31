@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-115803-1B72",
+  "criado_em": "2026-12-31T11:58:03-03:00",
+  "criado_ts": 1798729083.7911375,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ALGOUSDT #21 1798729083",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ALGOUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ALGOUSDT,AVAXUSDT,APRUSDT (armar plano na zona atual): SELL JSTUSDT preco_demo 0.17474 zona 0.173951-0.174649 dist +0.05%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ALGOUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: ALGOUSDT,AVAXUSDT,APRUSDT (armar plano na zona atual): SELL JSTUSDT preco_demo 0.17474 zona 0.173951-0.174649 dist +0.05%",
+    "job_id": "PLANO-ALGOUSDT-1798729044",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798729083,
+    "seq": 21
+  },
+  "chave_decisao": "dedupe:nao_execucao:ALGOUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
