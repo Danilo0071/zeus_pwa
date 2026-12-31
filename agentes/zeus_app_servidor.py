@@ -1536,15 +1536,22 @@ def _resposta_conceitual_direta(texto):
                   "sensacao e de frio; a madeira conduz devagar e parece "
                   "neutra. E transferencia de calor, nao temperatura "
                   "diferente.")
-    m = _re.search(r"(\d+(?:[.,]\d+)?)\s*%\s*de\s+(?:chance|probabilidade)"
-                   r"\s+de\s+chuva", n)
-    if m and _re.search(r"\b(significa|quer dizer|do dia|o dia todo)\b", n):
+    m = _re.search(r"(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?(?:chance|probabilidade)?"
+                   r"\s*(?:de\s+)?(?:chuva|chover)", n)
+    if m and _re.search(r"\b(significa|quer dizer|do dia|o dia todo|duracao|tempo todo|previsao|chance|probabilidade)\b", n):
         pct = m.group(1).replace(".", ",")
         return _r("Nao, Danilo. %s%% de chance de chuva e a probabilidade "
                   "de chover em algum momento, na area e no periodo da "
                   "previsao. Nao e %s%% do dia chovendo, nem garante "
                   "intensidade: pode ser uma pancada curta ou nem "
                   "chover." % (pct, pct))
+    if "colchao" in n and "inflacao" in n:
+        return _r("Nao protege, Danilo. Dinheiro guardado embaixo do "
+                  "colchao perde poder de compra com a inflacao, porque "
+                  "ele nao rende nada enquanto os precos sobem. E ainda "
+                  "tem risco de roubo, incendio e dano. Pra proteger de "
+                  "verdade precisa render pelo menos perto da inflacao, "
+                  "com liquidez e risco que voce aceita.")
     if "salario" in n and "inflacao" in n:
         nums = _re.findall(r"(\d+(?:[.,]\d+)?)\s*%", n)
         if len(nums) >= 2:
@@ -2379,6 +2386,10 @@ def _estilo_zeus(texto, pergunta=""):
     frases = [f.strip() for f in _re.split(r"(?<=[.!?])\s+", t) if f.strip()]
     fato = " ".join(frases[:3])[:420].strip()
     tema = _tema_noticia(pergunta + " " + fato)
+    # Conceitual/geral nunca ganha opiniao/oferta de mercado emendada:
+    # amigo so quando a pergunta e pedido de noticia de verdade.
+    if not _pedido_noticia(pergunta):
+        return _humanizar_texto(t[:900])
     if not tema or len(fato) < 90:
         return _humanizar_texto(fato)  # simples: direto, curto, natural
     recontado = _recontar_llm(fato, fonte)
@@ -3825,6 +3836,9 @@ def _deterministico_v108(texto, com_rede=True):
     t = (texto or "").strip()
     if not t:
         return None
+    _conc = _resposta_conceitual_direta(t)
+    if _conc is not None:
+        return _conc
     try:
         from agentes.zeus_calculadora_relogio import interceptar as _calc
     except Exception:
@@ -4424,6 +4438,10 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
     t = (texto or "").strip()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None, "interaction_id": iid}
+    _conc = _resposta_conceitual_direta(t)
+    if _conc is not None:
+        _conc["interaction_id"] = iid
+        return _conc
     # v108: calculadora/relogio/clima deterministico (igual app.py),
     # antes de memoria/LLM/busca; resto do fluxo intacto.
     _det = _deterministico_v108(t) or _atalho_v104(t, contexto)
@@ -4813,7 +4831,7 @@ def _podar_pedidos(agora=None):
             _PEDIDOS.pop(pid, None)
 
 
-def _pedido_existente(owner="", conversa_id=""):
+def _pedido_existente(owner="", conversa_id="", texto=None):
     """Retry do mesmo turno (mesmo owner+conversa_id) reusa o pedido:
     nunca cria segundo pedido cuja resposta atrasada caia na pergunta
     seguinte. Devolve (pid, estado, resultado) ou None."""
@@ -4826,12 +4844,14 @@ def _pedido_existente(owner="", conversa_id=""):
             if (str(item.get("owner") or "") == str(owner or "")
                     and str(item.get("conversa_id") or "") == conv
                     and item.get("estado") in ("pendente", "completo")):
+                if texto is not None and item.get("texto_hash") not in (None, _chave_conversa(texto)[0]):
+                    continue
                 return pid, item.get("estado"), item.get("resultado")
     return None
 
 
-def _pedido_novo(owner="", conversa_id=""):
-    existente = _pedido_existente(owner, conversa_id)
+def _pedido_novo(owner="", conversa_id="", texto=None):
+    existente = _pedido_existente(owner, conversa_id, texto)
     if existente is not None:
         return existente[0]
     import uuid
@@ -4841,6 +4861,7 @@ def _pedido_novo(owner="", conversa_id=""):
         _PEDIDOS[pid] = {"estado": "pendente", "resultado": None,
                          "owner": str(owner or ""),
                          "conversa_id": str(conversa_id or "").strip()[:64],
+                         "texto_hash": _chave_conversa(texto)[0] if texto else None,
                          "ts": time.time()}
     return pid
 
@@ -5018,7 +5039,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     if atalho is not None:
         atalho["final"] = True
         return atalho
-    existente = _pedido_existente(owner, conversa_id)
+    existente = _pedido_existente(owner, conversa_id, texto)
     if existente is not None:
         _pid_ex, _estado_ex, _res_ex = existente
         if _estado_ex == "completo" and _res_ex:
@@ -5026,7 +5047,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             return r
         return {"resposta": FRASE_ACK, "acao": "aguardando",
                 "fonte": "ack", "final": False, "pedido": _pid_ex}
-    pid = _pedido_novo(owner=owner, conversa_id=conversa_id)
+    pid = _pedido_novo(owner=owner, conversa_id=conversa_id, texto=texto)
     caixa = {}
 
     def _rodar():
@@ -5090,6 +5111,9 @@ def conversar(texto):
     _amb = _ambiguidade_acao(t)
     if _amb is not None:
         return {"resposta": _amb["resposta"], "fonte": "clarificacao", "aprendeu": False}
+    _conc = _resposta_conceitual_direta(t)
+    if _conc is not None:
+        return {"resposta": _conc["resposta"], "fonte": "conceitual", "aprendeu": False}
     _calc = _calculadora_acao(t)
     if _calc is not None:
         return _calc
@@ -5696,7 +5720,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     try:
-        interna = (_deterministico_v108(texto) if any(p in _sem_acento(str(texto)) for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto)))
+        interna = (_resposta_conceitual_direta(texto) or (_deterministico_v108(texto) if any(p in _sem_acento(str(texto)) for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto))))
     except Exception:
         interna = None
     if interna:
