@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20261231-022721-A47B",
+  "criado_em": "2026-12-31T02:27:21-03:00",
+  "criado_ts": 1798694841.8669288,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ONUSDT #14 1798694841",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ONUSDT): ",
+  "dados": {
+    "simbolo": "ONUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.1643262340000002,
+    "stop_usdt": 1.2791785,
+    "r_usdt": 5.116714,
+    "pico_pnl": 3.164326,
+    "evento": "breakeven",
+    "ts": 1798694841,
+    "seq": 14
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
