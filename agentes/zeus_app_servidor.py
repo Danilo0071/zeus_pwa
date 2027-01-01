@@ -1392,7 +1392,8 @@ _ACOES_SPOTIFY_SEGURAS = frozenset((
     "tocar", "buscar", "plano_curtidas", "album", "curtidas",
     "playlist", "pausar", "continuar", "proxima", "anterior",
     "volume", "volume_mais", "volume_menos", "volume_mais_pontos",
-    "volume_menos_pontos", "tocando"))
+    "volume_menos_pontos", "tocando",
+    "resolver_plano_v158", "executar_fila_v158"))
 _SPOTIFY_RATE = []
 _SPOTIFY_RATE_LOCK = threading.Lock()
 
@@ -1462,9 +1463,10 @@ def _segmento_spotify(pedido):
         qtd=_NUM_PALAVRA.get(mm.group(1)) or int(mm.group(1))
         artista=mm.group(2).strip(" .,!?")
         return {"tipo":"melhores","termo":artista,"quantidade":max(1,min(20,qtd))} if artista else None
-    mm=_re.match(r"^(?:as\s+|os\s+)?melhores\s+(?:de|do|da|dos|das)?\s*(.+)$",pedido)
+    mm=_re.match(r"^(?:as\s+|os\s+)?melhor(?:es)?\s+(?:de|do|da|dos|das)?\s*(.+)$",pedido)
     if mm and mm.group(1).strip():
-        return {"tipo":"melhores","termo":mm.group(1).strip(" .,!?"),"quantidade":5}
+        _termo=_re.sub(r"\s+(?:ai|aí)$","",mm.group(1).strip(" .,!?"))
+        return {"tipo":"playlist","termo":_termo,"quantidade":5}
     mm=_re.match(r"^(.+?)\s+musica\s+(.+)$",pedido)
     if mm:
         return {"tipo":"faixa","termo":mm.group(2).strip()+" "+mm.group(1).strip(),"quantidade":1}
@@ -1509,7 +1511,7 @@ def _plano_spotify_composto(texto):
     if plano is None: return None
     # Sem segundo trecho, so plano quando N/melhores explicito;
     # artista simples segue caminho tocar normal.
-    if depois is None and plano["tipo"] not in ("melhores","genero"):
+    if depois is None and plano["tipo"] not in ("melhores","genero","playlist"):
         return None
     plano["depois"]=depois
     return plano
@@ -1865,12 +1867,12 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
             arg = _re2.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip(" .,!?")
             acao = "album"
         elif "curtida" in low: acao, arg = "curtidas", ""
-        elif "melhores" in low and ("coloca" in low or "poe" in low or "põe" in low or "bota" in low or "toca" in low):
+        elif ("melhores" in low or " melhor " in low) and ("coloca" in low or "poe" in low or "põe" in low or "bota" in low or "toca" in low):
             # v52 "coloca as melhores Zeze Di Camargo & Luciano":
             # playlist do artista, arg limpo p/ busca do bot.
             import re as _re5
-            _m = _re5.search(r"(?i)\bmelhores\b\s*(?:de|do|da|dos|das)?\s*(.*)$", t)
-            arg = "melhores " + ((_m.group(1) if _m else "").strip(" .,!?"))
+            _m = _re5.search(r"(?i)\bmelhor(?:es)?\b\s*(?:de|do|da|dos|das)?\s*(.*)$", t)
+            arg = ((_m.group(1) if _m else "").strip(" .,!?"))
             arg = _re5.sub(r"(?i)\s+(?:no|do|pelo)\s+spotify\s*$", "", arg).strip()
             acao = "playlist"
         elif "playlist" in low or "pasta" in low:
@@ -8607,9 +8609,39 @@ def _rota_cotidiano_local(t, contexto=None):
                              "busco por ela."),
                 "acao": "pedir_localizacao", "fonte": "busca_local",
                 "aprendeu": False, "final": True}
+    # Rota real v179: Exa/Tavily vazios (cota) = _pesquisa_agente
+    # sem fonte; reserva Bing/DDG (v167) nao entrava aqui.
+    resultados = []
     try:
-        r = dict(_pesquisa_agente(_loc_t(t, loc, coords, cidade)) or {})
+        resultados = _buscar_rank(_loc_t(t, loc, coords, cidade)) or []
     except Exception:
+        resultados = []
+    if len(resultados) < 2:
+        try:
+            from agentes.zeus_busca_localizacao import montar_consultas as _loc_q
+        except Exception:
+            from zeus_busca_localizacao import montar_consultas as _loc_q
+        _consultas = _loc_q(loc, coords, cidade)[:3] or [t]
+        if loc.get("categoria") == "melhor_preco":
+            _consultas = [t, t + " comprar preco loja brasil"]
+        _reserva = []
+        for _q in _consultas:
+            try: _reserva += _bing_resultados(_q, 5)
+            except Exception: pass
+            try: _reserva += _ddg_resultados(_q, 5)
+            except Exception: pass
+        resultados = _rank_resultados(t, resultados + _reserva) or resultados or [r for r in _reserva if str(r.get("url") or "").startswith("http")]
+    if resultados:
+        _linhas = []
+        for _r in resultados[:5]:
+            _preco = _precos_rs(str(_r.get("titulo") or "") + " " + str(_r.get("trecho") or ""))
+            _linhas.append("- %s%s\n  %s" % (
+                str(_r.get("titulo") or _r.get("fonte") or "fonte")[:100],
+                (" | " + _fmt_rs(_preco[0]) + " (na fonte)") if _preco else "",
+                _r.get("url_final") or _r.get("url")))
+        r = {"resposta": "Achei com fonte e link, Danilo:\n" + "\n".join(_linhas),
+             "dados": {"urls": [str(_r.get("url_final") or _r.get("url")) for _r in resultados]}}
+    else:
         r = {}
     resp = str(r.get("resposta") or "").strip()
     urls = [u for u in ((r.get("dados") or {}).get("urls") or [])
