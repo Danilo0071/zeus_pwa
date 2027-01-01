@@ -120,8 +120,9 @@ def interceptar_app(texto):
     if plano and (plano.get("site") or plano.get("quer_login")
                   or "://" in (plano.get("url_inicial") or "")
                   and "duckduckgo.com/?q=" not in plano["url_inicial"]):
-        return pedir_tarefa_navegador(texto, origem="zeus_app", plano=plano)
-        return pedir_tarefa_navegador(texto, origem="app")  # v108: "zeus_app" nao esta em ORIGENS da ponte; toda tarefa do app falhava
+        # v108: "zeus_app" nao esta em ORIGENS da ponte; toda tarefa do app
+        # falhava com "origem invalida". Usa "app" e leva o plano ja calculado.
+        return pedir_tarefa_navegador(texto, origem="app", plano=plano)
     return None
 
 def _porta_aberta(p):
