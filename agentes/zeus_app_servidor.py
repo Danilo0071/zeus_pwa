@@ -6861,7 +6861,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v161-completa-mnemosine-iris"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v162-completa-memoria-iris"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6898,6 +6898,7 @@ def prova_servidor_v154():
                  "zeus_v159_iris.py": _sha16_modulo("zeus_v159_iris"),
                  "zeus_v160_iris.py": _sha16_modulo("zeus_v160_iris"),
                  "zeus_v161_iris.py": _sha16_modulo("zeus_v161_iris"),
+                 "zeus_v162_iris.py": _sha16_modulo("zeus_v162_iris"),
                  "zeus_rota_v157_mnemosine.py": _sha16_modulo("zeus_rota_v157_mnemosine"),
                  "zeus_rota_v158_mnemosine.py": _sha16_modulo("zeus_rota_v158_mnemosine"),
                  "zeus_rota_v159_mnemosine.py": _sha16_modulo("zeus_rota_v159_mnemosine"),
@@ -6906,7 +6907,8 @@ def prova_servidor_v154():
                  "zeus_rota_demeter_93_99.py": _sha16_modulo("zeus_rota_demeter_93_99"),
                  "zeus_isolamento_v159.py": _sha16_modulo("zeus_isolamento_v159"),
                  "zeus_isolamento_v160.py": _sha16_modulo("zeus_isolamento_v160"),
-                 "zeus_rota_v161_hefesto.py": _sha16_modulo("zeus_rota_v161_hefesto")},
+                 "zeus_rota_v161_hefesto.py": _sha16_modulo("zeus_rota_v161_hefesto"),
+                 "zeus_rota_v162_hefesto.py": _sha16_modulo("zeus_rota_v162_hefesto")},
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
              "rota_direta": "/conversa-direta"}
@@ -7511,6 +7513,148 @@ def _rota_iris_v159(t, contexto=None, spotify_comando=None):
     return None
 
 
+# Iris e1208301 v162: parcial util sem erro vazio (1,5,13,16,53,59,63),
+# Spotify 81-84 fila nomeada aparelho inativo, clima86/hora88/ouro89.
+_SPOTIFY_FILA_PENDENTE_V162 = {}
+
+def _buscar_v162(texto, contexto=None):
+    iris160 = _v156_import("zeus_v162_iris")
+    if iris160 is None:
+        return []
+    from concurrent.futures import ThreadPoolExecutor, wait
+    def onda(consultas):
+        if not consultas:
+            return []
+        funcoes = []
+        for q in consultas[:6]:
+            funcoes.append(lambda q=q: _exa_resultados(q, 5))
+            funcoes.append(lambda q=q: _tavily_resultados(q, 5, profundo=True))
+        ex = ThreadPoolExecutor(max_workers=max(1, len(funcoes)))
+        futs = [ex.submit(f) for f in funcoes]
+        prontos, _ = wait(futs, timeout=8)
+        saida = []
+        for f in prontos:
+            try:
+                saida += f.result() or []
+            except Exception:
+                pass
+        ex.shutdown(wait=False, cancel_futures=True)
+        return saida
+    dedup = iris160.normalizar_evidencia(
+        onda(iris160.consultas_v162(texto, contexto, agora=_agora_sp())))
+    for _ in range(2):  # ate 3 ondas no total, so campo que falta
+        faltam = iris160.campos_faltantes_v162(texto, dedup, contexto)
+        if not faltam:
+            break
+        dedup = iris160.normalizar_evidencia(dedup + onda(faltam[:4]))
+    return dedup[:18]
+
+def _rota_iris_v162(t, contexto=None, spotify_comando=None):
+    iris160 = _v156_import("zeus_v162_iris")
+    if iris160 is None:
+        return None
+    sessao = str((contexto or {}).get("sessao") or "padrao")
+    n = _sem_acento(t)
+    if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
+        pendente = _SPOTIFY_FILA_PENDENTE_V162.get(sessao)
+        if not pendente:
+            return None
+        execucao = {}
+        if spotify_comando is not None and pendente["uris"]:
+            try:
+                bruto = spotify_comando(
+                    "executar_fila_v158",
+                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
+                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                execucao = {}
+        if (execucao or {}).get("tocou"):
+            _SPOTIFY_FILA_PENDENTE_V162.pop(sessao, None)
+        resp = iris160.resposta_execucao_v162(
+            pendente["validacao"], bool((execucao or {}).get("tocou")),
+            (execucao or {}).get("artista"))
+        return {"resposta": resp, "acao": "spotify_fila_v162",
+                "fonte": "iris", "aprendeu": False, "falar": False}
+    tipo = iris160.classificar_v162(t)
+    if tipo is None:
+        return None
+    if tipo == "hora":
+        return {"resposta": iris160.responder_hora_v162(_agora_sp()),
+                "acao": "hora_v162", "fonte": "iris", "aprendeu": False}
+    if tipo == "clima":
+        dados = {}
+        for cidade in ("Ipatinga", "Belo Horizonte"):
+            try:
+                dados[cidade] = _clima_payload_v158(cidade)
+            except Exception:
+                dados[cidade] = None
+        return {"resposta": iris160.responder_clima_v162(
+                    t, dados, _agora_sp().strftime("%H:%M"), agora=_agora_sp()),
+                "acao": "clima_v162", "fonte": "clima", "aprendeu": False}
+    if tipo == "ouro":
+        try:
+            payload = _http_get_json(
+                "https://economia.awesomeapi.com.br/json/last/XAU-BRL,XAU-USD,USD-BRL",
+                timeout=6)
+        except Exception:
+            payload = {}
+        return {"resposta": iris160.responder_ouro_v162(
+                    payload, _agora_sp().strftime("%H:%M"), agora=_agora_sp()),
+                "acao": "ouro_v162", "fonte": "ouro", "aprendeu": False}
+    if tipo == "spotify":
+        plano = iris160.plano_spotify_v162(t)
+        if not plano:
+            return None
+        resolucao = None
+        if spotify_comando is not None:
+            try:
+                bruto = spotify_comando(
+                    "resolver_plano_v158",
+                    json.dumps(iris160.pedido_resolucao_spotify(plano),
+                               ensure_ascii=False))
+                resolucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                resolucao = None
+        validacao = iris160.validar_fila_v162(plano, resolucao)
+        if validacao["pendente"]:
+            if validacao["uris"] and validacao.get("executavel"):
+                _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+                    "validacao": validacao, "uris": validacao["uris"]}
+            return {"resposta": validacao["resposta"],
+                    "acao": "spotify_fila_v162", "fonte": "iris",
+                    "aprendeu": False, "falar": False}
+        if validacao["erro"] or not validacao["uris"]:
+            return {"resposta": validacao["resposta"],
+                    "acao": "spotify_fila_v162", "fonte": "iris",
+                    "aprendeu": False, "falar": False}
+        execucao = {}
+        if spotify_comando is not None:
+            try:
+                bruto = spotify_comando(
+                    "executar_fila_v158",
+                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
+                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                execucao = {}
+        if not (execucao or {}).get("tocou"):
+            _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+                "validacao": validacao, "uris": validacao["uris"]}
+        resp = iris160.resposta_execucao_v162(
+            validacao, bool((execucao or {}).get("tocou")),
+            (execucao or {}).get("artista"))
+        return {"resposta": resp, "acao": "spotify_fila_v162",
+                "fonte": "iris", "aprendeu": False, "falar": False}
+    try:
+        resultados = _buscar_v162(t, contexto)
+    except Exception:
+        resultados = []
+    resp = iris160.sintetizar_v162(t, resultados, contexto, agora=_agora_sp())
+    if resp:
+        return {"resposta": resp, "acao": "pesquisa_v162",
+                "fonte": "iris", "aprendeu": False}
+    return None
+
+
 # Iris e1208301 v161: fonte coerente (1,5,13,16,53,59,63),
 # Spotify 81-84 fila nomeada aparelho inativo, clima86/hora88/ouro89.
 _SPOTIFY_FILA_PENDENTE_V161 = {}
@@ -7803,6 +7947,18 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if not t:
         return None
     n = _sem_acento(t)
+    # v162 Hefesto ANTES do gate: memoria persistente do dono
+    # (sessao/token novo nao esvazia), follow-ups 69-72/78/79/100
+    # sem repetir; gate nao expira pendencia com dado compativel.
+    _hef162 = _v156_import("zeus_rota_v162_hefesto")
+    if _hef162 is not None:
+        try:
+            _r162 = _hef162.responder_v162(t, contexto,
+                                           agora=_agora_sp())
+        except Exception:
+            _r162 = None
+        if _r162:
+            return _r162
     _gate159 = _gate_v160(t, contexto)
     if _gate159.get("tipo") == "codigo":
         return _codigo_v159(t)
@@ -7908,7 +8064,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # Iris v160 antes da v159: pesquisa completa/fila nomeada;
     # classificacao estrita, memoria/follow-up retorna None.
     try:
-        _r160i = _rota_iris_v161(t, contexto, spotify_comando) or _rota_iris_v160(t, contexto, spotify_comando)
+        _r160i = _rota_iris_v162(t, contexto, spotify_comando) or _rota_iris_v161(t, contexto, spotify_comando) or _rota_iris_v160(t, contexto, spotify_comando)
     except Exception:
         _r160i = None
     if _r160i:
