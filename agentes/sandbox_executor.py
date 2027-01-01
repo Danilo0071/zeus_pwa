@@ -1,3 +1,4 @@
+# v154 deploy conjunto Hefesto d80f4271: publicado junto com zeus_app_servidor.py+zeus_rota_codigo.py; /prova confere sha16 deste arquivo.
 """Zeus — execução e síntese de código em sandbox.
 
 Módulo isolado e desacoplado: não importa nada de ``app.py`` nem de

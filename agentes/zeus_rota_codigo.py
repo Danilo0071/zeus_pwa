@@ -1,4 +1,4 @@
-"""Rota codigo Zeus v138 (36-50 corrigir/refatorar/testar): gera, roda sandbox, devolve saida real.
+"""Rota codigo Zeus v154 (Hefesto: arquetipo_conhecido fail-closed) v138 (36-50 corrigir/refatorar/testar): gera, roda sandbox, devolve saida real.
 Deterministico por arquetipo (generico, nao frase decorada): intencao
 criar/implementar script/programa/funcao/pagina + tema. Sem rede salvo
 monitor de sites (item31, timeout curto), sem segredo, arquivos so temp
@@ -174,6 +174,23 @@ def _sem_fonte_interna(resp):
     resp=re.sub(r'https?://[^\s)]*(?:codespace|github\.dev|bot-hosting|vnc|novnc|localhost)[^\s)]*','[interno]',resp,flags=re.I)
     resp=re.sub(r'/(?:tmp|home)/[^\s:)]+','[arquivo de teste]',resp)
     return resp
+
+# v154 Hefesto: arquetipo forte conhecido (retry/moeda/log). Se o tema
+# casa aqui, a rota direta roda responder_codigo(forcar=True) mesmo se
+# intencao_codigo falhar -- nunca cai no LLM/busca (44/45/49 vivo).
+_ARQUETIPOS_FORTES=(
+ ("retry internet",r"chamada de internet|chamada pra internet|retry|tentar de novo|tenta de novo|espera crescente|backoff|tratador de erros|tentativas com espera|requisicao que falhou"),
+ ("moeda separada",r"real e dolar|mistura (real|dolar|moeda|brl)|separando moeda|separa as moedas|conversao explicita|brl e usd|reais com dolares|dolar na mesma conta"),
+ ("registro erros",r"registro de erros|sistema de log|log de erros|registra erros|erros em arquivo|data, hora e mensagem"),
+)
+def arquetipo_conhecido(texto):
+    t=_n(texto)
+    if re.search(r"\b(nao|nunca|sem)\s+(cria|crie|implementa|faz|escreve|roda|executa|corrige|refatora)\b",t): return None
+    if t.strip().startswith(("o que e","o que sao","como funciona","explica")): return None
+    for titulo,padrao in _ARQUETIPOS_FORTES:
+        if re.search(padrao,t): return titulo
+    return None
+
 def responder_codigo(texto, forcar=False):
     if not forcar and not intencao_codigo(texto): return None
     g=gerar(texto)

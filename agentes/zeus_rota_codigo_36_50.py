@@ -1,3 +1,4 @@
+# v154 deploy conjunto Hefesto d80f4271: publicado junto com zeus_app_servidor.py+zeus_rota_codigo.py; /prova confere sha16 deste arquivo.
 """Geradores v138 lote 36-50: corrigir/refatorar/testar antes/depois."""
 G=[]
 def _add(k,t,c): G.append((k,t,c.strip()))
