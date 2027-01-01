@@ -6861,7 +6861,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v167-pesquisa-reserva"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v168-rust-neuralese"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6882,6 +6882,26 @@ def _sha16_modulo(nome):
         return hashlib.sha256(arq.read_bytes()).hexdigest()[:16]
     except Exception:
         return "sem-hash"
+def _prova_roteador_v168():
+    try:
+        from agentes.zeus_roteador_rust import classificar_rust
+    except Exception:
+        try:
+            from zeus_roteador_rust import classificar_rust
+        except Exception:
+            return {"fonte": "python", "erro": "modulo ausente"}
+    r = classificar_rust("cria um script python que soma dois numeros")
+    return {"fonte": "rust" if r else "python", "amostra": r}
+def _prova_persistencia_v168():
+    try:
+        from agentes.zeus_procedimentos import metricas
+    except Exception:
+        try:
+            from zeus_procedimentos import metricas
+        except Exception:
+            return {"fonte": "ausente"}
+    m = metricas() or {}
+    return {"fichas": m.get("fichas"), "formato": m.get("formato"), "persistencia": m.get("persistencia")}
 def prova_servidor_v154():
     return {"versao_servidor": VERSAO_SERVIDOR_V154,
              "arquivo_sha256_16": _ARQUIVO_SERVIDOR_SHA,
@@ -6916,6 +6936,8 @@ def prova_servidor_v154():
                  "zeus_rota_v163_hefesto.py": _sha16_modulo("zeus_rota_v163_hefesto"),
                  "zeus_rota_v164_hefesto.py": _sha16_modulo("zeus_rota_v164_hefesto"),
                  "zeus_memoria_v165.py": _sha16_modulo("zeus_memoria_v165")},
+             "roteador": _prova_roteador_v168(),
+             "persistencia": _prova_persistencia_v168(),
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
              "rota_direta": "/conversa-direta"}
