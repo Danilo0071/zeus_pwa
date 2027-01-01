@@ -336,7 +336,11 @@
     var st=document.createElement('style');st.id='zeus-tela-limpa';
     st.textContent='.tabbar{display:none!important}'
       +'#micBtn{display:none!important}'
-      +'.composer .plus,.composer .send{display:none!important}'
+      +'.composer .plus{display:none!important}'
+      /* Danilo 01/01 12:43: sem opcao de enviar, so falar. Botao enviar
+         SEMPRE visivel no celular (44px), campo Mensagem ao lado. */
+      +'.composer .send{display:grid!important;place-items:center;width:44px;height:44px;min-width:44px;border-radius:50%;background:#fff;color:#000;flex:0 0 auto;border:0;cursor:pointer}'
+      +'.composer input{display:block!important;flex:1 1 auto;min-width:0;font-size:16px}'
       +'.composer{margin-bottom:calc(12px + env(safe-area-inset-bottom))}'
       +'.chat{flex:1 1 auto;min-height:0;overflow-y:auto}'
       +'.trade{flex:0 0 auto;position:relative;z-index:1}'
@@ -353,6 +357,15 @@
       +'#zeusTranscricaoAoVivo.show{display:block!important}'
       +'#zeusInterim{display:block!important;opacity:.92}';
     document.head.appendChild(st);
+  });
+  seguro('botao-enviar-visivel',function(){
+    var input=document.getElementById('input');
+    var send=document.querySelector('#composer .send');
+    if(input){input.setAttribute('enterkeyhint','send');
+      input.setAttribute('placeholder','Mensagem');}
+    if(send){send.setAttribute('type','submit');
+      send.setAttribute('aria-label','Enviar mensagem');
+      send.title='Enviar';}
   });
   /* Conversa da casca entra DENTRO da caixa de chat da previa. */
   seguro('chat-da-casca',function(){
