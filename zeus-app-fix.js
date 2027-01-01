@@ -1659,6 +1659,13 @@
   });
   window.__zeusFixVigiaGlobal=function(){return vigiaGlobalTxt;};
   function comandoSpotify(texto){
+    /* Iris conversa17 (v200 igual): atalho /comando antes do
+       servidor furava serializacao, historico e pendente do dono:
+       fila executava fora da sequencia, lista respondia antes sem
+       ver fila/TV e o pedido nao entrava no historico. TODO
+       Spotify (botoes, clarificacao, comando) vai por rotear() ->
+       /conversa-direta, dono unico no servidor. */
+    rotear(String(texto||'').trim()); return;
     var t=String(texto||'').trim(), n=semAcento(t);
     if(/tiktok|tik tok|\bvideo\b/.test(n))return; /* v81 curtidas TikTok nunca Spotify, qualquer caminho */
     if(/volume/.test(n)&&!/spotify/.test(n))t=t+' do Spotify';
@@ -2300,7 +2307,8 @@
     var calc=null;
     if(!ehCod141)seguro('calc',function(){calc=calcular(texto);});
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
-    var repetida=!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000);
+    var _ehComandoRep=ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
+    var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(!ehCod141&&repetida&&calc===null){
       estadoBravo();
@@ -2320,9 +2328,13 @@
        original/fila/confirmar/depois/generos) vai a conversa pro
        servidor resolver fila nomeada sem tocar; /comando direto
        so comando simples (pausa/proxima/volume). */
-    var spotifyComposto164=/melhor|resenha|curtidas|original|fila|confirma|depois|flash dance|rock nacional|sertanejo antigo|pagode antigo|alan e aladim|raca negra|gian e giovani|jean e geovani|treinar/.test(nRoteia);
-    if(!ehCod141&&!spotifyComposto164&&intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
-    if(!ehCod141&&!spotifyComposto164&&ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
+    /* Iris conversa17: SEM atalho Spotify no cliente. Composto ou
+       simples, musica vai ao servidor /conversa-direta: serializa
+       com a lista, registra historico e guarda pendente do dono
+       sem aparelho (TV desligada). O atalho /comando respondia
+       fora de ordem e a lista nao via fila/TV (v200 igual). */
+    if(!ehCod141&&(ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'))telemetria('intent_spotify_servidor');
+    spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->
        silencio). Vigia a bolha nova do Zeus e fala via Jarvis se a
        previa nao falar; dedupe do tocarTts evita voz dobrada. */
