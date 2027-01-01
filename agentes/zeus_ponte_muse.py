@@ -932,11 +932,9 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
     try:
         _n_pendentes = int(pendentes_atuais or 0)
     except (TypeError, ValueError):
-        _n_pendentes = 0  # N3: entrada nao-numerica nao levanta
-    if _n_pendentes >= MAX_PENDENTES_POR_CHAT:
+        # R57: contagem desconhecida nao vira zero (nao contorna o limite)
         return {"ok": False, "job_id": None, "duplicado": False,
-                "erro": "fila cheia: ja ha %d pedidos seus aguardando "
-                        "a Muse" % MAX_PENDENTES_POR_CHAT}
+                "erro": "pendentes_atuais invalido: %r" % (pendentes_atuais,)}
     if gh is None:
         return {"ok": False, "job_id": None, "duplicado": False,
                 "erro": "sem acesso ao GitHub neste host"}
@@ -978,6 +976,13 @@ def escalar_para_muse(gh, pedido, tipo, origem, chat_id, foto_bytes=None,
                                          _dup_ts if _dup_ts > 0 else ts)
             return {"ok": True, "job_id": _dup["job_id"],
                     "duplicado": True, "erro": None}
+
+    # R57: o limite so vale quando vai CRIAR job novo; retry identico de
+    # job ainda pendente devolve o job existente mesmo com a fila cheia.
+    if _n_pendentes >= MAX_PENDENTES_POR_CHAT:
+        return {"ok": False, "job_id": None, "duplicado": False,
+                "erro": "fila cheia: ja ha %d pedidos seus aguardando "
+                        "a Muse" % MAX_PENDENTES_POR_CHAT}
 
     job_id = gerar_job_id(ts, prefixo or ("PT" if eh_trade else "PM"))
     foto_nome = None
