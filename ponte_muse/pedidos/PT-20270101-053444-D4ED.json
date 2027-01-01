@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-053444-D4ED",
+  "criado_em": "2027-01-01T05:34:44-03:00",
+  "criado_ts": 1798792484.465205,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SUIUSDT #5 1798792484",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SUIUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SUIUSDT (armar plano na zona atual)",
+  "dados": {
+    "preco": null,
+    "simbolo": "SUIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: SUIUSDT (armar plano na zona atual)",
+    "job_id": "PLANO-SUIUSDT-1798792477",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798792484,
+    "seq": 5
+  },
+  "chave_decisao": "dedupe:nao_execucao:SUIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
