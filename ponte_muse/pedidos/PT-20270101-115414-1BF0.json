@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270101-115414-1BF0",
+  "criado_em": "2027-01-01T11:54:14-03:00",
+  "criado_ts": 1798815254.083893,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada METUSDT #2 1798815254",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, METUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1681 vol 2.30x funding +0.0028% RRliq 3.38x (vaga trocada de DASHUSDT)",
+  "dados": {
+    "simbolo": "METUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.1681,
+    "qtd": 1757.0,
+    "margem_usdt": 147.6758,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1681 vol 2.30x funding +0.0028% RRliq 3.38x (vaga trocada de DASHUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798815254,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
