@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20261231-224716-917F",
+  "criado_em": "2026-12-31T22:47:16-03:00",
+  "criado_ts": 1798768036.4179366,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao LTCUSDT #4 1798768036",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, LTCUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: LTCUSDT (armar plano na zona atual): SELL ARKMUSDT preco_demo 0.0597 zona 0.0597802-0.0600198 dist +0.13% | SELL BATUSDT preco_demo 0.06407",
+  "dados": {
+    "preco": null,
+    "simbolo": "LTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: LTCUSDT (armar plano na zona atual): SELL ARKMUSDT preco_demo 0.0597 zona 0.0597802-0.0600198 dist +0.13% | SELL BATUSDT preco_demo 0.06407 zona 0.0641714-0.0644286 dist +0.16% | SELL ENAUSDT preco_demo 0.1213 zona 0.121856-0.122344 dist +0.46%",
+    "job_id": "PLANO-LTCUSDT-1798767999",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798768036,
+    "seq": 4
+  },
+  "chave_decisao": "dedupe:nao_execucao:LTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
