@@ -11258,6 +11258,39 @@ def _zf_spotify_faixa_v158(f):
             "album_type": album.get("album_type") or "",
             "uri": f.get("uri") or ""}
 
+
+def _zf_spotify_busca_nomeada(sp, termo, qtd):
+    """Cotidiano2: serie/playlist nomeada (Resenha dos Amigos) nao e
+    artista; busca faixa/playlist com o termo no titulo, sem
+    substituto parecido."""
+    alvo=_zf_spotify_normalizar(termo); faixas=[]; vistos=set()
+    def _juntar(itens):
+        for f in itens or []:
+            f=(f or {}).get("track") or f or {}
+            u=f.get("uri"); titulo=_zf_spotify_normalizar(f.get("name") or "")
+            if u and u not in vistos and alvo in titulo:
+                vistos.add(u); faixas.append(f)
+    try:
+        r=sp.search(q=termo,limit=max(10,qtd),type="track")
+        _juntar(((r.get("tracks",{}) or {}).get("items",[]) or []))
+    except Exception:
+        pass
+    if len(faixas)<qtd:
+        try:
+            r=sp.search(q=termo,limit=10,type="playlist")
+            pls=[x for x in ((r.get("playlists",{}) or {}).get("items",[]) or [])
+                 if x and x.get("id") and alvo in _zf_spotify_normalizar(x.get("name") or "")]
+            for pl in pls[:3]:
+                if len(faixas)>=qtd: break
+                try:
+                    d=sp.playlist_items(pl["id"],limit=30)
+                    _juntar([x.get("track") or x for x in (d.get("items") or [])])
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    return faixas[:qtd]
+
 def _zf_spotify_resolver_plano_v158(arg):
     """Resolve plano 81-84 SEM tocar: faixas nomeadas/artista/aparelho.
     Artista so exato normalizado; parecido volta no campo artista pra
@@ -11316,11 +11349,19 @@ def _zf_spotify_resolver_plano_v158(arg):
                         exato = it
                         break
                 if exato is None:
-                    item["artista"] = (itens[0].get("name") if itens else "")
+                    _nomeadas=_zf_spotify_busca_nomeada(sp,termo,qtd) if tipo in ("melhores","playlist") else []
+                    if _nomeadas:
+                        item["artista"]=termo
+                        item["faixas"]=[_zf_spotify_faixa_v158(f) for f in _nomeadas]
+                    else:
+                        item["artista"] = (itens[0].get("name") if itens else "")
                 else:
                     item["artista"] = exato.get("name") or termo
-                    top = sp.artist_top_tracks(exato["id"], country="BR")
-                    faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+                    try:
+                        top = sp.artist_top_tracks(exato["id"], country="BR")
+                        faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+                    except Exception:
+                        faixas = []  # reserva busca artista abaixo
                     limite = qtd * 4 if trecho.get("filtro") else qtd
                     if trecho.get("filtro"):
                         # v159 Iris (82): top tracks sozinho pode nao
@@ -11343,8 +11384,17 @@ def _zf_spotify_resolver_plano_v158(arg):
                                         vistos.add(f["uri"])
                         except Exception:
                             pass
+                    if not faixas:
+                        try:
+                            _r=sp.search(q='artist:"%s"'%item["artista"],limit=10,type="track")
+                            faixas=[f for f in ((_r.get("tracks",{}) or {}).get("items",[]) or []) if f.get("uri") and _zf_spotify_normalizar(item["artista"]) in [_zf_spotify_normalizar(a.get("name") or "") for a in (f.get("artists") or [])]]
+                        except Exception:
+                            pass
                     item["faixas"] = [_zf_spotify_faixa_v158(f)
                                       for f in faixas[:limite]]
+            elif tipo=="playlist":
+                item["artista"]=termo
+                item["faixas"]=[_zf_spotify_faixa_v158(f) for f in _zf_spotify_busca_nomeada(sp,termo,qtd)]
             else:  # genero/playlist textual: busca faixas, nao toca
                 results = sp.search(q=termo, limit=max(5, qtd), type="track")
                 itens = (results.get("tracks", {}) or {}).get("items", []) or []

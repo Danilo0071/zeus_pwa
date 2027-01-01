@@ -12784,6 +12784,39 @@ def _tg_spotify_faixa_v165(f):
             "album_type": album.get("album_type") or "",
             "uri": f.get("uri") or ""}
 
+
+def _tg_spotify_busca_nomeada(sp, termo, qtd):
+    """Cotidiano2: serie/playlist nomeada (Resenha dos Amigos) nao e
+    artista; busca faixa/playlist com o termo no titulo, sem
+    substituto parecido."""
+    alvo=_tg_spotify_normalizar(termo); faixas=[]; vistos=set()
+    def _juntar(itens):
+        for f in itens or []:
+            f=(f or {}).get("track") or f or {}
+            u=f.get("uri"); titulo=_tg_spotify_normalizar(f.get("name") or "")
+            if u and u not in vistos and alvo in titulo:
+                vistos.add(u); faixas.append(f)
+    try:
+        r=sp.search(q=termo,limit=max(10,qtd),type="track")
+        _juntar(((r.get("tracks",{}) or {}).get("items",[]) or []))
+    except Exception:
+        pass
+    if len(faixas)<qtd:
+        try:
+            r=sp.search(q=termo,limit=10,type="playlist")
+            pls=[x for x in ((r.get("playlists",{}) or {}).get("items",[]) or [])
+                 if x and x.get("id") and alvo in _tg_spotify_normalizar(x.get("name") or "")]
+            for pl in pls[:3]:
+                if len(faixas)>=qtd: break
+                try:
+                    d=sp.playlist_items(pl["id"],limit=30)
+                    _juntar([x.get("track") or x for x in (d.get("items") or [])])
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    return faixas[:qtd]
+
 def _tg_spotify_resolver_plano_v165(arg):
     """Resolve plano 81-84 SEM tocar: faixas nomeadas/artista/
     aparelho. Artista so exato normalizado; parecido volta no
@@ -12845,11 +12878,19 @@ def _tg_spotify_resolver_plano_v165(arg):
                         exato = it
                         break
                 if exato is None:
-                    item["artista"] = (itens[0].get("name") if itens else "")
+                    _nomeadas=_tg_spotify_busca_nomeada(sp,termo,qtd) if tipo in ("melhores","playlist") else []
+                    if _nomeadas:
+                        item["artista"]=termo
+                        item["faixas"]=[_tg_spotify_faixa_v165(f) for f in _nomeadas]
+                    else:
+                        item["artista"] = (itens[0].get("name") if itens else "")
                 else:
                     item["artista"] = exato.get("name") or termo
-                    top = sp.artist_top_tracks(exato["id"], country="BR")
-                    faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+                    try:
+                        top = sp.artist_top_tracks(exato["id"], country="BR")
+                        faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+                    except Exception:
+                        faixas = []  # reserva busca artista abaixo
                     limite = qtd * 4 if trecho.get("filtro") else qtd
                     if trecho.get("filtro"):
                         vistos = {f.get("uri") for f in faixas}
@@ -12869,8 +12910,17 @@ def _tg_spotify_resolver_plano_v165(arg):
                                         vistos.add(f["uri"])
                         except Exception:
                             pass
+                    if not faixas:
+                        try:
+                            _r=sp.search(q='artist:"%s"'%item["artista"],limit=10,type="track")
+                            faixas=[f for f in ((_r.get("tracks",{}) or {}).get("items",[]) or []) if f.get("uri") and _tg_spotify_normalizar(item["artista"]) in [_tg_spotify_normalizar(a.get("name") or "") for a in (f.get("artists") or [])]]
+                        except Exception:
+                            pass
                     item["faixas"] = [_tg_spotify_faixa_v165(f)
                                       for f in faixas[:limite]]
+            elif tipo=="playlist":
+                item["artista"]=termo
+                item["faixas"]=[_tg_spotify_faixa_v165(f) for f in _tg_spotify_busca_nomeada(sp,termo,qtd)]
             else:  # genero/playlist textual: busca nomeada, nao toca
                 consultas = [termo]
                 if "flash" in _tg_spotify_normalizar(termo):
