@@ -6826,7 +6826,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v157-ack-marcador-rate-fila"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v158-completa-isolamento-campos-memoria"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6859,7 +6859,9 @@ def prova_servidor_v154():
                  "zeus_rota_arquivos_51_65.py": _sha16_modulo("zeus_rota_arquivos_51_65"),
                  "zeus_v156_iris.py": _sha16_modulo("zeus_v156_iris"),
                  "zeus_v157_iris.py": _sha16_modulo("zeus_v157_iris"),
+                 "zeus_v158_iris.py": _sha16_modulo("zeus_v158_iris"),
                  "zeus_rota_v157_mnemosine.py": _sha16_modulo("zeus_rota_v157_mnemosine"),
+                 "zeus_rota_v158_mnemosine.py": _sha16_modulo("zeus_rota_v158_mnemosine"),
                  "zeus_rota_demeter_93_99.py": _sha16_modulo("zeus_rota_demeter_93_99")},
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
@@ -7023,6 +7025,177 @@ def _v156_ouro(texto):
             "acao": "ouro_v156", "fonte": "ouro", "aprendeu": False}
 
 
+
+# Iris e1208301 v158: consultas por item + 2a onda do campo que falta;
+# fila Spotify resolvida nomeada e pendente por sessao ate confirmar.
+_SPOTIFY_FILA_PENDENTE_V158 = {}
+
+def _buscar_v158(texto, contexto=None):
+    iris158 = _v156_import("zeus_v158_iris")
+    if iris158 is None:
+        return []
+    from concurrent.futures import ThreadPoolExecutor, wait
+    def onda(consultas):
+        if not consultas:
+            return []
+        funcoes = []
+        for q in consultas:
+            funcoes.append(lambda q=q: _exa_resultados(q, 5))
+            funcoes.append(lambda q=q: _tavily_resultados(q, 5, profundo=True))
+        ex = ThreadPoolExecutor(max_workers=max(1, len(funcoes)))
+        futs = [ex.submit(f) for f in funcoes]
+        prontos, _ = wait(futs, timeout=8)
+        saida = []
+        for f in prontos:
+            try:
+                saida += f.result() or []
+            except Exception:
+                pass
+        ex.shutdown(wait=False, cancel_futures=True)
+        return saida
+    consultas = iris158.consultas_v158(texto, contexto, agora=_agora_sp())
+    todos = onda(consultas)
+    # dedupe por URL fundindo trechos (Exa+Tavily)
+    por_url, dedup = {}, []
+    for r in todos:
+        u = str(r.get("url") or "").rstrip("/")
+        if not u:
+            continue
+        if u not in por_url:
+            por_url[u] = dict(r); dedup.append(por_url[u]); continue
+        for k in ("trecho", "trecho_pagina"):
+            novo = str(r.get(k) or "").strip()
+            velho = str(por_url[u].get(k) or "").strip()
+            if novo and novo not in velho:
+                por_url[u][k] = (velho + " " + novo).strip()[:1800]
+        if r.get("data") and not por_url[u].get("data"):
+            por_url[u]["data"] = r.get("data")
+    faltam = iris158.campos_faltantes(texto, dedup, contexto)
+    if faltam:
+        dedup += onda(faltam[:3])
+    return dedup[:14]
+
+def _clima_payload_v158(cidade):
+    from urllib.parse import quote as _q158
+    geo = _http_get_json(
+        "https://geocoding-api.open-meteo.com/v1/search?name="
+        + _q158(cidade) + "&count=1&language=pt&format=json", timeout=6)
+    res = (geo.get("results") or [None])[0]
+    if not res:
+        return None
+    url = ("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s"
+           "&current=temperature_2m,wind_speed_10m"
+           "&hourly=precipitation_probability"
+           "&daily=temperature_2m_max,temperature_2m_min,"
+           "precipitation_probability_max"
+           "&timezone=America%%2FSao_Paulo&forecast_days=7"
+           % (res["latitude"], res["longitude"]))
+    return _http_get_json(url, timeout=6)
+
+def _rota_iris_v158(t, contexto=None, spotify_comando=None):
+    iris158 = _v156_import("zeus_v158_iris")
+    if iris158 is None:
+        return None
+    sessao = str((contexto or {}).get("sessao") or "padrao")
+    n = _sem_acento(t)
+    # confirmacao da fila nomeada pendente (81/84)
+    if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
+        pendente = _SPOTIFY_FILA_PENDENTE_V158.pop(sessao, None)
+        if pendente and spotify_comando is not None:
+            try:
+                bruto = spotify_comando(
+                    "executar_fila_v158",
+                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
+                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                execucao = {}
+            resp = iris158.resposta_execucao_spotify(
+                pendente["plano"], pendente["resolucao"],
+                bool((execucao or {}).get("tocou")),
+                (execucao or {}).get("artista"))
+            if not (execucao or {}).get("tocou"):
+                _SPOTIFY_FILA_PENDENTE_V158[sessao] = pendente
+            return {"resposta": resp, "acao": "spotify_fila_v158",
+                    "fonte": "iris", "aprendeu": False, "falar": False}
+    tipo = iris158.classificar_v158(t)
+    if tipo == "hora":
+        return {"resposta": iris158.responder_hora_v158(_agora_sp()),
+                "acao": "hora_v158", "fonte": "iris", "aprendeu": False}
+    if tipo == "emprego":
+        return {"resposta": iris158.sintetizar_v158(t, [], contexto,
+                                                    agora=_agora_sp()),
+                "acao": "emprego_v158", "fonte": "iris", "aprendeu": False}
+    if tipo == "clima" and re.search(r"fim de semana|compara", n):
+        dados = {}
+        for cidade in ("Ipatinga", "Belo Horizonte"):
+            try:
+                dados[cidade] = _clima_payload_v158(cidade)
+            except Exception:
+                dados[cidade] = None
+        return {"resposta": iris158.responder_clima_v158(
+                    t, dados, _agora_sp().strftime("%H:%M")),
+                "acao": "clima_v158", "fonte": "clima", "aprendeu": False}
+    if tipo == "ouro":
+        try:
+            payload = _http_get_json(
+                "https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL",
+                timeout=6)
+        except Exception:
+            payload = {}
+        return {"resposta": iris158.responder_ouro_v158(
+                    payload, _agora_sp().strftime("%H:%M")),
+                "acao": "ouro_v158", "fonte": "ouro", "aprendeu": False}
+    if tipo == "spotify" and spotify_comando is not None:
+        plano = iris158.plano_spotify_v158(t)
+        if plano:
+            try:
+                bruto = spotify_comando(
+                    "resolver_plano_v158",
+                    json.dumps(iris158.pedido_resolucao_spotify(plano),
+                               ensure_ascii=False))
+                resolucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                resolucao = None
+            if isinstance(resolucao, dict) and resolucao.get("trechos") is not None:
+                resp = iris158.resposta_fila_resolvida(plano, resolucao)
+                uris = [f.get("uri") for tr in resolucao.get("trechos") or []
+                        for f in tr.get("faixas") or [] if f.get("uri")]
+                flags = set(plano.get("flags") or [])
+                if flags & {"confirmar_fila", "confirmar_antes_tocar"} or \
+                        resolucao.get("aparelho_ativo") is False:
+                    _SPOTIFY_FILA_PENDENTE_V158[sessao] = {
+                        "plano": plano, "resolucao": resolucao, "uris": uris}
+                    return {"resposta": resp, "acao": "spotify_fila_v158",
+                            "fonte": "iris", "aprendeu": False, "falar": False}
+                try:
+                    bruto = spotify_comando(
+                        "executar_fila_v158",
+                        json.dumps({"uris": uris}, ensure_ascii=False))
+                    execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+                except Exception:
+                    execucao = {}
+                if (execucao or {}).get("tocou"):
+                    resp = resp + "\n" + iris158.resposta_execucao_spotify(
+                        plano, resolucao, True, (execucao or {}).get("artista"))
+                else:
+                    _SPOTIFY_FILA_PENDENTE_V158[sessao] = {
+                        "plano": plano, "resolucao": resolucao, "uris": uris}
+                return {"resposta": resp, "acao": "spotify_fila_v158",
+                        "fonte": "iris", "aprendeu": False, "falar": False}
+    if tipo in ("roteador", "salario", "porcelanato", "produto",
+                "documento", "noticia", "celulares", "viagem", "artigo",
+                "chaveiro"):
+        try:
+            resultados = _buscar_v158(t, contexto)
+        except Exception:
+            resultados = []
+        resp = iris158.sintetizar_v158(t, resultados, contexto,
+                                       agora=_agora_sp())
+        if resp:
+            return {"resposta": resp, "acao": "pesquisa_v158",
+                    "fonte": "iris", "aprendeu": False}
+    return None
+
 def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     """Ordem: trade 91/92 leitura, conta/memoria, arquivos 51-65,
     clima/ouro Íris, spotify longo. None = fluxo normal."""
@@ -7044,6 +7217,24 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
                                  "alterado."),
                     "acao": "trade_erro_v156", "fonte": "trade",
                     "aprendeu": False, "final": True}
+    # Mnemosine 301c9593 v158: memoria aplicada 66-80 + 99/100 sem
+    # loop/eco ANTES da Demeter (99/100 no mesmo estado da memoria);
+    # fora de escopo retorna None e o fluxo segue.
+    _mn158 = _v156_import("zeus_rota_v158_mnemosine")
+    if _mn158 is not None:
+        try:
+            _r158m = _mn158.responder_v158(t, contexto, agora=_agora_sp())
+        except Exception:
+            _r158m = None
+        if _r158m:
+            return _r158m
+    # Iris v158 campos completos/fila nomeada antes da v157
+    try:
+        _r158 = _rota_iris_v158(t, contexto, spotify_comando)
+    except Exception:
+        _r158 = None
+    if _r158:
+        return _r158
     # Iris v157 pesquisa/fontes 1,5,8,13,15,16,53,63,90 antes de
     # arquivos (53/63 caiam no Mnemosine sem fontes): evidencia
     # _buscar_rank Exa+Tavily + sintese deterministica campo/conta;
@@ -7077,7 +7268,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # (quem aprendeu na sessao relata; v156 sozinho vinha vazio).
     if re.search(r"junta tudo que voce aprendeu|resumo organizado do que voce guardou", n):
         _partes100 = []
-        for _nome100 in ("zeus_rota_v157_mnemosine",
+        for _nome100 in ("zeus_rota_v158_mnemosine", "zeus_rota_v157_mnemosine",
                          "zeus_rota_demeter_93_99"):
             _m100 = _v156_import(_nome100)
             if _m100 is not None and hasattr(_m100, "resumo_guardado"):

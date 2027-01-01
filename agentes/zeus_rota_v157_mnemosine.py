@@ -878,6 +878,17 @@ def _formato_trade(vals):
 
 
 # ------------------------------------------------------------ pendente
+def _followup_compreensao(est):
+    """v158: repete/explica SO a ultima resposta desta sessao, uma
+    vez por pedido; sem ultima = None (nunca ecoa o pedido do usuario
+    nem consome pendencia de outro item)."""
+    ult = est.get("ultima_resposta")
+    if not ult:
+        return None
+    return _r("De novo, mais simples, Danilo:\n" + str(ult),
+              "followup_compreensao_v158", None, None)
+
+
 def _pendente(texto, n, ctx, est, diretorio, fontes):
     p = est.get("pendente")
     if not p or detectar_v157(texto):
@@ -924,6 +935,21 @@ def _pendente(texto, n, ctx, est, diretorio, fontes):
         est.pop("pendente", None)
         return _memoria("guarda o projeto ficticio " + texto,
                         _n(texto), est, None)
+    if item == 65 and len(texto.split()) <= 20:
+        est.pop("pendente", None)
+        criterios = [c.strip(" .") for c in re.split(r"[,;]| e ", texto)
+                     if len(c.strip()) > 2][:8]
+        if criterios:
+            resp = ("Pros e contras de trocar de emprego agora, com os "
+                    "teus criterios, sem decidir por voce:\n"
+                    + "\n".join("- %s: pro se melhorar, contra se "
+                                 "piorar - pesar com numero real teu." % c
+                                 for c in criterios)
+                    + "\nPerguntas antes de decidir: quanto muda no "
+                      "bolso por mes? E o deslocamento? O novo e "
+                      "estavel por quanto tempo? Como fica a familia?")
+            return _com_arquivo(resp, "pros-e-contras.txt", resp + "\n",
+                                diretorio, "arquivo_65_v158", 65)
     if item in (53, 63, 71, 77, 78):
         # resposta curta a pergunta feita: reentra no item com o dado
         est.pop("pendente", None)
@@ -939,7 +965,7 @@ def _pendente(texto, n, ctx, est, diretorio, fontes):
             return _memoria("churrasco: " + texto,
                             _n("churrasco: " + texto), est, None)
         if item == 53:
-            return _r("Anotei os modelos: " + texto.strip()
+            return _r("Anotei os modelos: " + texto.strip()[:80] + ". "
                       + ". Sem confirmar em duas fontes eu nao invento "
                       "preco/tela/bateria/camera/memoria - fica * ate "
                       "a busca confirmar.", "arquivo_53_v157", None, 53)
@@ -963,15 +989,42 @@ def responder_v157(texto, contexto=None, diretorio_saida=None,
     est = _estado(ctx.get("sessao"))
     n = _n(t)
     try:
+        # v158 isolamento: item novo detectado (qualquer, nao so o
+        # mesmo) encerra pendencia velha; follow-up de compreensao e
+        # pedido longo novo nunca sao consumidos como dado pendente
+        # (contaminacao/eco/loop entre itens na v157).
+        _det158 = detectar_v157(t)
+        _comp158 = bool(re.search(
+            r"nao entendi|me fala de novo|fala de novo|releia|"
+            r"le de novo|explica (de novo|melhor|mais simples)", n))
+        _pend158 = est.get("pendente", {}).get("item")
+        if _det158 and _det158 != _pend158:
+            est.pop("pendente", None)
+        if _comp158:
+            r = _followup_compreensao(est)
+            if r:
+                return r
+            return None  # sem ultimo: fluxo normal, nao consome pendente
+        if (_pend158 and not _det158 and len(t.split()) > 25
+                and _pend158 not in (63, 68, 72)):
+            est.pop("pendente", None)  # pedido novo longo, nao e o dado
         r = _pendente(t, n, ctx, est, diretorio_saida, fontes)
         if r:
+            est["ultima_resposta"] = r["resposta"]
             return r
         if est.get("pendente", {}).get("item") == detectar_v157(t):
             est.pop("pendente", None)
         r = _memoria(t, n, est, agora)
         if r:
+            est["ultima_resposta"] = r["resposta"]
             return r
-        return _arquivos(t, n, ctx, est, diretorio_saida, fontes)
+        r = _arquivos(t, n, ctx, est, diretorio_saida, fontes)
+        if r:
+            est["ultima_resposta"] = r["resposta"]
+            if r.get("item") == 65:
+                # 65: criterios dele chegam no follow-up curto
+                est["pendente"] = {"item": 65}
+        return r
     except Exception:
         item = detectar_v157(t)
         if item:
