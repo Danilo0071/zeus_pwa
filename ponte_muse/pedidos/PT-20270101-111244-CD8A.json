@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270101-111244-CD8A",
+  "criado_em": "2027-01-01T11:12:44-03:00",
+  "criado_ts": 1798812764.2766705,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada LINKUSDT #3 1798812764",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, LINKUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.577 vol 1.16x funding +0.0100% RRliq 3.35x (vaga trocada de SUIUSDT)",
+  "dados": {
+    "simbolo": "LINKUSDT",
+    "lado": "BUY",
+    "preco_entrada": 7.577,
+    "qtd": 38.91,
+    "margem_usdt": 147.4105,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.577 vol 1.16x funding +0.0100% RRliq 3.35x (vaga trocada de SUIUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798812764,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
