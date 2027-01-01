@@ -353,18 +353,52 @@ def resposta_continuacao(texto, contexto=None):
 # --- conversa4 (v187 1/1/4): lista/memoria/continuação do cotidiano ---
 def _itens_lista(texto):
     n = _n(texto)
-    m = re.search(r"\blista(?: de compras| do mercado| agora| anotada[^:]*)?\s*[:\-]\s*(?:com\s+)?(.+)", n) or re.search(r"\blista(?: de compras| do mercado)?\s+(?:com\s+)(.+)", n) or re.search(r"\b(?:anota|faz|cria|monta)\b[^:]*\blista(?: de compras| do mercado)?\s+(?:ai\s+)?(.+)", n)
+    # conversa9: "lista de tarefas e revisar..." (e=é, sem dois-pontos)
+    # e itens separados por ";" nao parseavam -> "nao tenho lista"
+    # mesmo com a lista na MESMA mensagem (Farol Azul v188-v192).
+    m = (re.search(r"\blista(?: de tarefas| de compras| do mercado| agora| anotada[^:]*)?\s*(?:[:\-]|\be\b)\s*(?:com\s+)?(.+)", n)
+         or re.search(r"\blista(?: de tarefas| de compras| do mercado)?\s+(?:com\s+)(.+)", n)
+         or re.search(r"\b(?:anota|faz|cria|monta)\b[^:]*\blista(?: de tarefas| de compras| do mercado)?\s+(?:ai\s+)?(.+)", n))
     if not m:
         return []
-    trecho = re.split(r"[.;]|\bdepois\b|\bagora\b|\b(?:adiciona|acrescenta|coloca|poe|tira|remove|retira|me fala|repete)\b", m.group(1))[0]
-    itens = [i.strip(" ,") for i in re.split(r",|\be\b", trecho)]
+    # ";" separa item, nao encerra a lista; "." encerra (frase seguinte
+    # e comentario: "a conta ja paguei. o que falta?")
+    trecho = re.split(r"\.|\bdepois\b|\bagora\b|\b(?:adiciona|acrescenta|coloca|poe|tira|remove|retira|me fala|repete|o que falta)\b", m.group(1))[0]
+    itens = [i.strip(" ,;") for i in re.split(r"[,;]|\be\b", trecho)]
     return [i for i in itens if 1 < len(i) < 40 and i not in ("de novo", "ai", "anotada", "agora", "e", "vazia") and not i.startswith(("anotada", "agora"))]
+
+def _feitos_lista(texto, itens):
+    """Itens ja feitos ditos na conversa ("a conta de luz ja paguei"):
+    saem do "o que falta", nunca contam como pendente (v186)."""
+    n = _n(texto)
+    feitos = []
+    for item in itens:
+        palavras = [p for p in item.split() if len(p) > 3]
+        if not palavras:
+            continue
+        alvo = palavras[-1]
+        if re.search(r"\b%s\b[^.;]{0,30}\b(ja (?:ta |esta )?(?:paga|pago|feita|feito|pronta|pronto)|ja paguei|ja fiz|ja comprei|ja revisei)\b" % re.escape(alvo), n) or re.search(r"\b(ja paguei|ja fiz|ja comprei|ja revisei|paguei|fiz)\b[^.;]{0,30}\b%s\b" % re.escape(alvo), n):
+            feitos.append(item)
+    return feitos
+
+def _projeto_objetivo(texto):
+    """Projeto/objetivo ditos junto da lista (Farol Azul): a resposta
+    le os tres da mesma mensagem, nao so os itens."""
+    n = _n(texto)
+    projeto = objetivo = ""
+    m = re.search(r"\bprojeto(?: se chama| chamado| e o| e a| e|:)?\s+([a-z0-9 ]{2,40}?)(?:,|;|\bobjetivo\b|\blista\b|\.)", n)
+    if m:
+        projeto = m.group(1).strip(" ,;")
+    m = re.search(r"\bobjetivo(?: e|:)?\s+([^,;.]{3,60}?)(?:,|;|\blista\b|\.)", n)
+    if m:
+        objetivo = m.group(1).strip(" ,;")
+    return projeto, objetivo
 
 def resposta_lista_contexto(texto, contexto=None):
     """Lista dita na conversa: criar/adicionar/tirar/repetir/continua
     deterministicamente do historico, sem LLM perder item."""
     n = _n(texto)
-    if "lista" not in n and not re.search(r"\b(adiciona|acrescenta|tira|remove)\b.+\b(nela|nisso)\b", n):
+    if "lista" not in n and not re.search(r"\b(adiciona|acrescenta|tira|remove)\b.+\b(nela|nisso)\b", n) and not re.search(r"\bo que falta\b", n):
         return None
     itens = []
     _hist = _historico(contexto)
@@ -412,7 +446,7 @@ def resposta_lista_contexto(texto, contexto=None):
         # lista na MESMA mensagem (v188): criar e ja adicionar/
         # tirar/repetir nao pode descartar a base recem-ditada.
         itens = list(novos)
-        if not re.search(r"\b(adiciona|acrescenta|coloca|poe|tira|remove|retira|de novo|tinha|continua|me fala|quais)\b", n):
+        if not re.search(r"\b(adiciona|acrescenta|coloca|poe|tira|remove|retira|de novo|tinha|continua|me fala|quais|falta)\b", n):
             return {"resposta": "Lista anotada, Danilo: " + ", ".join(itens) + ".",
                     "acao": "lista_contexto", "fonte": "linguistica"}
     ma = re.search(r"\b(?:adiciona|acrescenta|coloca|poe|continua(?: a lista)? com)\s+(?:o |a )?(.+?)(?:\s+(?:na|a) lista)?[.;]?$", n)
@@ -434,6 +468,35 @@ def resposta_lista_contexto(texto, contexto=None):
         return {"resposta": "Nao achei %s na lista desta conversa, Danilo; lista segue: %s."
                 % (alvo, ", ".join(itens) or "vazia"),
                 "acao": "lista_contexto", "fonte": "linguistica"}
+    if re.search(r"\bo que falta\b", n):
+        if not itens:
+            return {"resposta": "Nao tenho lista nesta conversa ainda, Danilo; me fala os itens que eu anoto sem inventar.",
+                    "acao": "lista_contexto", "fonte": "linguistica"}
+        feitos = []
+        for _fonte in [texto] + [h["texto"] for h in _hist]:
+            for _f in _feitos_lista(_fonte, itens):
+                if _f not in feitos:
+                    feitos.append(_f)
+        pendentes = [i for i in itens if i not in feitos]
+        projeto, objetivo = _projeto_objetivo(texto)
+        if not projeto:
+            for h in _hist:
+                projeto, objetivo = _projeto_objetivo(h["texto"])
+                if projeto:
+                    break
+        cabeca = ""
+        if projeto:
+            cabeca = "Projeto %s" % projeto
+            if objetivo:
+                cabeca += ", objetivo %s" % objetivo
+            cabeca += ". "
+        resp = cabeca + ("O que falta, Danilo: " + ", ".join(pendentes) + "."
+                         if pendentes else
+                         "Nao falta nada da lista, Danilo; tudo feito.")
+        if feitos:
+            resp += " Ja feito, fora da pendencia: " + ", ".join(feitos) + "."
+        return {"resposta": resp, "acao": "lista_contexto",
+                "fonte": "linguistica"}
     if re.search(r"\b(de novo|tinha|quais|o que|repete|me fala|continua)\b", n):
         if itens:
             return {"resposta": "A lista e: " + ", ".join(itens) + ", Danilo.",

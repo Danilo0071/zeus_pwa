@@ -6320,7 +6320,12 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
             return _trade_acao(texto)
         except Exception:
             pass
-    if _resposta_conceitual_direta(texto) is None and not _conhecimento_geral(texto) and not _pergunta_standalone(texto) and (len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))) and not _atalho_deterministico:
+    # conversa9: toolcall nao tem executor Spotify nem lista; pedido
+    # desses donos nunca entra aqui (LLM recusava sem ferramenta).
+    _n_tool = _sem_acento(str(texto or ""))
+    _dono_ferramenta = bool(_plano_spotify_composto(texto)) or bool(
+        re.search(r"\b(toca|tocar|spotify|curtidas|lista)\b", _n_tool))
+    if not _dono_ferramenta and _resposta_conceitual_direta(texto) is None and not _conhecimento_geral(texto) and not _pergunta_standalone(texto) and (len(str(texto).split()) > 6 or any(p in str(texto).lower() for p in ('isso', 'aquilo', 'ele ', 'ela ', 'acha', 'opiniao', 'explica', 'porque', 'por que'))) and not _atalho_deterministico:
         _res_toolcall = _conversa_toolcall(texto, contexto)
         if _res_toolcall:
             return _res_toolcall
@@ -9818,10 +9823,31 @@ def _entender_proc_impl(*args, **kwargs):
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
             return _saude_w if _saude_w.get("resposta") else _responder_saude_geral(texto)
-        if _sp_w is not None and _plano_spotify_composto(texto):
-            return executar_comando(texto, _sp_w, _so_spotify=True)
     except Exception:
         pass
+    # conversa9: pedido de fila Spotify e da FERRAMENTA, nunca do LLM.
+    # Antes o except pelado engolia erro do executar_comando e o
+    # pedido caia no toolcall/LLM sem executor Spotify, que recusava
+    # "nao tenho como controlar seu player" (v191/v192). Erro aqui =
+    # resposta honesta da ferramenta, sem trocar de dono.
+    if _plano_spotify_composto(texto):
+        if _sp_w is None:
+            return {"resposta": ("Spotify ainda nao ligado no servidor, "
+                                 "Danilo; nao vou fingir que toquei."),
+                    "acao": "spotify_sem_cliente", "fonte": "spotify",
+                    "aprendeu": False}
+        try:
+            _r_sp = executar_comando(texto, _sp_w, _so_spotify=True)
+        except Exception as _e_sp:
+            print("spotify composto erro=%r" % (_e_sp,), flush=True)
+            _r_sp = None
+        if _r_sp and str(_r_sp.get("resposta") or "").strip():
+            return _r_sp
+        return {"resposta": ("Nao consegui executar a fila no Spotify "
+                             "agora, Danilo; nao toquei nada nem troquei "
+                             "por parecido. Pede de novo em seguida."),
+                "acao": "spotify_fila_erro", "fonte": "spotify",
+                "aprendeu": False}
     # Iris v134: busca com localizacao (Danilo 31/12) antes de pesquisa
     # longa/cache. Sem cidade/coords = pedir_localizacao pro cliente
     # (geolocation tempo real, coords so nesta requisicao, nao salvam;
@@ -9975,6 +10001,14 @@ def entender_e_executar(*args, **kwargs):
     # errada so quando o teste informa (contexto teste_correta).
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
+    # conversa9 CAUSA RAIZ fila: handler chama posicional
+    # entender_e_executar(texto, contexto, _spotify_req), mas o
+    # wrapper lia so kwargs.get('spotify_comando') = None. A rota
+    # deterministica (iris162 resolver_plano_v158) nunca recebia o
+    # comando: fila "nao consegui resolver/abre o Spotify" ou, com
+    # excecao engolida no proc_impl, LLM sem ferramenta recusando
+    # ("nao tenho como controlar seu player", v191/v192 0/2).
+    _spotify_w = args[2] if len(args) > 2 else kwargs.get("spotify_comando")
     iid = kwargs.get("interaction_id") or (args[3] if len(args) > 3 else None)
     try:
         pedido = _proc_pedido(texto, interaction_id=iid)
@@ -9987,7 +10021,7 @@ def entender_e_executar(*args, **kwargs):
         # e capturado (negativos nos testes v156/v157).
         r=None
         try:
-            r=_v156_deterministico(texto,contexto,kwargs.get('spotify_comando'))
+            r=_v156_deterministico(texto,contexto,_spotify_w)
         except Exception:
             r=None
         # v149: codigo forcado no wrapper (originais 44/45/49 vivo
@@ -10010,7 +10044,7 @@ def entender_e_executar(*args, **kwargs):
             # v153: pesquisa longa tambem no wrapper unico (Streamlit,
             # /conversa, /frases e rapido furavam a rota direta v149)
             if _pedido_pesquisa_longo(texto):
-                r=_rota_direta_v153(texto,contexto,kwargs.get('spotify_comando'),interaction_id=iid)
+                r=_rota_direta_v153(texto,contexto,_spotify_w,interaction_id=iid)
             else:
                 r = _entender_proc_impl(*args, **kwargs)
     except Exception:
