@@ -6861,7 +6861,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v168-rust-neuralese"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v169-roteador-rust"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6884,14 +6884,14 @@ def _sha16_modulo(nome):
         return "sem-hash"
 def _prova_roteador_v168():
     try:
-        from agentes.zeus_roteador_rust import classificar_rust
+        from agentes.zeus_roteador_rust import classificar_rust, DIAG as _DIAG_RUST
     except Exception:
         try:
-            from zeus_roteador_rust import classificar_rust
+            from zeus_roteador_rust import classificar_rust, DIAG as _DIAG_RUST
         except Exception:
             return {"fonte": "python", "erro": "modulo ausente"}
     r = classificar_rust("cria um script python que soma dois numeros")
-    return {"fonte": "rust" if r else "python", "amostra": r}
+    return {"fonte": "rust" if r else "python", "amostra": r, "diag": _DIAG_RUST}
 def _prova_persistencia_v168():
     try:
         from agentes.zeus_procedimentos import metricas
