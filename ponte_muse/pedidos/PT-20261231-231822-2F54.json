@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-231822-2F54",
+  "criado_em": "2026-12-31T23:18:22-03:00",
+  "criado_ts": 1798769902.671182,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega UNIUSDT #1 1798769902",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, UNIUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "UNIUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 2.546323,
+    "trava_stop_usdt": 0.880047,
+    "pnl_marcado_liquido_posicao_usdt": 1.0202551,
+    "buffer_entrega_usdt": 0.146004,
+    "devolucao_pico_usdt": 1.526068,
+    "divergencia_trava_usdt": 0.140208,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798769902,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
