@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-043005-33BF",
+  "criado_em": "2027-01-01T04:30:05-03:00",
+  "criado_ts": 1798788605.688213,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao SUIUSDT #12 1798788605",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, SUIUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SUIUSDT,ENAUSDT (armar plano na zona atual): SELL ATOMUSDT preco_demo 0.961 zona 0.944108-0.947892 dist +1.38% | BUY 1000PEPEUSDT preco_dem",
+  "dados": {
+    "preco": null,
+    "simbolo": "SUIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: SUIUSDT,ENAUSDT (armar plano na zona atual): SELL ATOMUSDT preco_demo 0.961 zona 0.944108-0.947892 dist +1.38% | BUY 1000PEPEUSDT preco_demo 0.0037502 zona 0.00368705-0.00371295 dist +1.00%",
+    "job_id": "PLANO-SUIUSDT-1798788593",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798788605,
+    "seq": 12
+  },
+  "chave_decisao": "dedupe:nao_execucao:SUIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
