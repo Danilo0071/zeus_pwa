@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270101-060433-357A",
+  "criado_em": "2027-01-01T06:04:33-03:00",
+  "criado_ts": 1798794273.117302,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada TRUMPUSDT #11 1798794273",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, TRUMPUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.753 vol 1.27x funding +0.0050% RRliq 3.37x (vaga trocada de SUIUSDT)",
+  "dados": {
+    "simbolo": "TRUMPUSDT",
+    "lado": "BUY",
+    "preco_entrada": 0.753,
+    "qtd": 392.21,
+    "margem_usdt": 147.6671,
+    "score": 4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.753 vol 1.27x funding +0.0050% RRliq 3.37x (vaga trocada de SUIUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798794273,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
