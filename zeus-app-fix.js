@@ -1855,7 +1855,7 @@
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true};}
-        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v154')<0){telemetria('servidor_velho_v154',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
+        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(window.__zeusVersaoServidor.indexOf('v155')<0){telemetria('servidor_velho_v155',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
@@ -2366,7 +2366,7 @@
           bolha('zeus',r.resposta||'Ja te respondo.');
           falarJarvis(r.resposta||'Ja te respondo.'); /* fala curta agora */
           esperarPedido(r.pedido,texto,{inicio:Date.now(),n:0,request_state:'pending',ultimoFalha:'',tetoMs:_local?12000:65000},entregar,desistir,r._turno,r.texto_hash);
-        }else if(r&&r.erroServidorVelho){limparRespondidaSe(texto);var erroVelho='Danilo, o servidor que respondeu ainda nao e o novo v154. Nao vou entregar resposta velha nem inventar: reinicia o Zeus e pede de novo.';bolha('zeus',erroVelho);falarJarvis(erroVelho);status('te esperando');finalizarConversa();}else if(r&&(r.erroSemToken||r.erro403)){
+        }else if(r&&r.erroServidorVelho){limparRespondidaSe(texto);var erroVelho='Danilo, o servidor que respondeu ainda nao e o novo v155. Nao vou entregar resposta velha nem inventar: reinicia o Zeus e pede de novo.';bolha('zeus',erroVelho);falarJarvis(erroVelho);status('te esperando');finalizarConversa();}else if(r&&(r.erroSemToken||r.erro403)){
           limparRespondidaSe(texto);
           telemetria(r.erro403?'conversa_403':'conversa_sem_token_final');
           var erroTok='Danilo, minha ligacao com o servidor venceu aqui. Abre o Zeus pelo Streamlit e aperta na barra azul Abrir o Zeus falando, que eu respondo na hora. Nao precisa codigo.';
