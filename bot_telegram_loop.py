@@ -12807,6 +12807,21 @@ def _tg_spotify_resolver_plano_v165(arg):
     for trecho in pedido.get("trechos") or []:
         tipo = str(trecho.get("tipo") or "artista")
         termo = str(trecho.get("termo") or trecho.get("busca") or "").strip()
+        # Defesa resolver: moldura falada antiga no termo
+        # ("no spotify vai tocar gusttavo lima") nao recusa artista.
+        if tipo in ("melhores", "artista"):
+            import re as _re165
+            _t = _tg_spotify_normalizar(termo)
+            for _ in range(6):
+                _novo = _re165.sub(
+                    r"^(?:pra mim|para mim|por favor|ai|agora|entao|"
+                    r"(?:no|do|pelo|na) spotify|spotify|"
+                    r"(?:vai|quero|pode|queria) (?:tocar|colocar|ouvir|escutar)|"
+                    r"toca|coloca|poe|bota|solta|ouvir|escutar)\s+", "", _t).strip()
+                if _novo == _t:
+                    break
+                _t = _novo
+            termo = _t
         try:
             qtd = max(1, min(20, int(trecho.get("quantidade") or 5)))
         except Exception:

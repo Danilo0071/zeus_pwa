@@ -10387,7 +10387,8 @@ def _zf_spotify_normalizar(nome):
     import unicodedata as _ud
     txt = _ud.normalize("NFD", str(nome or "").lower())
     txt = "".join(c for c in txt if _ud.category(c) != "Mn")
-    return " ".join(txt.split())
+    # Danilo fala "Gustavo Lima"; artista oficial e Gusttavo Lima.
+    return " ".join(txt.split()).replace("gustavo lima", "gusttavo lima")
 
 
 # -- Erro transitorio do Spotify (429/502/5xx/MaxRetryError) --
@@ -11279,6 +11280,19 @@ def _zf_spotify_resolver_plano_v158(arg):
     for trecho in pedido.get("trechos") or []:
         tipo = str(trecho.get("tipo") or "artista")
         termo = str(trecho.get("termo") or "").strip()
+        if tipo in ("melhores", "artista"):
+            import re as _re158
+            _t = _zf_spotify_normalizar(termo)
+            for _ in range(6):
+                _novo = _re158.sub(
+                    r"^(?:pra mim|para mim|por favor|ai|agora|entao|"
+                    r"(?:no|do|pelo|na) spotify|spotify|"
+                    r"(?:vai|quero|pode|queria) (?:tocar|colocar|ouvir|escutar)|"
+                    r"toca|coloca|poe|bota|solta|ouvir|escutar)\s+", "", _t).strip()
+                if _novo == _t:
+                    break
+                _t = _novo
+            termo = _t
         try:
             qtd = max(1, min(20, int(trecho.get("quantidade") or 5)))
         except Exception:
