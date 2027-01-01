@@ -56,6 +56,8 @@ STOP_MIN_PRINCIPAL_PCT = 1.0  # Danilo 21/12 20:25: principal/A+ sem stop de rui
 TP_MIN, TP_MAX = 0.6, 15.0
 TP_MIN_PINGA = 0.3  # alvo US$2 em notional grande = tp_pct curto
 MARGEM_MIN, MARGEM_MAX = 5.0, 40.0
+MARGEM_COMUM_PCT = 5.0  # Danilo 01/01: comum manual=auto
+MARGEM_GRANDE_PCT = 20.0  # grande A+ so com catalisador/anomalia
 # Auto-replanejo/auto-arme (16/12): plano fora da zona alem disto nao
 # espera vencer em silencio; com candidato fresco passando nos gates
 # (score/vol/RR/funding) a zona e recentrada no preco fresco. Dentro
@@ -136,6 +138,11 @@ def carregar_planos_exec(bruto, agora_ts=None):
         balcao = str(item.get("balcao") or "").lower().strip() or None
         if balcao not in BALCOES:
             balcao = None
+        # Paridade manual x auto (01/01): margem>=20 no bot vira R
+        # grande; sem balcao grande+catalisador/anomalia, teto comum 5.
+        _grande_ok = balcao == "grande" and (item.get("catalisador") is True or item.get("anomalia") is True)
+        if margem is not None:
+            margem = min(margem, MARGEM_GRANDE_PCT if _grande_ok else MARGEM_COMUM_PCT)
         alvo_liq = _num(item.get("alvo_liquido_usd"))
         if balcao == "pinga" and (alvo_liq is None or alvo_liq <= 0):
             alvo_liq = ALVO_LIQUIDO_PINGA_USD
@@ -524,10 +531,10 @@ def candidato_para_plano(candidato, agora_ts=None,
     if margem is None:
         margem = _num(sug.get("margem_pct"))
     if margem is None:
-        margem = _num(c.get("margem_max_pct")) or 20.0
+        margem = _num(c.get("margem_max_pct")) or MARGEM_COMUM_PCT
     margem = min(MARGEM_MAX, max(MARGEM_MIN, margem))
-    if _grande:
-        margem = max(margem, 25.0)  # A+ tamanho maior (risco/teto no bot)
+    # Paridade: comum nunca nasce grande; grande A+ teto 20.
+    margem = min(margem, MARGEM_GRANDE_PCT if _grande else MARGEM_COMUM_PCT)
     margem *= fator_tamanho_volume(vol, vol_min, _tem_cat)
     meia = PLANO_AUTO_ZONA_MEIA_PCT / 100.0
     agora = agora_ts if agora_ts is not None else datetime.now(
