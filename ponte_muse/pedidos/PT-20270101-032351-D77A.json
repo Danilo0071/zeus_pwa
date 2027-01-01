@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-032351-D77A",
+  "criado_em": "2027-01-01T03:23:51-03:00",
+  "criado_ts": 1798784631.043639,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZECUSDT #1 1798784631",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZECUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: ZECUSDT (armar plano na zona atual): SELL ATOMUSDT preco_demo 0.95 zona 0.944108-0.947892 dist +0.22%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZECUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3; leque sem plano: ZECUSDT (armar plano na zona atual): SELL ATOMUSDT preco_demo 0.95 zona 0.944108-0.947892 dist +0.22%",
+    "job_id": "PLANO-ZECUSDT-1798784619",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798784631,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZECUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
