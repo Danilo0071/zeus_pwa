@@ -952,9 +952,17 @@ def filtrar_originais_v158(faixas, artista):
         if sem_acento(f.get("album_type") or "") == "compilation":
             continue
         boas.append(f)
-    # antiga = da epoca: ano mais velho primeiro, popularidade desempata
-    return sorted(boas, key=lambda f: (str(f.get("release_date") or "9999"),
-                                       -int(f.get("popularity") or 0)))
+    # antiga = da epoca: ano mais velho primeiro; mesma musica em
+    # varios albuns/remasters entra uma vez so (lista nao repete).
+    boas.sort(key=lambda f: (str(f.get("release_date") or "9999"),
+                             -int(f.get("popularity") or 0)))
+    _vistos, _unicas = set(), []
+    for f in boas:
+        _t = sem_acento(f.get("titulo") or f.get("name") or "")
+        _t = re.sub(r"\s*[-–(].*$", "", _t).strip()
+        if _t and _t not in _vistos:
+            _vistos.add(_t); _unicas.append(f)
+    return _unicas
 
 
 def _nome_faixa(f):

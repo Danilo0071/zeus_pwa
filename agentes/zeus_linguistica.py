@@ -353,10 +353,10 @@ def resposta_continuacao(texto, contexto=None):
 # --- conversa4 (v187 1/1/4): lista/memoria/continuação do cotidiano ---
 def _itens_lista(texto):
     n = _n(texto)
-    m = re.search(r"\blista(?: de compras| do mercado| agora| anotada[^:]*)?\s*[:\-]\s*(?:com\s+)?(.+)", n) or re.search(r"\blista(?: de compras| do mercado)?\s+(?:com\s+)(.+)", n)
+    m = re.search(r"\blista(?: de compras| do mercado| agora| anotada[^:]*)?\s*[:\-]\s*(?:com\s+)?(.+)", n) or re.search(r"\blista(?: de compras| do mercado)?\s+(?:com\s+)(.+)", n) or re.search(r"\b(?:anota|faz|cria|monta)\b[^:]*\blista(?: de compras| do mercado)?\s+(?:ai\s+)?(.+)", n)
     if not m:
         return []
-    trecho = re.split(r"[.;]|\bdepois\b|\bagora\b", m.group(1))[0]
+    trecho = re.split(r"[.;]|\bdepois\b|\bagora\b|\b(?:adiciona|acrescenta|coloca|poe|tira|remove|retira|me fala|repete)\b", m.group(1))[0]
     itens = [i.strip(" ,") for i in re.split(r",|\be\b", trecho)]
     return [i for i in itens if 1 < len(i) < 40 and i not in ("de novo", "ai", "anotada", "agora", "e", "vazia") and not i.startswith(("anotada", "agora"))]
 
@@ -372,17 +372,24 @@ def resposta_lista_contexto(texto, contexto=None):
         if achados:
             itens = achados
         # adicoes/remocoes anteriores ja aplicadas na conversa
-        ma = re.search(r"\b(?:adiciona|acrescenta|coloca|poe)\s+(?:o |a )?(.+?)\s+(?:na|a) lista\b", _n(item["texto"]))
-        if ma and ma.group(1).strip() not in itens:
-            itens.append(ma.group(1).strip())
-        mr = re.search(r"\b(?:tira|remove|retira)\s+(?:o |a )?(.+?)\s+(?:da|na) lista\b", _n(item["texto"]))
-        if mr and mr.group(1).strip() in itens:
-            itens.remove(mr.group(1).strip())
+        ma = re.search(r"\b(?:adiciona|acrescenta|coloca|poe)\s+(?:o |a )?(.+?)(?:\s+(?:na|a) lista)?[.;]?$", _n(item["texto"]))
+        if ma:
+            _novo = re.sub(r"\s+(na|a) lista$", "", ma.group(1).strip())
+            if _novo and _novo not in itens:
+                itens.append(_novo)
+        mr = re.search(r"\b(?:tira|remove|retira)\s+(?:o |a )?(.+?)(?:\s+(?:da|na) lista)?[.;]?$", _n(item["texto"]))
+        if mr:
+            _alvo = re.sub(r"\s+(da|na) lista$", "", mr.group(1).strip())
+            if _alvo in itens:
+                itens.remove(_alvo)
     novos = _itens_lista(texto)
-    if novos and re.search(r"\b(faz|cria|monta|anota|lista)\b", n) and not re.search(r"\b(adiciona|tira|remove|de novo|tinha|continua)\b", n):
-        itens = novos
-        return {"resposta": "Lista anotada, Danilo: " + ", ".join(itens) + ".",
-                "acao": "lista_contexto", "fonte": "linguistica"}
+    if novos and re.search(r"\b(faz|cria|monta|anota|lista)\b", n):
+        # lista na MESMA mensagem (v188): criar e ja adicionar/
+        # tirar/repetir nao pode descartar a base recem-ditada.
+        itens = list(novos)
+        if not re.search(r"\b(adiciona|acrescenta|coloca|poe|tira|remove|retira|de novo|tinha|continua|me fala|quais)\b", n):
+            return {"resposta": "Lista anotada, Danilo: " + ", ".join(itens) + ".",
+                    "acao": "lista_contexto", "fonte": "linguistica"}
     ma = re.search(r"\b(?:adiciona|acrescenta|coloca|poe|continua(?: a lista)? com)\s+(?:o |a )?(.+?)(?:\s+(?:na|a) lista)?[.;]?$", n)
     if ma and re.search(r"\b(adiciona|acrescenta|coloca|poe|continua)\b", n):
         for novo in [i.strip() for i in re.split(r",|\be\b", ma.group(1)) if i.strip()]:

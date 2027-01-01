@@ -219,8 +219,15 @@ def parse_spotify_longo(texto):
         trecho = {"tipo": "melhores", "termo": resto, "quantidade": 5}
     elif re.match(r"^(?:so\s+)?musicas?\s+(?:de\s+)?(.+)$", resto) and so_original:
         _g = re.match(r"^(?:so\s+)?musicas?\s+(?:de\s+)?(.+)$", resto).group(1).strip()
-        trecho = {"tipo": "genero", "termo": _g + " antigo",
-                  "rotulo": _g + " antigo", "quantidade": 10}
+        _g = re.sub(r"^(?:do|da|dos|das|de)\s+", "", _g).strip()
+        # "so musica antiga do raca negra" e artista, nao genero
+        # "do raca negra antigo" (v188); genero so palavra de genero.
+        if re.search(r"\b(sertanejo|pagode|rock|forro|mpb|pop|funk|"
+                     r"samba|axe|gospel|flash|anos 80|modao|brega)\b", _g):
+            trecho = {"tipo": "genero", "termo": _g + " antigo",
+                      "rotulo": _g + " antigo", "quantidade": 10}
+        else:
+            trecho = {"tipo": "artista", "termo": _g, "quantidade": 5}
     elif resto:
         trecho = {"tipo": "artista", "termo": resto,
                   "quantidade": 5 if so_original else 5}
@@ -262,9 +269,17 @@ def filtrar_originais(faixas, artista):
         if sem_acento(f.get("album_type") or "") == "compilation":
             continue
         boas.append(f)
-    # antiga = da epoca: ano de lancamento mais velho primeiro
-    return sorted(boas, key=lambda f: (str(f.get("release_date") or "9999"),
-                                       -int(f.get("popularity") or 0)))
+    # antiga = da epoca: ano mais velho primeiro; mesma musica em
+    # varios albuns/remasters entra uma vez so (lista nao repete).
+    boas.sort(key=lambda f: (str(f.get("release_date") or "9999"),
+                             -int(f.get("popularity") or 0)))
+    _vistos, _unicas = set(), []
+    for f in boas:
+        _t = sem_acento(f.get("titulo") or f.get("name") or "")
+        _t = re.sub(r"\s*[-–(].*$", "", _t).strip()
+        if _t and _t not in _vistos:
+            _vistos.add(_t); _unicas.append(f)
+    return _unicas
 
 
 def resposta_sem_aparelho(plano, fila_nomes=None):
