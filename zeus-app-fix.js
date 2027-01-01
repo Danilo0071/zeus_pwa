@@ -403,6 +403,33 @@
       chat.appendChild(d); chat.scrollTop=chat.scrollHeight;
     });
   }
+  /* Iris spotify-stream: resposta aparece frase a frase (linha a
+     linha na fila nomeada), nao bolha inteira de uma vez; fala
+     acompanha cada frase revelada. Vigia nao duplica. */
+  function bolhaStream(quem,texto,aoFrase){
+    var chat=document.getElementById('chat'); if(!chat||!texto){bolha(quem,texto);return;}
+    var linhas=String(texto).split(/\n+/).filter(function(x){return x.trim();});
+    var pedacos=[];
+    linhas.forEach(function(l){
+      var fs=l.match(/[^.!?]+[.!?]+["']?\s*|[^.!?]+$/g)||[l];
+      fs.forEach(function(f,i){pedacos.push({txt:f.trim(),quebra:i===fs.length-1});});
+    });
+    if(pedacos.length<=1){bolha(quem,texto);if(aoFrase)aoFrase(texto);return;}
+    var d=document.createElement('div'); d.className='msg '+quem;
+    d.style.whiteSpace='pre-wrap'; d.style.wordBreak='break-word';
+    chat.appendChild(d);
+    window.__zeusStreamAte=Date.now()+pedacos.length*320+800;
+    var i=0;
+    (function proxima(){
+      if(i>=pedacos.length){window.__zeusStreamAte=Date.now()+400;return;}
+      var pc=pedacos[i++];
+      d.appendChild(document.createTextNode(pc.txt+(pc.quebra?'\n':' ')));
+      chat.scrollTop=chat.scrollHeight;
+      if(aoFrase)aoFrase(pc.txt);
+      setTimeout(proxima,320);
+    })();
+  }
+  window.__zeusFixBolhaStream=bolhaStream;
   function status(t){seguro('status',function(){
     var s=document.getElementById('statusText'); if(s)s.textContent=t;});}
   /* v50 verdade curta na tela quando a voz falha de vez (throttle
@@ -2327,10 +2354,15 @@
         registrarTroca('zeus',respBolha);
         if(r.acao==='clarificacao'){clarificacaoServidor={original:texto,pergunta:r.resposta,opcoes:r.opcoes||[]};}
         else clarificacaoServidor=null;
-        bolha('zeus',respBolha);
-        if(/^spotify_/.test(String(r.acao||''))){mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');
-          if(r.falar){spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;vigiaGlobalTxt=respNatural;falarJarvis(respNatural);}}
-        else falarJarvis(respNatural);
+        if(/^spotify_/.test(String(r.acao||''))){
+          mostrarCaixaSpotify('Spotify',respNatural.slice(0,60),r.capa||'');
+          bolhaStream('zeus',respBolha,null);
+          if(r.falar){spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
+            var _ft=String(r.falar_texto||respNatural.split('\n').pop()||'');
+            vigiaGlobalTxt=_ft;falarJarvis(_ft);}
+        }else{
+          bolhaStream('zeus',respBolha,function(frase){falarJarvis(frase);});
+        }
         status('te esperando'); finalizarConversa();
       }
       function desistir(motivo){if(_finalizou){telemetria('desistir_atrasado_descartado_v159');return;}

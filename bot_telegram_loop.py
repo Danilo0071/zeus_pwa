@@ -11767,7 +11767,9 @@ def _tg_spotify_normalizar(nome):
     import unicodedata as _ud
     txt = _ud.normalize("NFD", str(nome or "").lower())
     txt = "".join(c for c in txt if _ud.category(c) != "Mn")
-    return " ".join(txt.split())
+    txt = " ".join(txt.split())
+    # Danilo fala "Gustavo Lima"; artista oficial e Gusttavo Lima.
+    return txt.replace("gustavo lima", "gusttavo lima")
 
 
 # -- Erro transitorio do Spotify (429/502/5xx/MaxRetryError) --
