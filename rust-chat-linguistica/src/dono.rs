@@ -1,0 +1,260 @@
+// Bloco 3: dono determinístico fila/lista/TV (decisão tipada).
+// Separação por evidência, não por contexto: sinal de hardware
+// (sem luzinha/não acende/não liga) = TV quebrada, mesmo após fila
+// Spotify; Spotify só entra se o pedido é de aparelho/app.
+// Anti-contaminação: pergunta atual nunca é fonte da lista;
+// fila idêntica à guardada é duplicata idempotente, não erro.
+use crate::contexto::{estado, feitos_lista};
+use crate::json::J;
+use crate::{esc, lista_json, norm, sequencia_segmentos};
+
+fn tem(n: &str, pats: &[&str]) -> bool { pats.iter().any(|p| n.contains(p)) }
+fn palavra(n: &str, alvos: &[&str]) -> bool {
+    n.split(|c: char| !c.is_alphanumeric())
+        .any(|p| alvos.contains(&p))
+}
+
+fn esc2(s: &str) -> String {
+    esc(s).replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
+}
+fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
+         segmentos: &[String], falar_texto: &str) -> String {
+    format!("{{\"tipo\":\"{}\",\"resposta\":\"{}\",\"acao\":\"{}\",\
+             \"fonte\":\"rust-dono\",\"aprendeu\":false,\"falar\":true,\
+             \"stream_frases\":true,\"guardar_fila\":{},\"segmentos\":{},\
+             \"falar_texto\":\"{}\"}}",
+            tipo, esc2(resposta), acao, guardar, lista_json(segmentos),
+            esc2(falar_texto))
+}
+
+pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
+            pendente_texto: &str) -> Option<String> {
+    let n = norm(texto);
+    let tv = palavra(&n, &["tv", "televisao"]);
+    let quebrada = tv && tem(&n, &["sem luzinha", "nem a luzinha",
+        "luzinha nao acende", "nao acende", "nao liga", "nem liga",
+        "sem energia", "apagada de vez", "queimou", "nao responde",
+        "sem sinal de vida"]);
+    let fila_ctx = estado("", contexto).fila;
+    let tem_fila = pendente || !fila_ctx.is_empty();
+
+    // 1) TV quebrada vence contexto Spotify: hardware antes do app.
+    if quebrada {
+        let mut resp = String::from(
+            "Isso e a TV sem energia, Danilo, nao e o Spotify. \
+             Faz assim, com calma: 1) confere se o cabo de energia \
+             esta firme atras da TV e na tomada; 2) testa a tomada \
+             com outro aparelho ou troca a TV de tomada, sem filtro \
+             de linha no meio; 3) aperta o botao fisico de ligar na \
+             propria TV, nao so o controle; 4) se nao acender nem a \
+             luzinha, tira da tomada por 1 minuto e liga de novo. \
+             Se continuar sem luzinha, e defeito de energia/fonte: \
+             nao abre a TV, leva pra assistencia ou chama um tecnico.");
+        if tem_fila {
+            resp += " Sua fila do Spotify segue guardada na mesma \
+                     ordem; quando a TV voltar, me fala 'toca'.";
+        }
+        return Some(saida("tv_quebrada", &resp, "tv_quebrada", false, &[],
+            "Isso e a TV sem energia, Danilo, nao e o Spotify. Confere \
+             cabo e tomada, aperta o botao fisico da TV e, se nao \
+             acender nem a luzinha, e defeito de fonte."));
+    }
+
+    // 2) TV/Spotify sem aparelho (sem sinal de hardware).
+    if tv && tem(&n, &["spotify", "desligada", "desligado",
+                       "nao esta ligada", "nao ta ligada",
+                       "sem aparelho", "nenhum aparelho"])
+        && !tem(&n, &["depois"]) {
+        let mut resp = String::from(
+            "Nenhum aparelho do Spotify esta ativo agora, Danilo, \
+             porque a TV nao esta ligada nele. Nao toquei nada e nao \
+             vou fingir que tocou. Faz assim, com calma: 1) liga a \
+             TV; 2) abre o Spotify na TV (ou no celular) e deixa ele \
+             aberto; 3) me fala 'toca' aqui.");
+        resp += if tem_fila {
+            " Sua fila segue guardada nomeada; quando voce falar \
+             'toca', executo essa mesma ordem, sem voce precisar \
+             repetir os artistas."
+        } else {
+            " Ai eu toco o que voce pedir, na ordem que voce falar, \
+             sem voce precisar abrir mais nada."
+        };
+        return Some(saida("tv_spotify", &resp, "spotify_tv_desligada",
+            false, &[],
+            "A TV nao esta ligada no Spotify, Danilo. Liga a TV, abre \
+             o Spotify nela e me fala toca que eu executo."));
+    }
+
+    // 2b) Ambiguidade real: "aparelho nao liga" sem dizer TV nem
+    // Spotify nao muta estado nem chuta dono (margem pequena =
+    // desambiguar, nao preencher slot pendente).
+    if !tv && palavra(&n, &["aparelho"])
+        && tem(&n, &["nao liga", "nao acende", "desligado"])
+        && !n.contains("spotify") {
+        return Some(saida("desambiguar",
+            "O aparelho que nao liga e a TV ou o aparelho do Spotify, \
+             Danilo? Me diz qual que eu te passo o passo certo, sem \
+             mexer na sua fila guardada.",
+            "desambiguar_aparelho", false, &[],
+            "O aparelho que nao liga e a TV ou o do Spotify, Danilo?"));
+    }
+    // 2c) Retomada explicita do frame suspenso: "e a fila?"
+    if tem_fila && tem(&n, &["e a fila", "minha fila", "fila guardada",
+                             "como ta a fila", "como esta a fila"]) {
+        let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
+                   else { sequencia_segmentos(pendente_texto) };
+        let resp = format!(
+            "Sua fila segue guardada nessa ordem, Danilo: {}. Nenhum \
+             aparelho do Spotify esta ativo agora; liga o Spotify na \
+             TV ou no celular e me fala 'toca' que executo essa mesma \
+             ordem.", segs.join(" -> "));
+        return Some(saida("fila_estado", &resp,
+            "spotify_fila_pendente_v162", false, &segs,
+            "Sua fila segue guardada, Danilo. Liga o Spotify e me fala \
+             toca que executo."));
+    }
+
+    // 3) Faltantes: fonte é o histórico, nunca a pergunta atual.
+    if tem(&n, &["o que falta", "o que esta faltando", "quais faltam",
+                 "faltantes", "pendentes", "o que resta", "ainda falta",
+                 "ficou faltando", "falta o que", "quais sao as pendencias",
+                 "itens faltam", "o que ficou"]) {
+        let e = estado("", contexto);
+        if e.itens.is_empty() {
+            // fail-closed so com projeto no contexto: nao devolve a
+            // pergunta nem inventa item; sem projeto, fluxo normal.
+            if e.projeto.is_empty() { return None; }
+            let resp = format!("Projeto {}, Danilo: nao achei os itens                 da lista nesta conversa, entao nao vou inventar                 faltante. Me repete os itens que eu anoto e confiro.",
+                e.projeto);
+            return Some(saida("lista_sem_itens", &resp, "lista_contexto",
+                              false, &[], &resp.clone()));
+        }
+        let nomes: Vec<String> = e.itens.iter().map(|i| i.0.clone()).collect();
+        let mut feitos: Vec<String> = e.itens.iter()
+            .filter(|i| i.1 == "feito").map(|i| i.0.clone()).collect();
+        for f in feitos_lista(texto, &nomes) {
+            if !feitos.contains(&f) { feitos.push(f); }
+        }
+        let pendentes: Vec<String> = nomes.iter()
+            .filter(|i| !feitos.contains(i)).cloned().collect();
+        let mut resp = String::new();
+        if !e.projeto.is_empty() {
+            resp += &format!("Projeto {}", e.projeto);
+            if !e.objetivo.is_empty() {
+                resp += &format!(", objetivo {}", e.objetivo);
+            }
+            resp += ". ";
+        }
+        if pendentes.is_empty() {
+            resp += "Nao falta nada da lista, Danilo; tudo feito.";
+        } else {
+            resp += &format!("O que falta, Danilo: {}.",
+                             pendentes.join(", "));
+        }
+        if !feitos.is_empty() {
+            resp += &format!(" Ja feito, fora da pendencia: {}.",
+                             feitos.join(", "));
+        }
+        if tem_fila {
+            resp += "\nFila do Spotify segue guardada nomeada; nenhum \
+                     aparelho ativo agora (TV nao ligada nele). Liga o \
+                     Spotify na TV e me fala 'toca' que executo essa \
+                     mesma ordem.";
+        }
+        return Some(saida("lista_faltantes", &resp, "lista_contexto",
+                          false, &[], &resp.clone()));
+    }
+
+    // 4) Fila composta: repetida idempotente ou guardar nomeada.
+    let toca = palavra(&n, &["toca", "coloca", "poe", "bota", "solta"]);
+    if toca && n.contains("depois")
+        && tem(&n, &["curtidas", "spotify", "musica"])
+        && !tem(&n, &["nao toca", "nao coloca", "nao poe", "nao bota"]) {
+        let segs = sequencia_segmentos(texto);
+        if segs.len() < 2 { return None; }
+        let mesma = tem_fila && !tem(&n, &["de novo", "outra vez",
+                                            "repete"]) && (
+            norm(pendente_texto) == n
+            || (!fila_ctx.is_empty()
+                && fila_ctx.iter().map(|s| norm(s)).collect::<Vec<_>>()
+                   == segs.iter().map(|s| norm(s)).collect::<Vec<_>>()));
+        if mesma {
+            let resp = format!(
+                "Essa fila ja esta guardada nessa ordem, Danilo: {}. \
+                 Nao dupliquei nem troquei nada. Nenhum aparelho do \
+                 Spotify esta ativo agora; liga o Spotify na TV ou no \
+                 celular e me fala 'toca' que executo essa mesma ordem.",
+                segs.join(" -> "));
+            return Some(saida("fila_repetida", &resp,
+                "spotify_fila_pendente_v162", false, &segs,
+                "Essa fila ja esta guardada nessa ordem, Danilo. Liga o \
+                 Spotify e me fala toca que executo."));
+        }
+        let resp = format!(
+            "Fila guardada, Danilo: {}.\nNenhum aparelho do Spotify \
+             esta ativo agora (a TV nao esta ligada nele), entao nao \
+             toquei nada. Liga o Spotify na TV ou no celular e me \
+             fala 'toca' que executo essa mesma ordem.",
+            segs.join(" -> "));
+        return Some(saida("fila_guardar", &resp,
+            "spotify_fila_pendente_v162", true, &segs,
+            "Fila guardada, Danilo. Nenhum aparelho do Spotify esta \
+             ativo agora. Liga o Spotify e me fala toca que executo \
+             essa mesma ordem."));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::parse;
+    fn ctx(s: &str) -> J { parse(s).unwrap() }
+    const FILA: &str = "toca raca negra antiga depois gian e giovani \
+                        antiga depois curtidas";
+    #[test]
+    fn tv_quebrada_apos_fila_nao_vira_spotify() {
+        let c = ctx(&format!(
+            "{{\"ultimas\":[{{\"de\":\"danilo\",\"texto\":\"{}\"}}]}}", FILA));
+        let r = dono("a tv nao liga, nem a luzinha acende, o que eu faco?",
+                     Some(&c), true, FILA).unwrap();
+        assert!(r.contains("\"tipo\":\"tv_quebrada\""), "{}", r);
+        assert!(r.contains("tomada") && r.contains("assistencia"));
+        assert!(!r.contains("abre o Spotify na TV"));
+    }
+    #[test]
+    fn tv_spotify_sem_hardware() {
+        let r = dono("a tv esta desligada, o spotify nao toca",
+                     None, false, "").unwrap();
+        assert!(r.contains("\"tipo\":\"tv_spotify\""), "{}", r);
+    }
+    #[test]
+    fn lista_faltantes_sem_contaminar_pergunta() {
+        let c = ctx("{\"ultimas\":[{\"de\":\"danilo\",\"texto\":\"projeto \
+            farol azul, objetivo organizar a oficina. tarefas: revisar \
+            a moto; comprar racao; pagar a conta de luz que ja paguei\"}]}");
+        let r = dono("o que falta, qual o nome, o objetivo do projeto?",
+                     Some(&c), false, "").unwrap();
+        assert!(r.contains("revisar a moto") && r.contains("comprar racao"), "{}", r);
+        assert!(r.contains("fora da pendencia: pagar a conta de luz"), "{}", r);
+        assert!(!r.contains("falta, Danilo: qual"), "{}", r);
+    }
+    #[test]
+    fn fila_repetida_idempotente_e_nova_guarda() {
+        let r = dono(FILA, None, true, FILA).unwrap();
+        assert!(r.contains("\"tipo\":\"fila_repetida\"")
+                && r.contains("\"guardar_fila\":false"), "{}", r);
+        let r2 = dono(FILA, None, false, "").unwrap();
+        assert!(r2.contains("\"tipo\":\"fila_guardar\"")
+                && r2.contains("\"guardar_fila\":true"), "{}", r2);
+        // "de novo" explícito não é duplicata: guarda/executa de novo
+        let r3 = dono(&format!("{} de novo", FILA), None, true, FILA).unwrap();
+        assert!(r3.contains("\"tipo\":\"fila_guardar\""), "{}", r3);
+    }
+    #[test]
+    fn fora_do_dono_e_none() {
+        assert!(dono("qual o clima em ipatinga?", None, false, "").is_none());
+        assert!(dono("o que falta pra receita de bolo?", None, false, "").is_none());
+        assert!(dono("nao toca nada depois curtidas", None, false, "").is_none());
+    }
+}
