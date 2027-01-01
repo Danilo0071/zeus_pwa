@@ -378,11 +378,18 @@ def resposta_lista_contexto(texto, contexto=None):
     # resposta de lista entre ela e o pedido atual, e duplicata --
     # replay dela tirava o item antes e respondia "nao achei".
     # Repetir de verdade tem a resposta da lista no meio: fica.
+    # v191: o criterio "lista" na resposta do meio era largo demais
+    # -- resposta da FILA Spotify ("lista de faixas") segurava a
+    # duplicata e o replay tirava o item antes. Duplicata so fica
+    # se a resposta do meio APLICOU este pedido de lista (tirei/
+    # adicionado/lista agora); repetir de verdade segue honesto.
     for _i in range(len(_hist) - 1, -1, -1):
         if _hist[_i]["de"] == "danilo":
             if _n(_hist[_i]["texto"]) == n and not any(
-                    "lista" in _n(_h["texto"]) for _h in _hist[_i + 1:]
-                    if _h["de"] == "zeus"):
+                    re.search(r"\b(tirei|adicionado|lista agora|"
+                              r"lista anotada|a lista e)\b",
+                              _n(_h["texto"]))
+                    for _h in _hist[_i + 1:] if _h["de"] == "zeus"):
                 _hist = _hist[:_i] + _hist[_i + 1:]
             break
     for item in _hist:
