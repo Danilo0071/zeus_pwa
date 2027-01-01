@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270101-075515-F36F",
+  "criado_em": "2027-01-01T07:55:15-03:00",
+  "criado_ts": 1798800915.2433803,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada DASHUSDT #5 1798800915",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, DASHUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 33.76 vol 1.54x funding +0.0083% RRliq 3.38x (vaga trocada de ZROUSDT)",
+  "dados": {
+    "simbolo": "DASHUSDT",
+    "lado": "SELL",
+    "preco_entrada": 33.76,
+    "qtd": 9.023,
+    "margem_usdt": 152.3082,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 33.76 vol 1.54x funding +0.0083% RRliq 3.38x (vaga trocada de ZROUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798800915,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
