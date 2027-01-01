@@ -336,7 +336,9 @@
     var st=document.createElement('style');st.id='zeus-tela-limpa';
     st.textContent='.tabbar{display:none!important}'
       +'#micBtn{display:none!important}'
-      +'.composer .plus{display:none!important}'
+      /* conversa Danilo: foto anexar impossivel com + escondido.
+         + visivel = anexar foto (44px), igual enviar. */
+      +'.composer .plus{display:grid!important;place-items:center;width:44px;height:44px;min-width:44px;flex:0 0 auto;background:none;border:0;color:#fff;cursor:pointer}'
       /* Danilo 01/01 12:43: sem opcao de enviar, so falar. Botao enviar
          SEMPRE visivel no celular (44px), campo Mensagem ao lado. */
       +'.composer .send{display:grid!important;place-items:center;width:44px;height:44px;min-width:44px;border-radius:50%;background:#fff;color:#000;flex:0 0 auto;border:0;cursor:pointer}'
@@ -366,6 +368,33 @@
     if(send){send.setAttribute('type','submit');
       send.setAttribute('aria-label','Enviar mensagem');
       send.title='Enviar';}
+  });
+  seguro('anexar-foto',function(){
+    var plus=document.getElementById('plusBtn');
+    var input=document.getElementById('input');
+    if(!plus||plus.__zeusAnexar)return; plus.__zeusAnexar=true;
+    plus.setAttribute('aria-label','Anexar foto'); plus.title='Anexar foto';
+    var arq=document.createElement('input');
+    arq.type='file'; arq.accept='image/*'; arq.style.display='none';
+    document.body.appendChild(arq);
+    plus.addEventListener('click',function(e){
+      e.preventDefault(); e.stopPropagation(); arq.click();
+    },true);
+    arq.addEventListener('change',function(){
+      var f=arq.files&&arq.files[0]; if(!f)return;
+      var legenda=(input&&input.value.trim())||'Melhore esta foto que anexei';
+      bolha('me',legenda+' [foto anexada: '+f.name+']');
+      try{var url=URL.createObjectURL(f);
+        var chat=document.querySelector('.chat');
+        if(chat){var img=document.createElement('img');img.src=url;
+          img.alt='Foto anexada';img.style.maxWidth='70%';
+          img.style.borderRadius='14px';img.style.margin='4px 12px';
+          chat.appendChild(img);chat.scrollTop=chat.scrollHeight;}
+      }catch(_){}
+      if(input)input.value='';
+      rotear(legenda+' [foto anexada na conversa: '+f.name+']');
+      arq.value='';
+    });
   });
   /* Conversa da casca entra DENTRO da caixa de chat da previa. */
   seguro('chat-da-casca',function(){
@@ -1507,7 +1536,11 @@
   function analisarIntencao(texto){
     var norm=normalizarEntrada(texto),n=norm.texto;
     var base=intencaoSentido(n);
-    var destrutiva=/\b(apaga|apagar|deleta|deletar|exclui|excluir|paga|pagar|transfere|transferir)\b/.test(n);
+    /* pagar conta/valor nunca e apagar; so apagar e destrutivo. */
+    var pagarFinanceiro=/\b(paga|pagar|pagando|paguei)\b/.test(n)
+      &&/\b(conta|boleto|pix|alianca|aliancas|cartao|fatura|aluguel|parcela|divida|valor|reais|\d)\b/.test(n);
+    var destrutiva=!pagarFinanceiro
+      &&/\b(apaga|apagar|deleta|deletar|exclui|excluir|transfere|transferir)\b/.test(n);
     /* v125: pergunta/pesquisa informativa nunca vira clarificacao
        apagar/pagar no cliente (Pix encostando ele pra pagar). */
     var informativa=n.split(' ').length>=5&&(/\b(pix|farmacia|drogaria|limite|roubarem|roubado|madrugada|plantao)\b/.test(n)||/\b(qual|onde|como|quando|porque|por que)\b/.test(n));
@@ -1528,7 +1561,7 @@
     }
     if(pergunta){}
     else if(destrutiva&&ambiguoPronome)
-      pergunta='Entendi que e pra apagar/pagar, mas nao o que. E 1) a ultima coisa da conversa ou 2) outra coisa que voce vai me dizer o nome? Nao faco nada ate voce confirmar.';
+      pergunta='Entendi que e pra apagar, mas nao o que. E 1) a ultima coisa da conversa ou 2) outra coisa que voce vai me dizer o nome? Nao apago nada ate voce confirmar.';
     else if(mandaSemDestino)
       pergunta='Entendi o recado, faltou o destino. E 1) mando no Slack pra equipe ou 2) deixo anotado aqui na conversa?';
     var conf=base.tipo==='conversa'?0.55:(base.pontos>=6?0.95:base.pontos>=5?0.9:0.8);
@@ -1546,7 +1579,8 @@
     if(/sua voz|volume da (sua )?voz/.test(n))return false;
     if(/tiktok|tik tok|\bvideo\b/.test(n))return false; /* v79 curtidas do video TikTok nao e Spotify */
     if(/\b(quantas?|quantos?)\b.*\b(curtidas?|likes?)\b/.test(n))return false; /* v82 pergunta de curtida nao toca nada */
-    return /spotify|playlist|pasta de musica|toca\s|bota\s|coloca\s|poe\s|solta o som|quero (ouvir|escutar)|passa essa|volta uma|para a musica|pausa a musica|continua a musica|pula|proxima musica|troca a musica|musica anterior|volta a musica/.test(n)
+    /* pula so e Spotify com objeto musical: pular deposito nao pula faixa */
+    return /spotify|playlist|pasta de musica|toca\s|bota\s|coloca\s|poe\s|solta o som|quero (ouvir|escutar)|passa essa|volta uma|para a musica|pausa a musica|continua a musica|pula (essa|a musica|a faixa|pra proxima)|proxima musica|troca a musica|musica anterior|volta a musica/.test(n)
       ||(/\bcurtidas?\b/.test(n)&&/\b(toca|tocar|coloca|bota|poe|ouvir|escutar|musicas?)\b/.test(n))
       ||(/\bvolume\b/.test(n)&&/\b(spotify|musica)\b/.test(n))||/^(zeus[, ]*)?(coloca|poe|bota|toca)\s+(as\s+|os\s+)?melhores\b/.test(n); /* v52 coloca as melhores Zeze... = playlist artista */
   }
