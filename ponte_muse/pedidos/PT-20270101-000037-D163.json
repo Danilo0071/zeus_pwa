@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-000037-D163",
+  "criado_em": "2027-01-01T00:00:37-03:00",
+  "criado_ts": 1798772437.0353343,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade stop STRKUSDT #19 1798772437",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento stop, STRKUSDT): STOP_LOSS — pnl líquido -4.5727 <= stop -4.4825 USDT",
+  "dados": {
+    "simbolo": "STRKUSDT",
+    "lado": "SHORT",
+    "codigo": "STOP_LOSS",
+    "motivo": "STOP_LOSS — pnl líquido -4.5727 <= stop -4.4825 USDT",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -4.572682896850999,
+    "preco_saida": 0.07818565,
+    "qtd": 3092.2,
+    "evento": "stop",
+    "ts": 1798772437,
+    "seq": 19
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
