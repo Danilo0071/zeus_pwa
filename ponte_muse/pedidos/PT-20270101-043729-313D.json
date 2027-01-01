@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-043729-313D",
+  "criado_em": "2027-01-01T04:37:29-03:00",
+  "criado_ts": 1798789049.1163719,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ALGOUSDT #14 1798789049",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ALGOUSDT): Spread de ALGOUSDT em 0.181% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 5.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.12,
+    "preco": 0.11064,
+    "spread_pct": 0.18070112034695132,
+    "simbolo": "ALGOUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de ALGOUSDT em 0.181% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-ALGOUSDT-1798789030",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798789049,
+    "seq": 14
+  },
+  "chave_decisao": "dedupe:nao_execucao:ALGOUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
