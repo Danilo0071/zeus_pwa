@@ -11367,7 +11367,7 @@ def _zf_spotify_resolver_plano_v158(arg):
                         faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
                     except Exception:
                         faixas = []  # reserva busca artista abaixo
-                    limite = qtd * 4 if trecho.get("filtro") else qtd
+                    limite = min(100, qtd * 12) if trecho.get("filtro") else qtd  # v189: filtro cortava e fila vinha parcial
                     if trecho.get("filtro"):
                         # antiga de verdade (v188): artist_albums vem
                         # recente primeiro e o limite enchia com top
@@ -11395,7 +11395,7 @@ def _zf_spotify_resolver_plano_v158(arg):
                                         x in _zf_spotify_normalizar(alb.get("name") or "")
                                         for x in ("ao vivo", "live", "show")):
                                     continue
-                                trs = sp.album_tracks(alb["id"], limit=30)
+                                trs = sp.album_tracks(alb["id"], limit=50)
                                 for f in (trs.get("items") or []):
                                     if f.get("uri") and f["uri"] not in _vistos:
                                         f = dict(f)
@@ -11444,16 +11444,34 @@ def _zf_spotify_executar_fila_v158(arg):
         ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
         if not ativo:
             return _json158.dumps({"tocou": False, "artista": ""})
-        _zf_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris)
+        uris = list(dict.fromkeys(uris))  # sem repetir na fila
+        # v189: start_playback com a lista inteira tocava so a
+        # primeira em aparelho que ignora o resto; toca a primeira
+        # e enfileira as outras uma a uma (add_to_queue).
+        _zf_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris[:1])
+        enfileiradas = 1
+        try:
+            for _u in uris[1:]:
+                sp.add_to_queue(_u, device_id=ativo)
+                enfileiradas += 1
+        except Exception:
+            try:
+                _zf_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris)
+                enfileiradas = len(uris)
+            except Exception:
+                pass
         artista = ""
         try:
             pb = sp.current_playback()
             faixa = (pb or {}).get("item") or {}
-            artista = ", ".join(x.get("name") or ""
-                                for x in (faixa.get("artists") or []))
+            if faixa.get("uri") == uris[0]:
+                artista = ", ".join(x.get("name") or ""
+                                    for x in (faixa.get("artists") or []))
         except Exception:
             pass
-        return _json158.dumps({"tocou": True, "artista": artista},
+        return _json158.dumps({"tocou": True, "artista": artista,
+                               "fila_total": len(uris),
+                               "fila_enfileiradas": enfileiradas},
                               ensure_ascii=False)
     except Exception:
         return _json158.dumps({"tocou": False, "artista": ""})

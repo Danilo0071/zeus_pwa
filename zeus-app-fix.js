@@ -1823,7 +1823,10 @@
   var historicoCurto=[];
   function registrarTroca(quem,txt){
     historicoCurto.push({quem:quem,texto:String(txt||'').slice(0,1200)}); /* v158 follow-up: 240 cortava o pedido longo */
-    historicoCurto=historicoCurto.slice(-12);
+    /* v189 lista: janela de 12 perdia a lista criada antes na
+       conversa; falas de lista ficam fixadas (max 6) alem da janela */
+    var _fixas=historicoCurto.slice(0,-12).filter(function(x){return /\blista\b/i.test(x.texto);}).slice(-6);
+    historicoCurto=_fixas.concat(historicoCurto.slice(-12));
   }
   window.__zeusFixHistorico=function(){return historicoCurto.slice();};
   /* v104: id do turno vai igual no POST e no poll; o servidor confere e
