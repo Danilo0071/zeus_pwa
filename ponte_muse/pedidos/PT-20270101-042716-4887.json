@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-042716-4887",
+  "criado_em": "2027-01-01T04:27:16-03:00",
+  "criado_ts": 1798788436.0455594,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida SUIUSDT #11 1798788436",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, SUIUSDT): TIMEOUT — 240 min sem armar degrau (pnl líquido -1.7375); libero a vaga para o melhor sinal",
+  "dados": {
+    "simbolo": "SUIUSDT",
+    "lado": "SHORT",
+    "codigo": "TIMEOUT",
+    "motivo": "TIMEOUT — 240 min sem armar degrau (pnl líquido -1.7375); libero a vaga para o melhor sinal",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": -1.73750004,
+    "preco_saida": 0.5516,
+    "qtd": 542.0,
+    "evento": "saida",
+    "ts": 1798788436,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
