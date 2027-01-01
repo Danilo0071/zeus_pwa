@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-073747-C814",
+  "criado_em": "2027-01-01T07:37:47-03:00",
+  "criado_ts": 1798799867.0429215,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao AEROUSDT #2 1798799867",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, AEROUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL AEROUSDT preco_demo 0.403 zona 0.393412-0.394988 dist +2.03% | SELL ZROUSDT preco_demo 0.5702 zona 0.560876-0.563124 dist +1.26% | SELL ARKMUSDT preco_",
+  "dados": {
+    "preco": null,
+    "simbolo": "AEROUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL AEROUSDT preco_demo 0.403 zona 0.393412-0.394988 dist +2.03% | SELL ZROUSDT preco_demo 0.5702 zona 0.560876-0.563124 dist +1.26% | SELL ARKMUSDT preco_demo 0.0601 zona 0.0594808-0.0597192 dist +0.64%",
+    "job_id": "PLANO-AEROUSDT-1798799840",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798799867,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:AEROUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
