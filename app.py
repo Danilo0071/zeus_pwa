@@ -66,14 +66,14 @@ if not _legado_fast:
             _tok_fast="st1.%d.%s"%(_exp_fast,_hm_fast.new(_seg_fast.encode(),("zeus-streamlit-conversa|%d"%_exp_fast).encode(),_hl_fast.sha256).hexdigest())
             break
     if _tok_fast:
-        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=153&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
+        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=154&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
     _ped_fast=_comp_fast(resposta=st.session_state.get("zeus_v35_resposta"),conversa_token=_tok_fast,default=None,key="zeus_v35")
     if isinstance(_ped_fast,dict) and _ped_fast.get("id") and _ped_fast.get("texto") and _ped_fast.get("id")!=st.session_state.get("zeus_v35_ultimo_id"):
         st.session_state["zeus_v35_ultimo_id"]=_ped_fast["id"]
         try:
             _ag_fast=os.path.join(os.path.dirname(os.path.abspath(__file__)),"agentes")
             if _ag_fast not in sys.path: sys.path.insert(0,_ag_fast)
-            from agentes.zeus_app_servidor import _rota_direta_v153 as _ent_fast
+            from agentes.zeus_app_servidor import _rota_direta_v154 as _ent_fast
             _r_fast=_ent_fast(str(_ped_fast["texto"])[:4000],{"ultimas":_ped_fast.get("historico") or [],"sessao":"streamlit-v35"},None)
             _resp_fast=str((_r_fast or {}).get("resposta") or "").strip()
             _acao_fast=str((_r_fast or {}).get("acao") or "conversa"); _ver_fast=str((_r_fast or {}).get("versao_servidor") or "")
@@ -82,7 +82,7 @@ if not _legado_fast:
             print("[zeus-v35 v153] roteador erro:",type(_e_fast).__name__,str(_e_fast)[:160],flush=True)
         if "computer" in _resp_fast.lower() or "ferramenta desconhecida" in _resp_fast.lower() or ('"tool"' in _resp_fast):
             _resp_fast="Deixa eu conferir isso direito, Danilo. Pede de novo que eu respondo limpo."
-        st.session_state["zeus_v35_resposta"]={"id":_ped_fast["id"],"texto":_resp_fast or "Estou aqui, Danilo. Repete pra mim?","acao":_acao_fast,"versao_servidor":_ver_fast,"rota":"streamlit-direta-v153"}; print("[zeus-v35 v153] rota streamlit-direta versao=%s acao=%s"%(_ver_fast,_acao_fast),flush=True)
+        st.session_state["zeus_v35_resposta"]={"id":_ped_fast["id"],"texto":_resp_fast or "Estou aqui, Danilo. Repete pra mim?","acao":_acao_fast,"versao_servidor":_ver_fast,"rota":"streamlit-direta-v154"}; print("[zeus-v35 v153] rota streamlit-direta versao=%s acao=%s"%(_ver_fast,_acao_fast),flush=True)
         st.rerun()
     st.stop()
 
@@ -12599,7 +12599,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1&v=153&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=154&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"
