@@ -2361,7 +2361,12 @@
           /* v35: bolha nova OU texto trocado na MESMA bolha (clima
              20:30: final ja presente, vigia antiga nao via) */
           var nova=(msgs.length>antes)||(txt&&txt!==antesTxt);
-          if(nova&&txt&&txt!==ultimoTxt){
+          /* conversa19: bolhaStream revela frase a frase; a vigia
+             falava a bolha PARCIAL (truncada) e duplicava com a
+             fala do entregar. Espera o stream acabar. */
+          if(nova&&txt&&txt!==ultimoTxt&&Date.now()<(window.__zeusStreamAte||0)){
+            /* stream revelando: nao fala parcial, segue vigiando */
+          }else if(nova&&txt&&txt!==ultimoTxt){
             ultimoTxt=txt;
             var buscando=/^um instante/i.test(txt);
             if(!buscando){

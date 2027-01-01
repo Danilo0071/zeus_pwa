@@ -12904,8 +12904,13 @@ def _tg_spotify_resolver_plano_v165(arg):
                         # Pagina tudo, ordena album mais velho primeiro
                         # e enche com ele antes das top tracks.
                         try:
+                            # conversa19: paginar tudo + faixas de
+                            # cada album estourava o prazo do cliente
+                            # e a fila morria sem guardar nomeada.
+                            # Teto de paginas/albuns velhos: o filtro
+                            # antiga so precisa das primeiras velhas.
                             _albuns, _off = [], 0
-                            while _off < 200:
+                            while _off < 150:
                                 _pg = sp.artist_albums(
                                     exato["id"], album_type="album",
                                     country="BR", limit=50, offset=_off)
@@ -12917,7 +12922,7 @@ def _tg_spotify_resolver_plano_v165(arg):
                             _albuns.sort(key=lambda a: str(
                                 a.get("release_date") or "9999"))
                             _velhas, _vistos = [], set()
-                            for alb in _albuns:
+                            for alb in _albuns[:8]:
                                 if len(_velhas) >= limite:
                                     break
                                 if _tg_spotify_normalizar(alb.get("name") or "") and any(
