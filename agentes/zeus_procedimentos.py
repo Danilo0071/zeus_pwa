@@ -291,7 +291,19 @@ def configurar_persistencia(b2_baixar, b2_salvar):
     _salvar grava B2+R2 e rele conferindo hash. Fail-closed no ok."""
     _PERSIST["b2_baixar"] = b2_baixar if callable(b2_baixar) else None
     _PERSIST["b2_salvar"] = b2_salvar if callable(b2_salvar) else None
-    return bool(_PERSIST["b2_salvar"])
+    # v171 FORCAR: handler injetado = sincronizar JA (merge
+    # local+legado+B2/R2, gravar e reler hash). Antes, com fichas
+    # locais (36), _carregar nunca lia/gravava B2 -> /prova
+    # persistencia ok=null fonte=null para sempre.
+    if _PERSIST["b2_baixar"] or _PERSIST["b2_salvar"]:
+        with _LOCK:
+            globals()["_CARREGADO"] = False
+            _carregar()
+        print("persistencia neuralese v171 ok=%s fonte=%s erro=%s "
+              "fichas=%s" % (_PERSIST.get("ok"), _PERSIST.get("fonte"),
+                             _PERSIST.get("erro"), len(_FICHAS)),
+              flush=True)
+    return _PERSIST.get("ok") is True
 
 
 def _linhas_neuralese():
@@ -320,6 +332,10 @@ def _persistir_b2_r2(linhas):
         relido = baixar(_CHAVE_B2) if baixar else None
         if baixar and (not isinstance(relido, dict)
                        or relido.get("sha1") != payload["sha1"]):
+            time.sleep(0.4)  # B2/R2 eventual: 1 releitura antes de falhar
+            relido = baixar(_CHAVE_B2)
+        if baixar and (not isinstance(relido, dict)
+                       or relido.get("sha1") != payload["sha1"]):
             _PERSIST.update(ok=False, fonte=None,
                             erro="releitura B2/R2 divergiu")
             return
@@ -328,49 +344,65 @@ def _persistir_b2_r2(linhas):
         _PERSIST.update(ok=False, fonte=None, erro=str(exc)[:160])
 
 
+def _mesclar(fichas):
+    """Uniao por id; atualizado_em maior vence (B2 nao apaga local
+    novo, local velho nao apaga B2 novo)."""
+    por_id = {}
+    for f in fichas:
+        if not isinstance(f, dict):
+            continue
+        f = _normalizar(f)
+        atual = por_id.get(f.get("id"))
+        if atual is None or int(f.get("atualizado_em") or 0) >= int(
+                atual.get("atualizado_em") or 0):
+            por_id[f.get("id")] = f
+    return sorted(por_id.values(),
+                  key=lambda f: int(f.get("atualizado_em") or 0))
+
+
 def _carregar():
     global _FICHAS, _CARREGADO
     if _CARREGADO:
         return
-    _FICHAS = []
+    coletadas = []
     try:
         with open(_ARQ_NEURALESE, encoding="utf-8") as f:
             for linha in f:
                 linha = linha.strip()
                 if linha:
                     try:
-                        _FICHAS.append(_normalizar(_neu_dec(linha)))
+                        coletadas.append(_neu_dec(linha))
                     except Exception:
                         continue
     except Exception:
-        _FICHAS = []
-    if not _FICHAS and _PERSIST["b2_baixar"]:
+        pass
+    if not coletadas:  # legado JSON: le e migra p/ Neuralese
+        try:
+            with open(_ARQ, encoding="utf-8") as f:
+                dados = json.load(f)
+            coletadas = dados if isinstance(dados, list) else []
+        except Exception:
+            coletadas = []
+    # v171: B2/R2 SEMPRE entra no merge quando handler ligado,
+    # mesmo com ficha local (era o furo: local escondia o B2).
+    if _PERSIST["b2_baixar"]:
         try:
             dados = _PERSIST["b2_baixar"](_CHAVE_B2)
             for linha in (dados or {}).get("linhas") or []:
                 try:
-                    _FICHAS.append(_normalizar(_neu_dec(linha)))
+                    coletadas.append(_neu_dec(linha))
                 except Exception:
                     continue
-            if _FICHAS:
-                _PERSIST.update(ok=True, fonte="b2+r2", erro=None)
-        except Exception:
-            pass
-    if not _FICHAS:  # legado JSON: le e migra p/ Neuralese
-        try:
-            with open(_ARQ, encoding="utf-8") as f:
-                dados = json.load(f)
-            _FICHAS = [_normalizar(f) for f in dados] if isinstance(
-                dados, list) else []
-        except Exception:
-            _FICHAS = []
-        _CARREGADO = True
-        _reindexar()
-        if _FICHAS:
-            _salvar()
-        return
+        except Exception as exc:
+            _PERSIST.update(ok=False, fonte=None,
+                            erro="leitura B2/R2: %s" % str(exc)[:120])
+    _FICHAS = _mesclar(coletadas)
     _CARREGADO = True
     _reindexar()
+    # Handler ligado: grava o merge e rele hash JA na carga, para
+    # /prova mostrar ok/fonte reais (nunca null com handler vivo).
+    if _PERSIST["b2_salvar"]:
+        _salvar()
 
 
 def _salvar():

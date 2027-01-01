@@ -6861,7 +6861,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v170-roteador-modulo"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v171-neuralese-b2r2"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6935,7 +6935,9 @@ def prova_servidor_v154():
                  "zeus_rota_v162_hefesto.py": _sha16_modulo("zeus_rota_v162_hefesto"),
                  "zeus_rota_v163_hefesto.py": _sha16_modulo("zeus_rota_v163_hefesto"),
                  "zeus_rota_v164_hefesto.py": _sha16_modulo("zeus_rota_v164_hefesto"),
-                 "zeus_memoria_v165.py": _sha16_modulo("zeus_memoria_v165")},
+                 "zeus_memoria_v165.py": _sha16_modulo("zeus_memoria_v165"),
+                 "zeus_procedimentos.py": _sha16_modulo("zeus_procedimentos"),
+                 "zeus_roteador_rust.py": _sha16_modulo("zeus_roteador_rust")},
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "pid": os.getpid(),
