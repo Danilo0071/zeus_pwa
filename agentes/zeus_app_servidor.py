@@ -4298,6 +4298,99 @@ def _bing_resultados(consulta, maximo=5):
         if len(out)>=maximo: break
     return out
 
+
+# v180 Hefesto: reserva sem chave alem de Bing/DDG HTML (datacenter
+# bloqueia os dois): Bing RSS, DDG lite, Mojeek e Jina lendo a busca.
+# Parser generico titulo/link/trecho; falha de um nunca derruba outro.
+def _reserva_parse_links(pagina, maximo=5, padrao=None):
+    import html as _html, urllib.parse
+    out=[]; vistos=set()
+    padroes=[padrao] if padrao else [
+        r'<a[^>]+class="[^"]*result-link[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+        r'<a[^>]+href="([^"]+)"[^>]+class="[^"]*result-link[^"]*"[^>]*>(.*?)</a>',
+        r'<a[^>]+class="title"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+        r'<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+        r'\[([^\]]{4,120})\]\((https?://[^)\s]+)\)',
+    ]
+    for pat in padroes:
+        for m in re.finditer(pat, pagina or "", re.S):
+            g=m.groups()
+            link, titulo = (g[0], g[1]) if g[0].startswith("http") or "uddg=" in g[0] else (g[1], g[0])
+            link=_html.unescape(str(link)).strip()
+            if "uddg=" in link:
+                link=urllib.parse.unquote(link.split("uddg=",1)[1].split("&")[0])
+            titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",str(titulo)))).strip()
+            if not link.startswith("http") or link in vistos: continue
+            if any(x in link for x in ("bing.com","duckduckgo.com","mojeek.com","google.com/search")): continue
+            vistos.add(link)
+            bloco=(pagina or "")[m.end():m.end()+900]
+            trecho=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",bloco))).strip()[:400]
+            out.append({"titulo":titulo or link,"url":link,"trecho":trecho,
+                        "fonte":re.sub(r"^https?://(www\.)?","",link).split("/")[0]})
+            if len(out)>=maximo: return out
+        if out: break
+    return out
+
+def _reserva_fetch(url, timeout=7):
+    import urllib.request
+    req=urllib.request.Request(url,headers={
+        "User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "Accept-Language":"pt-BR,pt;q=0.9"})
+    with urllib.request.urlopen(req,timeout=timeout) as resp:
+        return resp.read(600000).decode("utf-8","replace")
+
+def _bing_rss_resultados(consulta, maximo=5):
+    import html as _html, urllib.parse
+    import xml.etree.ElementTree as _ET
+    try:
+        url=("https://www.bing.com/search?format=rss&setlang=pt-BR&cc=BR&q="
+             +urllib.parse.quote(consulta or ""))
+        raiz=_ET.fromstring(_reserva_fetch(url))
+    except Exception:
+        return []
+    out=[]
+    for item in raiz.iter("item"):
+        titulo=_html.unescape(re.sub(r"<[^>]+>","",item.findtext("title") or "")).strip()
+        link=(item.findtext("link") or "").strip()
+        desc=_html.unescape(re.sub(r"<[^>]+>","",item.findtext("description") or "")).strip()
+        if titulo and link.startswith("http") and "bing.com" not in link:
+            out.append({"titulo":titulo,"url":link,"trecho":desc[:500],
+                        "fonte":re.sub(r"^https?://(www\.)?","",link).split("/")[0]})
+        if len(out)>=maximo: break
+    return out
+
+def _ddg_lite_resultados(consulta, maximo=5):
+    import urllib.parse
+    try:
+        pagina=_reserva_fetch("https://lite.duckduckgo.com/lite/?q="
+                              +urllib.parse.quote(consulta or ""))
+    except Exception:
+        return []
+    return _reserva_parse_links(pagina, maximo)
+
+def _mojeek_resultados(consulta, maximo=5):
+    import urllib.parse
+    try:
+        pagina=_reserva_fetch("https://www.mojeek.com/search?q="
+                              +urllib.parse.quote(consulta or ""))
+    except Exception:
+        return []
+    return _reserva_parse_links(pagina, maximo)
+
+def _jina_busca_resultados(consulta, maximo=5):
+    """Jina Reader le a pagina de busca do DDG (IP do host bloqueado
+    no DDG/Bing direto); markdown vira titulo/link/trecho."""
+    import urllib.parse
+    alvo=("https://html.duckduckgo.com/html/?q="
+          +urllib.parse.quote(consulta or ""))
+    try:
+        pagina=_reserva_fetch("https://r.jina.ai/"+alvo, timeout=9)
+    except Exception:
+        return []
+    if re.search(r"captcha|nao sou um robo|anomaly", _sem_acento(pagina[:3000])):
+        return []
+    return _reserva_parse_links(pagina, maximo)
+
 # v139 Atlas+Íris: cache de evidencia (memoria, TTL curto) +
 # telemetria sem texto cru. Evidencia repetida nao repete Tavily.
 import threading as _threading_v139
@@ -8609,54 +8702,136 @@ def _rota_cotidiano_local(t, contexto=None):
                              "busco por ela."),
                 "acao": "pedir_localizacao", "fonte": "busca_local",
                 "aprendeu": False, "final": True}
-    # Rota real v179: Exa/Tavily vazios (cota) = _pesquisa_agente
-    # sem fonte; reserva Bing/DDG (v167) nao entrava aqui.
+    # v180 Hefesto: busca real com reserva. Vivo v179 TV/aluguel
+    # sem fonte/link: consulta longa na reserva, sequencial, ranking
+    # generico zerando aluguel. Agora consulta curta direcionada,
+    # onda paralela multi-provedor sem chave, filtro da categoria
+    # (Bethania=Betania, teto, loja), preco enriquecido da pagina e
+    # portal direto rotulado como ultima reserva (salada, nao vazio).
+    try:
+        try:
+            from agentes.zeus_busca_localizacao import (
+                consultas_reserva as _loc_consultas,
+                filtrar_e_ordenar as _loc_filtrar,
+                links_diretos_reserva as _loc_diretos,
+                preco_principal as _loc_preco)
+        except Exception:
+            from zeus_busca_localizacao import (
+                consultas_reserva as _loc_consultas,
+                filtrar_e_ordenar as _loc_filtrar,
+                links_diretos_reserva as _loc_diretos,
+                preco_principal as _loc_preco)
+    except Exception:
+        _loc_consultas = _loc_filtrar = _loc_diretos = _loc_preco = None
+    consultas = []
+    if _loc_consultas is not None:
+        try:
+            consultas = _loc_consultas(t, loc, cidade) or []
+        except Exception:
+            consultas = []
+    if not consultas:
+        consultas = [t]
+    def _filtrar(itens):
+        if _loc_filtrar is None:
+            return [r for r in (itens or [])
+                    if str(r.get("url") or "").startswith("http")][:6]
+        try:
+            return _loc_filtrar(itens or [], loc, t)
+        except Exception:
+            return []
+    provedores = {}
+    def _onda_reserva(consultas_onda, prazo=9):
+        from concurrent.futures import ThreadPoolExecutor, wait
+        funcoes = []
+        for _q in consultas_onda:
+            for _nome, _fn in (("bing", _bing_resultados),
+                               ("ddg", _ddg_resultados),
+                               ("bing_rss", _bing_rss_resultados),
+                               ("ddg_lite", _ddg_lite_resultados),
+                               ("mojeek", _mojeek_resultados),
+                               ("jina_busca", _jina_busca_resultados)):
+                funcoes.append((_nome, lambda q=_q, f=_fn: f(q, 5)))
+        if not funcoes:
+            return []
+        ex = ThreadPoolExecutor(max_workers=min(18, len(funcoes)))
+        futs = {ex.submit(f): nome for nome, f in funcoes}
+        prontos, _ = wait(futs, timeout=prazo)
+        saida = []
+        for fut in prontos:
+            try:
+                itens = fut.result() or []
+            except Exception:
+                itens = []
+            if itens:
+                provedores[futs[fut]] = provedores.get(futs[fut], 0) + len(itens)
+                for _r in itens:
+                    _r.setdefault("_provedor", futs[fut])
+                saida += itens
+        ex.shutdown(wait=False, cancel_futures=True)
+        return saida
     resultados = []
     try:
-        resultados = _buscar_rank(_loc_t(t, loc, coords, cidade)) or []
+        # Exa/Tavily com consulta curta, nao a frase enriquecida longa
+        resultados = _filtrar(_buscar_rank(consultas[0]) or [])
     except Exception:
         resultados = []
     if len(resultados) < 2:
+        resultados = _filtrar(resultados + _onda_reserva(consultas[:3]))
+    if len(resultados) < 2 and len(consultas) > 3:
+        resultados = _filtrar(resultados + _onda_reserva(consultas[3:6]))
+    # preco faltando no snippet: abre a pagina (Jina reserva dentro)
+    if resultados and any(not _r.get("_preco") for _r in resultados[:3]):
         try:
-            from agentes.zeus_busca_localizacao import montar_consultas as _loc_q
+            resultados = _filtrar(_enriquecer_resultados(resultados, t))
         except Exception:
-            from zeus_busca_localizacao import montar_consultas as _loc_q
-        _consultas = _loc_q(loc, coords, cidade)[:3] or [t]
-        if loc.get("categoria") == "melhor_preco":
-            _consultas = [t, t + " comprar preco loja brasil"]
-        _reserva = []
-        for _q in _consultas:
-            try: _reserva += _bing_resultados(_q, 5)
-            except Exception: pass
-            try: _reserva += _ddg_resultados(_q, 5)
-            except Exception: pass
-        resultados = _rank_resultados(t, resultados + _reserva) or resultados or [r for r in _reserva if str(r.get("url") or "").startswith("http")]
+            pass
+    dados = {"busca_local": {"categoria": loc["categoria"],
+                             "cidade": cidade or loc.get("cidade"),
+                             "bairros": loc.get("bairros") or [],
+                             "preco_max": loc.get("preco_max"),
+                             "consultas": consultas[:6],
+                             "provedores_reserva": provedores}}
     if resultados:
-        _linhas = []
+        linhas = []
         for _r in resultados[:5]:
-            _preco = _precos_rs(str(_r.get("titulo") or "") + " " + str(_r.get("trecho") or ""))
-            _linhas.append("- %s%s\n  %s" % (
-                str(_r.get("titulo") or _r.get("fonte") or "fonte")[:100],
-                (" | " + _fmt_rs(_preco[0]) + " (na fonte)") if _preco else "",
+            _preco = _r.get("_preco")
+            if _preco is None and _loc_preco is not None:
+                _preco = _loc_preco("%s %s %s" % (
+                    _r.get("titulo") or "", _r.get("trecho") or "",
+                    str(_r.get("trecho_pagina") or "")[:900]))
+            linhas.append("- %s%s\n  %s" % (
+                str(_r.get("titulo") or _r.get("fonte") or "fonte")[:110],
+                (" | " + _fmt_rs(_preco) + " (na fonte)") if _preco else "",
                 _r.get("url_final") or _r.get("url")))
-        r = {"resposta": "Achei com fonte e link, Danilo:\n" + "\n".join(_linhas),
-             "dados": {"urls": [str(_r.get("url_final") or _r.get("url")) for _r in resultados]}}
+        cabeca = ("Achei com fonte e link, Danilo "
+                  "(menor preco primeiro):" if loc["categoria"] == "melhor_preco"
+                  else "Achei com fonte e link, Danilo:")
+        resp = cabeca + "\n" + "\n".join(linhas)
+        dados["urls"] = [str(_r.get("url_final") or _r.get("url"))
+                         for _r in resultados[:5]]
+        dados["busca_local"]["reserva_direta"] = False
     else:
-        r = {}
-    resp = str(r.get("resposta") or "").strip()
-    urls = [u for u in ((r.get("dados") or {}).get("urls") or [])
-            if str(u).startswith("http")]
-    if resp and urls and "http" not in resp:
-        resp += "\n\nFontes:\n" + "\n".join(urls[:3])
-    if not resp or not urls or "http" not in resp:
-        resp = ("Busquei, Danilo, mas nao confirmei resultado com "
-                "fonte e link conferiveis agora. Nao vou inventar "
-                "preco, imovel nem link. Tenta de novo em um minuto.")
-    dados = dict(r.get("dados") or {})
-    dados["busca_local"] = {"categoria": loc["categoria"],
-                            "cidade": cidade or loc.get("cidade"),
-                            "bairros": loc.get("bairros") or [],
-                            "preco_max": loc.get("preco_max")}
+        diretos = []
+        if _loc_diretos is not None:
+            try:
+                diretos = _loc_diretos(t, loc, cidade) or []
+            except Exception:
+                diretos = []
+        if diretos:
+            linhas = ["- %s\n  %s" % (_d["titulo"], _d["url"])
+                      for _d in diretos]
+            resp = ("Busquei, Danilo, mas nao confirmei anuncio nem "
+                    "preco com fonte agora, entao nao invento. Te deixo "
+                    "a busca ja filtrada no portal pra abrir direto:\n"
+                    + "\n".join(linhas))
+            dados["urls"] = [_d["url"] for _d in diretos]
+            dados["busca_local"]["reserva_direta"] = True
+        else:
+            resp = ("Busquei, Danilo, mas nao confirmei resultado com "
+                    "fonte e link conferiveis agora. Nao vou inventar "
+                    "preco, imovel nem link. Tenta de novo em um minuto.")
+            dados["urls"] = []
+            dados["busca_local"]["reserva_direta"] = False
     return {"resposta": resp, "acao": "busca_local",
             "fonte": "busca_local", "aprendeu": False,
             "final": True, "dados": dados}
