@@ -66,7 +66,7 @@ if not _legado_fast:
             _tok_fast="st1.%d.%s"%(_exp_fast,_hm_fast.new(_seg_fast.encode(),("zeus-streamlit-conversa|%d"%_exp_fast).encode(),_hl_fast.sha256).hexdigest())
             break
     if _tok_fast:
-        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=168&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
+        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=169&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
     _ped_fast=_comp_fast(resposta=st.session_state.get("zeus_v35_resposta"),conversa_token=_tok_fast,default=None,key="zeus_v35")
     if isinstance(_ped_fast,dict) and _ped_fast.get("id") and _ped_fast.get("texto") and _ped_fast.get("id")!=st.session_state.get("zeus_v35_ultimo_id"):
         st.session_state["zeus_v35_ultimo_id"]=_ped_fast["id"]
@@ -12727,7 +12727,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1&v=168&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=169&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"
