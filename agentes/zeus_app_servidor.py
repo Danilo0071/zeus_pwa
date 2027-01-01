@@ -4395,6 +4395,53 @@ def _jina_busca_resultados(consulta, maximo=5):
         return []
     return _reserva_parse_links(pagina, maximo)
 
+def _fonte_direta_resultados(texto, loc, cidade=None):
+    """v182 Hefesto: provedor generico bloqueado/vazio no host nao
+    entrega anuncio. Le a pagina de busca da propria loja/portal
+    (Zoom/Buscape JSON-LD, Chaves/OLX/VivaReal card) direto e, se
+    o host for barrado, pelo leitor Jina. Extrai anuncio+preco da
+    pagina; falha de uma fonte nunca derruba outra."""
+    try:
+        try:
+            from agentes.zeus_busca_localizacao import (
+                paginas_diretas as _paginas,
+                extrair_anuncios_pagina as _extrair)
+        except Exception:
+            from zeus_busca_localizacao import (
+                paginas_diretas as _paginas,
+                extrair_anuncios_pagina as _extrair)
+        paginas = _paginas(texto, loc, cidade) or []
+    except Exception:
+        return [], {}
+    from concurrent.futures import ThreadPoolExecutor, wait
+    def _le(pagina):
+        url = pagina["url"]
+        for alvo in (url, "https://r.jina.ai/" + url):
+            try:
+                bruto = _reserva_fetch(alvo, timeout=8)
+            except Exception:
+                continue
+            itens = _extrair(bruto, url, loc.get("categoria"))
+            if itens:
+                for _r in itens:
+                    _r["_provedor"] = "fonte_direta:" + pagina["fonte"]
+                return pagina["fonte"], itens
+        return pagina["fonte"], []
+    ex = ThreadPoolExecutor(max_workers=min(8, max(1, len(paginas))))
+    futs = [ex.submit(_le, p) for p in paginas]
+    prontos, _ = wait(futs, timeout=14)
+    saida, contagem = [], {}
+    for fut in prontos:
+        try:
+            fonte, itens = fut.result()
+        except Exception:
+            continue
+        if itens:
+            contagem["fonte_direta:" + fonte] = len(itens)
+            saida += itens
+    ex.shutdown(wait=False, cancel_futures=True)
+    return saida, contagem
+
 # v139 Atlas+Íris: cache de evidencia (memoria, TTL curto) +
 # telemetria sem texto cru. Evidencia repetida nao repete Tavily.
 import threading as _threading_v139
@@ -8783,6 +8830,16 @@ def _rota_cotidiano_local(t, contexto=None):
         resultados = _filtrar(resultados + _onda_reserva(consultas[:3]))
     if len(resultados) < 2 and len(consultas) > 3:
         resultados = _filtrar(resultados + _onda_reserva(consultas[3:6]))
+    # v182 fonte direta loja/portal: provedor generico bloqueado
+    # no host; anuncio+preco vem da pagina da propria fonte
+    if sum(1 for _r in resultados if _r.get("_preco_conferido")) < 2:
+        try:
+            _diretos, _contagem = _fonte_direta_resultados(t, loc, cidade)
+            provedores.update(_contagem)
+            if _diretos:
+                resultados = _filtrar(resultados + _diretos)
+        except Exception:
+            pass
     # v181 preco nao conferido no snippet: abre a pagina do
     # anuncio (Jina reserva dentro) antes de apresentar; so
     # anuncio com preco conferido entra como confirmado

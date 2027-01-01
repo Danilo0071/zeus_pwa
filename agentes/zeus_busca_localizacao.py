@@ -235,7 +235,8 @@ _INSTRUCAO = set(
     "para mim quero queria preciso pode ajuda diz fala traz traga "
     "compara comparar comprar compra loja lojas brasil reais real "
     "cada um uma uns umas o a os as de do da dos das em no na nos nas por pelo pela ate maximo abaixo "
-    "com que se ao aos e ou ta esta onde tem voce eu ele ela tirou pegou".split())
+    "com que se ao aos e ou ta esta onde tem voce eu ele ela tirou pegou "
+    "anuncio anuncios oferta ofertas promocao promocoes".split())
 
 
 def _norm_bairro(t):
@@ -584,18 +585,182 @@ def links_diretos_reserva(texto, intencao, cidade_digitada=None):
              "fonte": "magazineluiza.com.br"},
         ]
     if cat in ("aluguel", "casa_venda"):
+        # v182: bairro por bairro. Juntos ("Betania Vagalume") o
+        # portal devolve 0 anuncios (provado vivo OLX/VivaReal).
         verbo = "aluguel" if cat == "aluguel" else "casa a venda"
-        termo = " ".join(x for x in [verbo, " ".join(bairros), cidade] if x)
-        q = _urlparse.quote_plus(termo)
-        return [
-            {"titulo": "Chaves na Mao: busca de %s" % termo,
-             "url": "https://www.chavesnamao.com.br/busca/?q=%s" % q,
-             "fonte": "chavesnamao.com.br"},
-            {"titulo": "OLX: busca de %s" % termo,
-             "url": "https://www.olx.com.br/imoveis/aluguel?q=%s" % q,
-             "fonte": "olx.com.br"},
-            {"titulo": "VivaReal: busca de %s" % termo,
-             "url": "https://www.vivareal.com.br/aluguel/?q=%s" % q,
-             "fonte": "vivareal.com.br"},
-        ]
+        saida = []
+        for bairro in (bairros or [""]):
+            termo = " ".join(x for x in [verbo, bairro, cidade] if x)
+            q = _urlparse.quote_plus(termo)
+            saida += [
+                {"titulo": "Chaves na Mao: busca de %s" % termo,
+                 "url": "https://www.chavesnamao.com.br/busca/?q=%s" % q,
+                 "fonte": "chavesnamao.com.br"},
+                {"titulo": "OLX: busca de %s" % termo,
+                 "url": "https://www.olx.com.br/imoveis/aluguel?q=%s" % q,
+                 "fonte": "olx.com.br"},
+                {"titulo": "VivaReal: busca de %s" % termo,
+                 "url": "https://www.vivareal.com.br/aluguel/?q=%s" % q,
+                 "fonte": "vivareal.com.br"},
+            ]
+        return saida
     return []
+
+
+# --- v182 (Hefesto d80f4271): fonte direta loja/portal --------------
+# Vivo v181/v182: provedor generico (Exa/Tavily vazios, Bing/DDG/
+# Mojeek bloqueados no IP do host) nao entregou anuncio nem preco;
+# so link de busca. Correcao: ler a pagina de busca da propria
+# loja/portal (Zoom/Buscape embutem JSON-LD ItemList com preco;
+# Chaves na Mao/OLX/VivaReal trazem card com link do anuncio e
+# preco, Chaves ate no slug -RS800) e extrair anuncio+preco de la.
+# Bairro por bairro: combinado volta 0 (provado vivo 01/01).
+
+def paginas_diretas(texto, intencao, cidade_digitada=None):
+    """Paginas de busca da fonte direta p/ ler e extrair anuncio."""
+    cat = intencao.get("categoria")
+    cidade = cidade_digitada or intencao.get("cidade") or ""
+    bairros = intencao.get("bairros") or []
+    if cat == "melhor_preco":
+        produto = produto_extraido(texto)
+        q = _urlparse.quote_plus(produto)
+        slug = _urlparse.quote(produto.replace(" ", "-"))
+        return [
+            {"fonte": "zoom.com.br",
+             "url": "https://www.zoom.com.br/search?q=%s" % q},
+            {"fonte": "buscape.com.br",
+             "url": "https://www.buscape.com.br/search?q=%s" % q},
+            {"fonte": "mercadolivre.com.br",
+             "url": "https://lista.mercadolivre.com.br/%s" % slug},
+            {"fonte": "magazineluiza.com.br",
+             "url": "https://www.magazineluiza.com.br/busca/%s/" % slug},
+        ]
+    if cat in ("aluguel", "casa_venda"):
+        verbo = "aluguel" if cat == "aluguel" else "casa a venda"
+        saida = []
+        for bairro in (bairros or [""]):
+            variantes = _VARIANTES_BAIRRO.get(_norm(bairro), (bairro,))
+            nome = variantes[-1].title() if bairro else ""
+            termo = " ".join(x for x in [verbo, nome, cidade] if x)
+            q = _urlparse.quote_plus(termo)
+            saida += [
+                {"fonte": "chavesnamao.com.br",
+                 "url": "https://www.chavesnamao.com.br/busca/?q=%s" % q},
+                {"fonte": "olx.com.br",
+                 "url": "https://www.olx.com.br/imoveis/aluguel?q=%s" % q},
+                {"fonte": "vivareal.com.br",
+                 "url": "https://www.vivareal.com.br/aluguel/?q=%s" % q},
+            ]
+        return saida
+    return []
+
+
+def _preco_do_slug(url):
+    """Chaves na Mao poe o preco no slug do anuncio: -RS800/id-123.
+    E preco da fonte, nao chute."""
+    m = re.search(r"-RS(\d{3,7})(?:/|$)", url or "")
+    return float(m.group(1)) if m else None
+
+
+def _itens_json_ld(pagina):
+    """ItemList/Product JSON-LD (Zoom/Buscape): nome, url, preco."""
+    import json as _json
+    itens = []
+
+    def visita(no):
+        if isinstance(no, dict):
+            tipo = str(no.get("@type") or "")
+            if tipo in ("Product", "ListItem") or "offers" in no:
+                nome = no.get("name") or ""
+                url = no.get("url") or ""
+                item = no.get("item") if isinstance(no.get("item"), dict) else {}
+                nome = nome or item.get("name") or ""
+                url = url or item.get("url") or ""
+                ofertas = no.get("offers") or item.get("offers") or {}
+                if isinstance(ofertas, list):
+                    ofertas = ofertas[0] if ofertas else {}
+                preco = None
+                if isinstance(ofertas, dict):
+                    bruto = ofertas.get("lowPrice") or ofertas.get("price")
+                    try:
+                        preco = float(str(bruto).replace(",", "."))
+                    except Exception:
+                        preco = None
+                if nome and str(url).startswith("http"):
+                    itens.append((str(nome), str(url), preco))
+            for v in no.values():
+                visita(v)
+        elif isinstance(no, list):
+            for v in no:
+                visita(v)
+
+    for m in re.finditer(
+            r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>',
+            pagina or "", re.S | re.I):
+        try:
+            visita(_json.loads(m.group(1).strip()))
+        except Exception:
+            continue
+    return itens
+
+
+def extrair_anuncios_pagina(pagina, url_pagina, categoria=None,
+                            maximo=8):
+    """Anuncios de uma pagina de busca da loja/portal: JSON-LD
+    primeiro, depois card <a> de anuncio com preco perto, e
+    markdown do leitor (Jina) [titulo](url). So link de anuncio
+    de verdade; preco so o que esta na pagina/slug."""
+    pagina = pagina or ""
+    if re.search(r"captcha|nao sou um robo|anomaly",
+                 _norm(pagina[:3000])):
+        return []
+    host = _urlparse.urlparse(url_pagina or "").netloc.replace("www.", "")
+    out, vistos = [], set()
+
+    def adiciona(titulo, url, trecho=""):
+        url = limpar_url(_urlparse.urljoin(url_pagina or "", url or ""))
+        if not url.startswith("http") or url in vistos:
+            return
+        if not eh_pagina_anuncio(url, categoria):
+            return
+        vistos.add(url)
+        slug_preco = _preco_do_slug(url)
+        if slug_preco and not precos_rs(trecho):
+            trecho = ("%s R$ %s" % (trecho, int(slug_preco))).strip()
+        # slug do Chaves traz tipo/bairro/cidade: vira trecho
+        caminho = _urlparse.urlparse(url).path.replace("-", " ")
+        trecho = ("%s %s" % (trecho, caminho)).strip()[:700]
+        out.append({"titulo": titulo_limpo(titulo, url), "url": url,
+                    "trecho": trecho, "fonte": host})
+
+    for nome, url, preco in _itens_json_ld(pagina):
+        adiciona(nome, url,
+                 "R$ %s" % ("%.2f" % preco).replace(".", ",")
+                 if preco else "")
+        if len(out) >= maximo:
+            return out
+    for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
+                         pagina, re.S | re.I):
+        titulo = re.sub(r"\s+", " ", _html.unescape(
+            re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
+        bloco = pagina[m.end():m.end() + 700]
+        corte = re.search(r'<a[^>]+href=', bloco)
+        if corte:
+            bloco = bloco[:corte.start()]
+        trecho = re.sub(r"\s+", " ", _html.unescape(
+            re.sub(r"<[^>]+>", " ", bloco))).strip()
+        if len(titulo) >= 8 or _preco_do_slug(m.group(1)):
+            adiciona(titulo, m.group(1), trecho[:400])
+        if len(out) >= maximo:
+            return out
+    for m in re.finditer(r"\[([^\]]{8,140})\]\((https?://[^)\s]+)\)",
+                         pagina):
+        bloco = pagina[m.end():m.end() + 500]
+        corte = re.search(r"\[[^\]]{8,140}\]\(https?://", bloco)
+        if corte:
+            bloco = bloco[:corte.start()]
+        adiciona(m.group(1), m.group(2),
+                 re.sub(r"\s+", " ", bloco).strip()[:400])
+        if len(out) >= maximo:
+            break
+    return out
