@@ -1,0 +1,180 @@
+{
+  "job_id": "PT-20270101-065502-CAEC",
+  "criado_em": "2027-01-01T06:55:02-03:00",
+  "criado_ts": 1798797302.3580456,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada ZROUSDT SELL score-4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia SHORT / SELL (score -4 de 4; limiar SELL 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +4.56% | 1 cruz./24h | ATR 0.47% | vol x0.0): RSI15m=42.2, ATR15m=0.47%, momentum 2h=-0.757%, tendência 1h=baixa, funding=0.01%.\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme SELL SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance ZROUSDT: preço=0.5658000 | var24h=-4.876% | máx24h=0.6224000 | mín24h=0.5602000 | vol24h=1064427082.2 | Mark=0.56609887 | FundingRate=+0.0100%\n📈 Vigia ZRO: spike volume (SHORT) — padrão spike volume; vela engulfing alta; RSI15m 42.7; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-4.54%, 1 cruz./24h); suporte 0.5585 (+0.91%); resistência 0.626 (+11.07%). Score técnico -4/4.Leque atual: ZROUSDT + TRUMPUSDT + ALGOUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): TRUMPUSDT LONG (+2/4, RSI 53.2, ATR 0.62%) | ALGOUSDT SHORT (-2/4, RSI 48.5, ATR 0.507%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +0.8755 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 40.03 vol 0.92x funding +0.0100% RRliq 1.84x (vaga trocada de ENAUSDT)); SELL +1.2252 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.809 vol 1.22x funding +0.0050% RRliq 3.38x (vaga trocada de DASHUSDT)); SELL +2.2075 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1219 vol 1.51x funding +0.0043% RRliq 3.38x (vaga trocada de NMRUSDT))\nAlertas NEGATIVOS (como NÃO agir): SELL -0.0561 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 49325.2 vol 1.52x funding -0.0035% RRliq 2.57x (vaga trocada de THEUSDT)); SELL -2.9915 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1005.23 vol 1.83x funding +0.0100% RRliq 2.73x (vaga trocada de INITUSDT)); SELL -1.5830 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.5492 vol 0.93x funding +0.0052% RRliq 2.45x (vaga trocada de BTCUSDT))\nPreço atual do ZROUSDT: 0.5659 | Saldo Demo: 4727.19 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"SELL\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "ZROUSDT",
+    "lado": "SELL",
+    "score": -4,
+    "score_ajustado": -4,
+    "componentes": {
+      "ema15m": -1,
+      "ema1h": -1,
+      "rsi": -1,
+      "mom2h": -1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 4.5555,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 0.47,
+    "limiar_vol_x": 0.0,
+    "rsi": 42.2,
+    "atr_pct": 0.47,
+    "mom_2h_pct": -0.757,
+    "tendencia_1h": "baixa",
+    "funding_pct": 0.01,
+    "ema200_1h": 0.5905,
+    "cruz_ema200": 1,
+    "vol_ratio": 0.0,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.1,
+    "preco": 0.5659,
+    "saldo_usdt": 4727.18527671,
+    "capital_disp": 4423.57693053,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "TRUMPUSDT",
+        "qtd": 392.21,
+        "entrada": 0.754,
+        "mark": 0.747,
+        "pnl_nr": -2.74547,
+        "margem": 146.490435
+      },
+      {
+        "simbolo": "ALGOUSDT",
+        "qtd": -2760.3,
+        "entrada": 0.1102164851647,
+        "mark": 0.11074056,
+        "pnl_nr": -1.44661802,
+        "margem": 152.838583884
+      }
+    ],
+    "leque": [
+      "ZROUSDT",
+      "TRUMPUSDT",
+      "ALGOUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "ZROUSDT",
+          "motivo": "ZRO SELL zona0,560876-0,563124 stop1,2 tp4,5 margem5 vol0,85 plano armado preservando AERO",
+          "decidido_ts": 1798796138,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "TRUMPUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 0.753 vol 1.27x funding +0.0050% RRliq 3.37x); troca vaga mais fraca SUIUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798794247,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ALGOUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 0.11064 vol 4.59x funding +0.0100% RRliq 3.09x); troca vaga mais fraca ENAUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798789038,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "ZROUSDT",
+        "TRUMPUSDT",
+        "ALGOUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia ZRO: spike volume (SHORT) — padrão spike volume; vela engulfing alta; RSI15m 42.7; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-4.54%, 1 cruz./24h); suporte 0.5585 (+0.91%); resistência 0.626 (+11.07%). Score técnico -4/4.",
+    "vigia_opiniao": {
+      "ts": "2027-01-01T06:54:23-03:00",
+      "ts_epoch": 1798797263,
+      "simbolo": "ZROUSDT",
+      "padrao": "spike_volume",
+      "vela": "engulfing_alta",
+      "direcao": "SHORT",
+      "timeframes": {
+        "15m": {
+          "rsi": 42.7,
+          "ema9": 0.5648,
+          "ema21": 0.566,
+          "tendencia": "baixa"
+        },
+        "1h": {
+          "ema9": 0.5677,
+          "ema21": 0.5716,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 0.5709,
+          "ema21": 0.569,
+          "tendencia": "lateral"
+        }
+      },
+      "score_tecnico": -4,
+      "componentes": {
+        "ema15m": -1,
+        "ema1h": -1,
+        "rsi": -1,
+        "mom2h": -1
+      },
+      "suporte": 0.5585,
+      "resistencia": 0.626,
+      "dist_suporte_pct": 0.91,
+      "dist_resistencia_pct": 11.07,
+      "ema200_1h": 0.5904,
+      "ema200_dist_pct": -4.54,
+      "cruz_ema200_24h": 1,
+      "regime": "abaixo_ema200",
+      "vol_ratio": 1.52,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0177,
+      "atr_15m_pct": 0.517,
+      "resumo": "padrão spike volume; vela engulfing alta; RSI15m 42.7; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-4.54%, 1 cruz./24h); suporte 0.5585 (+0.91%); resistência 0.626 (+11.07%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "SELL",
+      "reutilizado": true,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): TRUMPUSDT LONG (+2/4, RSI 53.2, ATR 0.62%) | ALGOUSDT SHORT (-2/4, RSI 48.5, ATR 0.507%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +0.8755 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 40.03 vol 0.92x funding +0.0100% RRliq 1.84x (vaga trocada de ENAUSDT)); SELL +1.2252 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 4.809 vol 1.22x funding +0.0050% RRliq 3.38x (vaga trocada de DASHUSDT)); SELL +2.2075 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1219 vol 1.51x funding +0.0043% RRliq 3.38x (vaga trocada de NMRUSDT))\nAlertas NEGATIVOS (como NÃO agir): SELL -0.0561 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 49325.2 vol 1.52x funding -0.0035% RRliq 2.57x (vaga trocada de THEUSDT)); SELL -2.9915 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 1005.23 vol 1.83x funding +0.0100% RRliq 2.73x (vaga trocada de INITUSDT)); SELL -1.5830 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.5492 vol 0.93x funding +0.0052% RRliq 2.45x (vaga trocada de BTCUSDT))",
+    "dados_mercado": "Binance ZROUSDT: preço=0.5658000 | var24h=-4.876% | máx24h=0.6224000 | mín24h=0.5602000 | vol24h=1064427082.2 | Mark=0.56609887 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:ZROUSDT:SELL:score-4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
