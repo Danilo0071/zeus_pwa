@@ -282,3 +282,20 @@ def _projeto_objetivo(texto):
             and len(d["resultado"]) == 2:
         return tuple(d["resultado"])
     return _py._projeto_objetivo(texto)
+
+
+# --- bloco 3: dono deterministico fila/lista/TV no Rust ---
+def dono_rust(texto, contexto=None, pendente=False, pendente_texto=""):
+    """Decisao tipada do dono (tv_quebrada/tv_spotify/lista_faltantes/
+    fila_guardar/fila_repetida/fila_estado/desambiguar) ou None.
+    None/falha = dono Python conversa19 segue (fallback).
+    Rollback so do bloco 3: ZEUS_DONO_RUST=0."""
+    if not _ligado() or os.getenv("ZEUS_DONO_RUST", "1").strip() == "0":
+        return None
+    d = _ctx("dono", texto, contexto,
+             extra={"pendente": bool(pendente),
+                    "pendente_texto": pendente_texto or ""})
+    if d and isinstance(d.get("resultado"), dict) \
+            and d["resultado"].get("resposta"):
+        return d["resultado"]
+    return None

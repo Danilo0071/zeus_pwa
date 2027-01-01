@@ -9348,6 +9348,33 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     n = _sem_acento(t)
     ctx = contexto if isinstance(contexto, dict) else {}
     dono = _chave_pendente_v162(ctx)
+    # Bloco 3 Rust: dono deterministico tipado (TV quebrada x
+    # Spotify, lista faltantes sem contaminar a pergunta, fila
+    # repetida idempotente). None/falha = dono Python abaixo.
+    # Rollback: ZEUS_DONO_RUST=0.
+    _zl3 = _linguistica()
+    _dono_rust = getattr(_zl3, "dono_rust", None) if _zl3 else None
+    if _dono_rust is not None:
+        try:
+            _pend3 = _pendente_v162_obter(dono) or {}
+            _r3 = _dono_rust(t, contexto, pendente=bool(_pend3),
+                             pendente_texto=str(_pend3.get("texto") or ""))
+        except Exception:
+            _r3 = None
+        if _r3 and _r3.get("tipo") == "fila_guardar" \
+                and spotify_comando is not None:
+            # aparelho pode estar ativo: executa antes de guardar
+            _exec3 = _rota_iris_v162(t, contexto, spotify_comando)
+            if _exec3 and "Abra o Spotify e" not in str(
+                    _exec3.get("resposta") or ""):
+                return _exec3
+            _pendente_v162_guardar(dono, {
+                "validacao": {"resposta": "", "uris": [],
+                              "pendente": True},
+                "uris": [], "texto": t, "plano": {}})
+            return _r3
+        if _r3:
+            return _r3
     # --- TV / Spotify sem aparelho: passo completo, sem LLM ---
     if re.search(r"\b(tv|televisao)\b", n) and re.search(
             r"spotify|desligad|nao (ta|esta) ligada|nao liga|sem aparelho|nenhum aparelho|o que (eu )?faco|como (eu )?faco", n) \
@@ -9388,7 +9415,10 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 hist = []
         itens, feitos = [], []
         fontes = [h["texto"] for h in hist if h.get("de") == "danilo"]
-        for fonte in fontes + [t]:
+        # bloco 3: a pergunta atual so e fonte se ela mesma cria a
+        # lista; senao "o que falta, qual..." virava item (vivo).
+        for fonte in fontes + ([t] if re.search(
+                r"\b(lista|tarefas|pendencias)\b\s*[:\-]", n) else []):
             achados = []
             if _zl is not None:
                 try:
@@ -10328,13 +10358,18 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     resp = dict(resp); resp["interaction_id"] = iid
                 return self._json(resp)
             if self.path == "/comando" and _escopo_st:
-                # Token curto nunca alcanca Slack/GitHub/Codespace:
-                # so comando Spotify seguro, com a chave do servidor.
-                resp = executar_comando(
-                    dados.get("texto", ""), _spotify_req,
-                    _so_spotify=True,
-                    contexto={"dono": "streamlit-v35",
-                              "sessao": "streamlit-v35"})
+                # Bloco 3: dono fila/lista/TV antes do _so_spotify,
+                # senao "TV sem luzinha" virava busca Spotify.
+                resp = _dono_conversa19(
+                    dados.get("texto", ""),
+                    {"dono": "streamlit-v35", "sessao": "streamlit-v35"},
+                    _spotify_req)
+                if resp is None:
+                    resp = executar_comando(
+                        dados.get("texto", ""), _spotify_req,
+                        _so_spotify=True,
+                        contexto={"dono": "streamlit-v35",
+                                  "sessao": "streamlit-v35"})
                 if not resp.get("resposta"):
                     resp = {"resposta": ("Isso nao e comando de Spotify, "
                                          "Danilo. Pede a musica que eu "
