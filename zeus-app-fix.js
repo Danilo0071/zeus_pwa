@@ -2368,7 +2368,13 @@
           window.__zeusTest.respondTo(texto);
       });
     };
-    if(!_jaNaFila)registrarTroca('danilo',texto); /* v190 duplicata quebrava replay lista/fila */
+    /* v191 regressao fila/lista: registrar ao ENFILEIRAR punha o
+       pedido no historico ANTES da resposta anterior (ordem errada:
+       replay lista aplicava o pedido cedo e a fila via o pedido ja
+       dito). Rollback da rota: bolha ao enfileirar (Danilo ve o
+       pedido), registrarTroca so na EXECUCAO, depois da fila. */
+    if(_conversaOcupada){_filaConversa.push(texto);telemetria('conversa_fila',String(_filaConversa.length));status('ainda entendendo');return;}
+    registrarTroca('danilo',texto);
     var tipo65=intencaoSentido(texto).tipo;
     var executavel=!ehCodigo(texto)&&(tipo65==='noticia'||tipo65==='busca'||tipo65==='foto');
     if(executavel&&!pareado()){
@@ -2379,7 +2385,6 @@
       status('te esperando'); pedirPareamento(); return;
     }
     if(true){ /* v153 cliente sem bypass: toda pergunta vai a rota direta; sem token espera/erro honesto, nunca previa */
-      if(_conversaOcupada){_filaConversa.push(texto);telemetria('conversa_fila',String(_filaConversa.length));status('ainda entendendo');return;}
       _conversaOcupada=true;
       var _finalizou=false;
       function finalizarConversa(){if(_finalizou)return;_finalizou=true;try{clearTimeout(_watchdog);}catch(e){} _conversaOcupada=false;

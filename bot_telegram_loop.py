@@ -13006,13 +13006,30 @@ def _tg_spotify_executar_fila_v165(arg):
             _t190.sleep(0.3)
         enfileiradas = 1
         for _u in uris[1:]:
+            _ok_u = False
             for _tent in range(2):
                 try:
                     sp.add_to_queue(_u, device_id=ativo)
                     enfileiradas += 1
+                    _ok_u = True
                     break
                 except Exception:
                     _t190.sleep(0.4)
+            if not _ok_u and enfileiradas == 1:
+                # v191 rollback: aparelho sem fila (add_to_queue
+                # recusado logo no 1o item, ex. TV) ficava parcial
+                # 1 de N e ainda gastava 2 retries por faixa ate
+                # estourar o prazo do cliente. Volta o fallback
+                # lista inteira SO neste caso; falha no meio, com
+                # itens ja enfileirados, nao reinicia (parcial
+                # rotulado abaixo).
+                try:
+                    _tg_spotify_tentar(sp.start_playback, device_id=ativo,
+                       uris=uris, etapa="executar_fila_v165_lista")
+                    enfileiradas = len(uris)
+                except Exception:
+                    pass
+                break
         artista = ""
         try:
             pb = sp.current_playback()
