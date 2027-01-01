@@ -367,7 +367,13 @@ def resposta_lista_contexto(texto, contexto=None):
     if "lista" not in n and not re.search(r"\b(adiciona|acrescenta|tira|remove)\b.+\b(nela|nisso)\b", n):
         return None
     itens = []
-    for item in _historico(contexto):
+    _hist = _historico(contexto)
+    # cliente registra a fala atual no historico ANTES de enviar:
+    # replay dela aplicava tirar/adicionar antes do pedido e
+    # "tira o cafe" respondia "nao achei" (v189). Fora a duplicata.
+    if _hist and _hist[-1]["de"] == "danilo" and _n(_hist[-1]["texto"]) == n:
+        _hist = _hist[:-1]
+    for item in _hist:
         achados = _itens_lista(item["texto"])
         if achados:
             itens = achados
