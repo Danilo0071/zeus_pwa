@@ -5,7 +5,7 @@ from agentes import zeus_codespace as zc
 
 def test_entra_github_busca_vai_pro_navegador(monkeypatch):
     monkeypatch.setattr(zc, "pedir_tarefa_navegador",
-                        lambda t, origem="x": "NAVEGADOR:" + t)
+                        lambda t, origem="x", plano=None: "NAVEGADOR:" + t)
     r = zc.interceptar_app("Zeus, entra no GitHub, busca zeus_pwa e me traz os links")
     assert r and r.startswith("NAVEGADOR:")
 
