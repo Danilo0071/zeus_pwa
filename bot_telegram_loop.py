@@ -12765,6 +12765,148 @@ def _tg_spotify_plano_curtidas(arg):
         if _tg_spotify_sem_escopo(e): return _TG_SPOTIFY_SEM_ESCOPO_PRIVADO
         return _tg_spotify_erro(e)
 
+# --- Iris e1208301 v165: resolver/executar fila 81-84 NO BOT ---
+# Causa raiz: servidor chama resolver_plano_v158, mas quem e
+# injetado em iniciar() e _tg_spotify_comando daqui, que nao
+# conhecia a acao (so app.py conhecia) e devolvia ajuda generica;
+# fila nunca resolvia ao vivo. Espelho do app.py, sem tocar.
+def _tg_spotify_faixa_v165(f):
+    album = f.get("album") or {}
+    if not isinstance(album, dict):
+        album = {"name": str(album)}
+    return {"titulo": f.get("name") or f.get("titulo") or "",
+            "nome": f.get("name") or f.get("titulo") or "",
+            "artistas": [x.get("name") or "" for x in (f.get("artists") or [])
+                         if isinstance(x, dict)] or list(f.get("artistas") or []),
+            "album": album.get("name") or "",
+            "album_type": album.get("album_type") or "",
+            "uri": f.get("uri") or ""}
+
+def _tg_spotify_resolver_plano_v165(arg):
+    """Resolve plano 81-84 SEM tocar: faixas nomeadas/artista/
+    aparelho. Artista so exato normalizado; parecido volta no
+    campo artista pra o servidor recusar (Giovanna != Gian e
+    Giovani). Genero = busca nomeada; curtidas = salvas."""
+    import json as _json165
+    try:
+        pedido = _json165.loads(arg or "{}")
+    except Exception:
+        pedido = {}
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _json165.dumps({"erro": "sem_credencial", "trechos": [],
+                               "aparelho_ativo": False})
+    try:
+        devs = sp.devices().get("devices", []) or []
+    except Exception:
+        devs = []
+    saida = {"aparelho_ativo": any(d.get("is_active") for d in devs),
+             "trechos": []}
+    for trecho in pedido.get("trechos") or []:
+        tipo = str(trecho.get("tipo") or "artista")
+        termo = str(trecho.get("termo") or trecho.get("busca") or "").strip()
+        try:
+            qtd = max(1, min(20, int(trecho.get("quantidade") or 5)))
+        except Exception:
+            qtd = 5
+        item = {"rotulo": trecho.get("rotulo") or termo or tipo,
+                "artista": "", "faixas": []}
+        try:
+            if tipo == "curtidas":
+                pagina = sp.current_user_saved_tracks(limit=min(50, qtd))
+                item["faixas"] = [_tg_spotify_faixa_v165((i or {}).get("track") or {})
+                                  for i in pagina.get("items", [])
+                                  if ((i or {}).get("track") or {}).get("uri")]
+            elif tipo in ("melhores", "artista"):
+                results = sp.search(q=termo, limit=5, type="artist")
+                itens = (results.get("artists", {}) or {}).get("items", []) or []
+                alvo = _tg_spotify_normalizar(termo).replace("&", "e")
+                exato = None
+                for it in itens:
+                    nome = _tg_spotify_normalizar(it.get("name") or "").replace("&", "e")
+                    if nome == alvo:
+                        exato = it
+                        break
+                if exato is None:
+                    item["artista"] = (itens[0].get("name") if itens else "")
+                else:
+                    item["artista"] = exato.get("name") or termo
+                    top = sp.artist_top_tracks(exato["id"], country="BR")
+                    faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+                    limite = qtd * 4 if trecho.get("filtro") else qtd
+                    if trecho.get("filtro"):
+                        vistos = {f.get("uri") for f in faixas}
+                        try:
+                            albuns = sp.artist_albums(
+                                exato["id"], album_type="album",
+                                country="BR", limit=10)
+                            for alb in (albuns.get("items") or []):
+                                if len(faixas) >= limite:
+                                    break
+                                trs = sp.album_tracks(alb["id"], limit=20)
+                                for f in (trs.get("items") or []):
+                                    if f.get("uri") and f["uri"] not in vistos:
+                                        f = dict(f)
+                                        f["album"] = alb
+                                        faixas.append(f)
+                                        vistos.add(f["uri"])
+                        except Exception:
+                            pass
+                    item["faixas"] = [_tg_spotify_faixa_v165(f)
+                                      for f in faixas[:limite]]
+            else:  # genero/playlist textual: busca nomeada, nao toca
+                consultas = [termo]
+                if "flash" in _tg_spotify_normalizar(termo):
+                    consultas += ["flashback anos 80", "anos 80 dance hits",
+                                  "Flashdance What a Feeling Irene Cara"]
+                faixas, vistos = [], set()
+                for q in consultas:
+                    if len(faixas) >= qtd:
+                        break
+                    results = sp.search(q=q, limit=max(10, qtd), type="track")
+                    for f in ((results.get("tracks", {}) or {}).get("items", []) or []):
+                        if f.get("uri") and f["uri"] not in vistos:
+                            vistos.add(f["uri"])
+                            faixas.append(f)
+                item["faixas"] = [_tg_spotify_faixa_v165(f)
+                                  for f in faixas[:qtd]]
+        except Exception as e:
+            item["erro"] = _tg_spotify_erro(e)
+        saida["trechos"].append(item)
+    return _json165.dumps(saida, ensure_ascii=False)
+
+def _tg_spotify_executar_fila_v165(arg):
+    """Toca fila confirmada so em aparelho ATIVO; sem ativo nao
+    escolhe aparelho calado nem toca substituto."""
+    import json as _json165
+    try:
+        pedido = _json165.loads(arg or "{}")
+    except Exception:
+        pedido = {}
+    uris = [u for u in (pedido.get("uris") or []) if u][:50]
+    sp = _tg_spotify_cliente()
+    if sp is None or not uris:
+        return _json165.dumps({"tocou": False, "artista": ""})
+    try:
+        devs = sp.devices().get("devices", []) or []
+        ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
+        if not ativo:
+            return _json165.dumps({"tocou": False, "artista": ""})
+        _tg_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris,
+                           etapa="executar_fila_v165")
+        artista = ""
+        try:
+            pb = sp.current_playback()
+            faixa = (pb or {}).get("item") or {}
+            artista = ", ".join(x.get("name") or ""
+                                for x in (faixa.get("artists") or []))
+        except Exception:
+            pass
+        return _json165.dumps({"tocou": True, "artista": artista},
+                              ensure_ascii=False)
+    except Exception:
+        return _json165.dumps({"tocou": False, "artista": ""})
+
 def _tg_spotify_comando(acao, argumento=None):
     """Despachante dos comandos de Spotify no Telegram (mesma semantica
     do _zf_spotify_comando do app). Devolve sempre uma string em pt-BR.
@@ -12775,6 +12917,10 @@ def _tg_spotify_comando(acao, argumento=None):
     niveis), tocando."""
     acao = (acao or "").strip().lower()
     arg = "" if argumento is None else str(argumento).strip()
+    if acao == "resolver_plano_v158":
+        return _tg_spotify_resolver_plano_v165(arg)
+    if acao == "executar_fila_v158":
+        return _tg_spotify_executar_fila_v165(arg)
     if acao == "plano_curtidas":
         return _tg_spotify_plano_curtidas(arg)
     if acao == "buscar":
