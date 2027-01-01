@@ -720,14 +720,22 @@ def _sem_acento(t):
                    if _ud.category(c) != "Mn")
 
 def _linguistica():
-    try:
-        from agentes import zeus_linguistica as _zl
-    except Exception:
+    # Troca 1 Rust (Hefesto): chamador Rust antes, fallback Python
+    # dentro dele; sem o modulo/binario, Python puro como antes.
+    # Rollback: ZEUS_LINGUISTICA_RUST=0 ou apagar o chamador.
+    for _nome in ("zeus_linguistica_rust", "zeus_linguistica"):
         try:
-            import zeus_linguistica as _zl
+            __import__("agentes." + _nome)
+            import sys as _sys
+            return _sys.modules["agentes." + _nome]
         except Exception:
-            return None
-    return _zl
+            try:
+                __import__(_nome)
+                import sys as _sys
+                return _sys.modules[_nome]
+            except Exception:
+                continue
+    return None
 
 def _github_token():
     return (oauth_token_valido("github")
