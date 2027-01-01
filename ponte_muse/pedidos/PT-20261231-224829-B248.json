@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20261231-224829-B248",
+  "criado_em": "2026-12-31T22:48:29-03:00",
+  "criado_ts": 1798768109.888447,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #6 1798768109",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): Spread de NEARUSDT em 0.161% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 5.0,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "preco": 2.481,
+    "spread_pct": 0.1612253123740429,
+    "simbolo": "NEARUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de NEARUSDT em 0.161% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-NEARUSDT-1798768069",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798768109,
+    "seq": 6
+  },
+  "chave_decisao": "dedupe:nao_execucao:NEARUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
