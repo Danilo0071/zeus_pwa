@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-111123-DA2C",
+  "criado_em": "2027-01-01T11:11:23-03:00",
+  "criado_ts": 1798812683.2735646,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida SUIUSDT #2 1798812683",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, SUIUSDT): STEP_TRAILING_TP — degrau 0 travado em +1.07 USDT líquidos (pnl líquido +1.1603, pico +2.7108, buffer entrega 0.1530)",
+  "dados": {
+    "simbolo": "SUIUSDT",
+    "lado": "LONG",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +1.07 USDT líquidos (pnl líquido +1.1603, pico +2.7108, buffer entrega 0.1530)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.160310333742,
+    "preco_saida": 0.5627462,
+    "qtd": 543.7,
+    "evento": "saida",
+    "ts": 1798812683,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
