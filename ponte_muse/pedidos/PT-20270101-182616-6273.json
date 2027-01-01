@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-182616-6273",
+  "criado_em": "2027-01-01T18:26:16-03:00",
+  "criado_ts": 1798838776.522007,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao XRPUSDT #1 1798838776",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, XRPUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: XRPUSDT,ONDOUSDT (armar plano na zona atual): SELL BTCUSDT preco_demo 47900.8 zona 48736.7-48932.1 dist +1.75%",
+  "dados": {
+    "preco": null,
+    "simbolo": "XRPUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: XRPUSDT,ONDOUSDT (armar plano na zona atual): SELL BTCUSDT preco_demo 47900.8 zona 48736.7-48932.1 dist +1.75%",
+    "job_id": "PLANO-XRPUSDT-1798838758",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798838776,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:XRPUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
