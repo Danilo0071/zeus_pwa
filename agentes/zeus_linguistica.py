@@ -45,10 +45,59 @@ _DOMINIOS = [
 ]
 
 _CONTINUACAO = [
-    ("explicar_simples", r"\b(nao entendi( direito)?|me explica|explica (melhor|de novo|mais simples)|nao ficou claro)\b"),
-    ("repetir", r"\b(me fala de novo|fala de novo|repete|repetir|diz de novo)\b"),
-    ("reler", r"\b(releia|reler|le de novo|leia de novo|o que voce falou)\b"),
+    ("explicar_simples", r"\b(nao entendi( direito)?|me explica|explica (isso )?(melhor|de novo|mais simples)|fala mais simples|nao ficou claro|como assim)\b"),
+    ("repetir", r"\b(me fala de novo|fala de novo|repete( ai)?|repetir|diz de novo)\b"),
+    ("reler", r"\b(releia|reler|le( ai)? de novo|leia de novo|o que voce falou)\b"),
+    ("resumir", r"\b(resume( isso)?|resumo disso|em resumo)\b"),
+    # seguir nao e repetir: vai ao LLM COM contexto (resposta_continuacao
+    # devolve None), nunca inventa continuacao sem historico.
+    ("seguir", r"^\s*(zeus[, ]*)?(continua|e depois|e ai|o que mais|segue|vai la)\b"),
 ]
+
+def _historico(contexto):
+    """Historico em qualquer formato que o cliente/servidor ja usa."""
+    if isinstance(contexto, (list, tuple)):
+        itens = list(contexto)
+    elif isinstance(contexto, dict):
+        itens = []
+        for chave in ("ultimas", "historico", "mensagens", "conversa", "turnos"):
+            v = contexto.get(chave)
+            if isinstance(v, (list, tuple)) and v:
+                itens = list(v); break
+        for chave in ("ultima_resposta", "resposta_anterior"):
+            if contexto.get(chave):
+                itens = itens + [{"de": "zeus", "texto": str(contexto[chave])}]
+                break
+    else:
+        itens = []
+    saida = []
+    for item in itens:
+        if isinstance(item, dict):
+            de = str(item.get("de") or item.get("papel") or item.get("role")
+                     or item.get("autor") or "").lower()
+            texto = str(item.get("texto") or item.get("content")
+                        or item.get("resposta") or item.get("mensagem") or "").strip()
+        else:
+            de, texto = "", str(item or "").strip()
+        if texto:
+            saida.append({"de": "zeus" if de in ("zeus", "assistant", "bot", "model") else "danilo",
+                          "texto": texto})
+    return saida
+
+def _topico_contexto(contexto, historico):
+    if isinstance(contexto, dict):
+        for chave in ("topico", "assunto", "alvo", "entidade", "nome"):
+            if str(contexto.get(chave) or "").strip():
+                return str(contexto[chave]).strip()[:160]
+        ent = contexto.get("entidades")
+        if isinstance(ent, dict):
+            for chave in ("alvo", "objeto", "consulta", "lugar", "nome"):
+                if str(ent.get(chave) or "").strip():
+                    return str(ent[chave]).strip()[:160]
+    for item in reversed(historico):
+        if item["de"] == "danilo" and len(item["texto"]) > 3:
+            return item["texto"][:160]
+    return ""
 
 def decompor(texto, contexto=None):
     t = (texto or "").strip(); n = _n(t)
@@ -56,6 +105,8 @@ def decompor(texto, contexto=None):
     if not n:
         return {"vazio": True, "intencoes": [], "sequencia": [], "condicoes": [],
                 "excecoes": [], "restricoes": [], "referencias": [],
+                "referencias_resolvidas": {}, "negacoes": [], "pulos": [],
+                "regras": [], "topico_contexto": "",
                 "continuacao": "", "correcao": "", "ensinar": False,
                 "recuperar": False, "pergunta_embutida": "", "longa": False}
     # intencoes na ordem em que aparecem na frase (multi-intencao)
@@ -80,15 +131,45 @@ def decompor(texto, contexto=None):
         if not re.match(r"\b(nao|sem)\s+(entendi|quero|quero gastar a toa nem|faz sentido|acumula)", m.group(0))][:6]
     referencias = sorted(set(re.findall(
         r"\b(isso|aquilo|disso|daquilo|ele|ela|esse|essa|esses|essas|o mesmo|a mesma|depois|antes)\b", n)))
+    # referencia resolvida pelo contexto, nao so o pronome solto
+    historico = _historico(ctx)
+    topico = _topico_contexto(ctx, historico)
+    referencias_resolvidas = {}
+    if topico:
+        for ref in referencias:
+            if ref not in ("depois", "antes"):
+                referencias_resolvidas[ref] = topico
+    # negacao de alvo: exclui SO o negado, o afirmativo continua valendo
+    # ("nao toca X, toca Y" / "nao quero aluguel, quero comprar").
+    negacoes = [m.group(0).strip() for m in re.finditer(
+        r"\b(?:nao|nunca|nem)\s+(?:quero\s+|vai\s+|precisa\s+)?"
+        r"(?:toca|tocar|busca|buscar|mostra|mostrar|fala|falar|usa|usar|faz|fazer|"
+        r"compra|comprar|aluga|alugar|manda|mandar|abre|abrir|entra|entrar|"
+        r"paga|pagar|gasta|gastar|quero)\b[^,.;]{0,60}", n)
+        if "entendi" not in m.group(0)][:4]
+    # pular: parte que NAO executa / proxima; nunca busca literal "pula"
+    pulos = [m.group(0).strip() for m in re.finditer(
+        r"\b(?:pula|pular|salta|saltar|ignora|ignorar|deixa pra la|"
+        r"passa pra proxima|vai pra proxima)\b[^,.;]{0,60}", n)][:4]
+    # regra ensinada: vale dai em diante, excecao fica acima dela
+    regras = [m.group(0).strip() for m in re.finditer(
+        r"\b(?:guarda (?:essa |esta )?regra|regra\s*:|a partir de agora|"
+        r"sempre que|toda vez que|de agora em diante)\b[^.;]{0,110}", n)][:4]
     continuacao = ""
     for nome, padrao in _CONTINUACAO:
         if re.search(padrao, n):
             continuacao = nome; break
+    # "continua tocando/pula essa musica" e Spotify, nao continuacao de texto
+    if re.search(r"\b(continua|pula|passa)\b[^.;]{0,30}\b(tocando|musica|faixa|playlist|curtidas)\b", n):
+        continuacao = ""
     correcao = ""
-    m = re.search(r"\b(mudei de ideia|corrijo|correcao|na verdade|troca (?:a|o|para)|em vez de|nao e .{2,40},? e)\b[^.;]{0,90}", n)
+    m = re.search(
+        r"\b(mudei de ideia|corrijo|correcao|na verdade|espera[, ]|pera[i ]|"
+        r"melhor\s*:|troca .{2,50}? por|troca (?:a|o|para)|em vez de|"
+        r"nao e .{2,40},? e|nao .{2,40}, (?:e|quero|toca|busca|faz))\b[^.;]{0,90}", n)
     if m:
         correcao = m.group(0).strip()
-    ensinar = bool(re.search(r"\b(vou te ensinar|te ensino|guarda (?:isso|que|uma|o|a)|lembra que|aprende com|aprende um|eu prefiro)\b", n))
+    ensinar = bool(regras) or bool(re.search(r"\b(vou te ensinar|te ensino|guarda (?:isso|que|uma|o|a|essa regra)|lembra que|aprende com|aprende um|eu prefiro)\b", n))
     recuperar = bool(re.search(r"\b(o que (?:faltava|voce guardou)|lembra do|usa o nome|sem eu repetir|com outras palavras|releia o que|le de volta)\b", n))
     # pergunta embutida: ultima clausula interrogativa/imperativa
     clausulas = [c.strip() for c in re.split(r"[.;]", t) if c.strip()]
@@ -96,6 +177,9 @@ def decompor(texto, contexto=None):
     return {"vazio": False, "intencoes": intencoes, "sequencia": sequencia,
             "condicoes": condicoes, "excecoes": excecoes,
             "restricoes": restricoes, "referencias": referencias,
+            "referencias_resolvidas": referencias_resolvidas,
+            "negacoes": negacoes, "pulos": pulos, "regras": regras,
+            "topico_contexto": topico,
             "continuacao": continuacao, "correcao": correcao,
             "ensinar": ensinar, "recuperar": recuperar,
             "pergunta_embutida": pergunta[:300],
@@ -118,8 +202,18 @@ def bloco_prompt(texto, contexto=None):
         linhas.append("- excecoes (valem acima da regra): " + "; ".join(d["excecoes"]))
     if d["restricoes"]:
         linhas.append("- restricoes (nao e negacao do pedido, e limite): " + "; ".join(d["restricoes"]))
-    if d["referencias"]:
-        linhas.append("- referencias p/ resolver pelo historico: " + ", ".join(d["referencias"]))
+    if d.get("regras"):
+        linhas.append("- REGRA ensinada (vale dai em diante; excecao acima dela): " + "; ".join(d["regras"]))
+    if d.get("negacoes"):
+        linhas.append("- NEGACAO de alvo (exclui so o negado; cumpre a parte afirmativa): " + "; ".join(d["negacoes"]))
+    if d.get("pulos"):
+        linhas.append("- PULAR (nao executa a parte pulada; vai direto ao resto/proxima): " + "; ".join(d["pulos"]))
+    if d.get("referencias_resolvidas"):
+        linhas.append("- referencias resolvidas pelo contexto: " + "; ".join(
+            "%s = %s" % (k, v) for k, v in sorted(d["referencias_resolvidas"].items())))
+    elif d["referencias"]:
+        linhas.append("- referencias p/ resolver pelo historico: " + ", ".join(d["referencias"])
+                      + " (sem contexto aqui: se nao der pra resolver, pergunta curta, nao inventa)")
     if d["continuacao"]:
         linhas.append("- CONTINUACAO " + d["continuacao"] + ": mesmo assunto da resposta anterior, nao troca a resposta")
     if d["correcao"]:
@@ -134,23 +228,24 @@ def bloco_prompt(texto, contexto=None):
 def resposta_continuacao(texto, contexto=None):
     """explica/repete/releia: mesma resposta anterior, sem LLM trocar."""
     d = decompor(texto, contexto)
-    if not d["continuacao"]:
+    if not d["continuacao"] or d["continuacao"] == "seguir":
+        # seguir/continua/e depois: quem gera e o LLM com contexto+bloco;
+        # repetir a anterior aqui fingiria continuacao.
         return None
-    ctx = contexto if isinstance(contexto, dict) else {}
     anterior = ""
-    for item in reversed(ctx.get("ultimas") or []):
-        if isinstance(item, dict):
-            de = str(item.get("de") or item.get("papel") or item.get("role") or "").lower()
-            if de in ("zeus", "assistant", "bot", "model") and str(item.get("texto") or "").strip():
-                anterior = str(item["texto"]).strip(); break
+    for item in reversed(_historico(contexto)):
+        if item["de"] == "zeus" and item["texto"].strip():
+            anterior = item["texto"].strip(); break
     if not anterior:
         return {"resposta": "Danilo, nao tenho a resposta anterior aqui pra repetir. Me fala o assunto que eu respondo de novo, sem inventar.",
                 "acao": "continuacao_sem_anterior", "fonte": "linguistica"}
-    if d["continuacao"] == "reler":
-        return {"resposta": anterior, "acao": "continuacao_reler", "fonte": "linguistica"}
-    if d["continuacao"] == "repetir":
-        return {"resposta": anterior, "acao": "continuacao_repetir", "fonte": "linguistica"}
+    if d["continuacao"] in ("reler", "repetir"):
+        return {"resposta": anterior,
+                "acao": "continuacao_" + d["continuacao"], "fonte": "linguistica"}
     frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+", anterior) if f.strip()]
-    simples = " ".join(frases[:3])
+    if d["continuacao"] == "resumir":
+        return {"resposta": "Resumindo, Danilo: " + " ".join(frases[:2]),
+                "acao": "continuacao_resumir", "fonte": "linguistica"}
+    simples = " ".join(frases[:5])
     return {"resposta": "Explicando mais simples, Danilo: " + simples,
             "acao": "continuacao_explicar", "fonte": "linguistica"}

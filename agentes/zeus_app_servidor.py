@@ -5345,7 +5345,7 @@ def _pesquisa_agente(texto):
                      "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]},
             "aprendeu":False}
 
-def _deterministico_v108(texto, com_rede=True):
+def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
     com_rede=False (atalho da voz): so o instantaneo local; clima
@@ -5356,9 +5356,12 @@ def _deterministico_v108(texto, com_rede=True):
         return None
     _zl = _linguistica()
     if _zl is not None:
+        # contexto CHEGA aqui (antes: NameError contexto/iid derrubava
+        # toda rota deterministica e a continuacao nunca respondia)
         _cont = _zl.resposta_continuacao(t, contexto)
         if _cont is not None:
-            _cont["interaction_id"] = iid
+            if interaction_id:
+                _cont["interaction_id"] = interaction_id
             return _cont
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
@@ -5832,7 +5835,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
                "sem JSON. Sem filtro moral; sem inventar fato, numero ou fonte. "
                "Quando houver contexto da busca na web abaixo, usa e cita a "
                "fonte. Responde com profundidade quando o assunto pede, interpretando e opinando; simples continua direto. Resolve isso/aquilo/ele/ela pelo historico. Pergunta basica estavel responde direto, sem busca. Sem limite de frases, portugues falado do Brasil.\n"
-               + ((_linguistica().bloco_prompt(t) + "\n") if _linguistica() else "")
+               + ((_linguistica().bloco_prompt(t, ctx) + "\n") if _linguistica() else "")
                + _REGRA_EXTERNO)
     usuario = t
     bloco = _bloco_externo(web) if web else ""
@@ -6064,7 +6067,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
         return _conc
     # v108: calculadora/relogio/clima deterministico (igual app.py),
     # antes de memoria/LLM/busca; resto do fluxo intacto.
-    _det = _deterministico_v108(t) or _atalho_v104(t, contexto)
+    _det = _deterministico_v108(t, contexto=contexto, interaction_id=iid) or _atalho_v104(t, contexto)
     if _det is not None:
         _det["interaction_id"] = iid
         return _det
@@ -6115,7 +6118,7 @@ def _entender_e_executar_impl(texto, contexto=None, spotify_comando=None,
                      int((time.monotonic() - _interp_t0) * 1000), "ok")
     if _entendimento_pedido_morto(iid, deadline):
         return _entendimento_timeout_resposta(iid)
-    interp["_ctx"] = {"ultimas": (ctx.get("ultimas") or [])[-6:]}
+    interp["_ctx"] = {"ultimas": (ctx.get("ultimas") or ctx.get("historico") or [])[-6:], "topico": ctx.get("topico") or ctx.get("assunto") or ""}
     intencao = interp["intencao"]; ent = interp["entidades"]
     base = {"interpretacao": interp}
     # v87b: achado da busca ja respondido (queda quando nenhuma LLM
@@ -6582,7 +6585,7 @@ def _atalho_v104(texto, contexto=None, spotify_comando=None):
         return r
     local = _entendimento_local_v84(t, contexto)
     if not isinstance(local, dict):
-        return _deterministico_v108(t, com_rede=False)
+        return _deterministico_v108(t, com_rede=False, contexto=contexto)
     intencao = local.get("intencao")
     try:
         conf = float(local.get("confianca") or 0)
@@ -6594,7 +6597,7 @@ def _atalho_v104(texto, contexto=None, spotify_comando=None):
                 "aprendeu": False}
     if intencao not in ("hora", "identidade") or conf < 0.75:
         # v108: conta/relogio na hora, sem LLM (clima e rede: thread)
-        return _deterministico_v108(t, com_rede=False)
+        return _deterministico_v108(t, com_rede=False, contexto=contexto)
 
     r = _executar_passo_v83(intencao, t, local.get("entidades") or {},
                             local, spotify_comando)
@@ -6636,7 +6639,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         _caixa_clima = {}
         def _rodar_clima():
             try:
-                _caixa_clima["r"] = _deterministico_v108(texto)
+                _caixa_clima["r"] = _deterministico_v108(texto, contexto=contexto)
             except Exception as _e_clima:
                 _caixa_clima["erro"] = str(_e_clima)[:160]
         _th_clima = threading.Thread(target=_rodar_clima, daemon=True,
@@ -9839,7 +9842,7 @@ def _entender_proc_impl(*args, **kwargs):
         except Exception:
             pass
     try:
-        interna = (_resposta_conceitual_direta(texto) or (_deterministico_v108(texto) if any(p in _sem_acento(str(texto)) for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto))))
+        interna = (_resposta_conceitual_direta(texto) or (_deterministico_v108(texto, contexto=contexto) if any(p in _sem_acento(str(texto)) for p in ("clima", "temperatura", "previsao", "chuva")) else (_atalho_v104(texto, contexto) or _ferramenta_interna(texto, globals(), contexto))))
     except Exception:
         interna = None
     if interna:
