@@ -1,14 +1,24 @@
-"""Chamador Rust da linguistica (Hefesto d80f4271, troca 1, 01/01/2027).
+"""Chamador Rust da linguistica (Hefesto d80f4271, trocas 1+2, 01/01/2027).
 
-Um bloco por vez (ordem Danilo): so decompor()/bloco_prompt() passam
-pelo binario Rust zeus-chat-linguistica-sombra; contexto/historico/
-lista/memoria/correcao continuam no Python zeus_linguistica (proxima
-troca compara de novo). Qualquer falha do binario (ausente, timeout,
-JSON invalido, exit != 0) cai no Python puro: o servidor nunca fica
-sem linguistica por causa do Rust.
+Troca 1: decompor()/bloco_prompt() pelo binario Rust
+zeus-chat-linguistica-sombra (linha de texto puro).
+Troca 2 (bloco contexto): historico/lista/memoria/correcao/
+continuacao + estado de dialogo tipado pelo MESMO binario
+(linha JSON {"op","texto","contexto"}). Correcao e supersessao:
+valor novo vigente, antigo supersedido, nunca aprendido.
+Anti-contaminacao: so fala do Danilo muta estado; eco do Zeus e
+TV desligada nao viram item/aparelho Spotify.
 
-Rollback sem publicar codigo novo: ZEUS_LINGUISTICA_RUST=0 no ambiente
-(ou apagar este arquivo: _linguistica() do servidor volta ao Python).
+Qualquer falha do binario (ausente, timeout, JSON invalido,
+exit != 0) cai no Python puro zeus_linguistica: o servidor nunca
+fica sem linguistica por causa do Rust. Resultado None do Rust
+em lista/memoria/continuacao tambem consulta o Python (rede de
+seguranca); correcao None do Rust e autoritativo (o Python tinha
+o bug "nao e terca, e quinta" -> "fica terca").
+
+Rollback sem publicar codigo novo: ZEUS_LINGUISTICA_RUST=0 desliga
+tudo; ZEUS_CONTEXTO_RUST=0 desliga so o bloco 2 (volta troca 1);
+apagar este arquivo volta ao Python puro.
 Binario: ZEUS_LINGUISTICA_RUST_BIN ou agentes/zeus-chat-linguistica-sombra
 ao lado deste modulo. Nao toca trade, nao grava nada, sem rede.
 """
@@ -90,6 +100,18 @@ def decompor(texto, contexto=None):
     d["intencao_rust"] = r.get("intencao", "")
     d["pragmatica"] = r.get("pragmatica", {})
     d["fonte_linguistica"] = "rust"
+    est = estado_dialogo(texto, contexto)
+    if est:
+        d["estado_dialogo"] = est
+        d["fonte_contexto"] = "rust"
+        if not d.get("topico_contexto") and est.get("topico_recente"):
+            d["topico_contexto"] = est["topico_recente"][:160]
+        resolvidas = dict(d.get("referencias_resolvidas") or {})
+        for ref in d.get("referencias", []):
+            if ref not in ("depois", "antes") and ref not in resolvidas \
+                    and d.get("topico_contexto"):
+                resolvidas[ref] = d["topico_contexto"]
+        d["referencias_resolvidas"] = resolvidas
     return d
 
 
@@ -119,6 +141,32 @@ def bloco_prompt(texto, contexto=None):
     if p.get("precisa_contexto_recente") and not p.get("clarificar"):
         extras.append("- REFERENCIA ao contexto recente: resolve pelo "
                       "historico desta conversa, nao inventa")
+    est = estado_dialogo(texto, contexto)
+    if est:
+        if est.get("projeto"):
+            linha = "- ESTADO projeto: " + est["projeto"]
+            if est.get("objetivo"):
+                linha += "; objetivo: " + est["objetivo"]
+            extras.append(linha)
+        if est.get("pendentes"):
+            extras.append("- ESTADO pendentes: " + ", ".join(est["pendentes"]))
+        if est.get("feitos"):
+            extras.append("- ESTADO ja feito (fora da pendencia): "
+                          + ", ".join(est["feitos"]))
+        corr = est.get("correcao") or {}
+        if corr.get("vigente"):
+            extras.append("- ESTADO correcao vigente: %s (supersedido: %s; "
+                          "o supersedido NAO vale, nao aprende)"
+                          % (corr["vigente"], corr.get("supersedido") or "-"))
+        if est.get("fila"):
+            extras.append("- ESTADO fila guardada na ordem: "
+                          + " -> ".join(est["fila"])
+                          + ("; SEM aparelho ativo (TV desligada nao e "
+                             "aparelho Spotify)" if est.get(
+                                 "fila_guardada_sem_aparelho") else ""))
+        elif est.get("tv_desligada"):
+            extras.append("- ESTADO TV desligada: nao e aparelho Spotify, "
+                          "nao captura a TV como destino de musica")
     if not extras:
         return bloco
     if not bloco:
@@ -126,13 +174,111 @@ def bloco_prompt(texto, contexto=None):
     return bloco + "\n" + "\n".join(extras)
 
 
-# --- resto da API que o servidor usa: Python, intacto nesta troca ---
-resposta_continuacao = _py.resposta_continuacao
-resposta_lista_contexto = _py.resposta_lista_contexto
-resposta_memoria_contexto = _py.resposta_memoria_contexto
-resposta_memoria_geral = _py.resposta_memoria_geral
-resposta_correcao_contexto = _py.resposta_correcao_contexto
-_historico = _py._historico
-_itens_lista = _py._itens_lista
-_feitos_lista = _py._feitos_lista
-_projeto_objetivo = _py._projeto_objetivo
+# --- bloco 2: contexto/historico/lista/memoria/correcao no Rust ---
+def _contexto_ligado():
+    return _ligado() and os.getenv("ZEUS_CONTEXTO_RUST", "1").strip() != "0"
+
+
+@functools.lru_cache(maxsize=256)
+def _rust_ctx(pedido_json):
+    """Pedido JSON de uma linha ao binario; dict ou None (fallback)."""
+    if not _contexto_ligado():
+        return None
+    try:
+        r = subprocess.run([_binario()], input=pedido_json + "\n",
+                           capture_output=True, text=True,
+                           timeout=_TIMEOUT_S)
+        if r.returncode != 0:
+            return None
+        dados = json.loads(r.stdout.strip().splitlines()[0])
+        return dados if isinstance(dados, dict) else None
+    except Exception:
+        return None
+
+
+def _ctx(op, texto, contexto=None, extra=None):
+    pedido = {"op": op, "texto": texto or "", "contexto": contexto}
+    if extra:
+        pedido.update(extra)
+    try:
+        chave = json.dumps(pedido, ensure_ascii=False, sort_keys=True,
+                           default=str)
+    except Exception:
+        return None
+    return _rust_ctx(chave)
+
+
+def estado_dialogo(texto, contexto=None):
+    """Estado tipado (projeto/objetivo/itens/correcao/fila/eventos)
+    ou None se o Rust nao respondeu. So leitura, nao grava nada."""
+    d = _ctx("estado", texto, contexto)
+    if d and isinstance(d.get("estado"), dict):
+        return d["estado"]
+    return None
+
+
+def _resposta_rust(op, texto, contexto, fn_python, autoritativo=False):
+    d = _ctx(op, texto, contexto)
+    if d is None:
+        return fn_python(texto, contexto)
+    resultado = d.get("resultado")
+    if isinstance(resultado, dict) and resultado.get("resposta"):
+        return resultado
+    if autoritativo:
+        return None
+    return fn_python(texto, contexto)
+
+
+def resposta_continuacao(texto, contexto=None):
+    return _resposta_rust("resposta_continuacao", texto, contexto,
+                          _py.resposta_continuacao)
+
+
+def resposta_lista_contexto(texto, contexto=None):
+    return _resposta_rust("resposta_lista_contexto", texto, contexto,
+                          _py.resposta_lista_contexto)
+
+
+def resposta_memoria_contexto(texto, contexto=None):
+    return _resposta_rust("resposta_memoria_contexto", texto, contexto,
+                          _py.resposta_memoria_contexto)
+
+
+def resposta_memoria_geral(texto, contexto=None):
+    return _resposta_rust("resposta_memoria_geral", texto, contexto,
+                          _py.resposta_memoria_geral)
+
+
+def resposta_correcao_contexto(texto, contexto=None):
+    # autoritativo: None do Rust nao cai no Python (bug fica-terca)
+    return _resposta_rust("resposta_correcao_contexto", texto, contexto,
+                          _py.resposta_correcao_contexto, autoritativo=True)
+
+
+def _historico(contexto=None):
+    d = _ctx("historico", "", contexto)
+    if d and isinstance(d.get("resultado"), list):
+        return d["resultado"]
+    return _py._historico(contexto)
+
+
+def _itens_lista(texto):
+    d = _ctx("itens_lista", texto)
+    if d and isinstance(d.get("resultado"), list):
+        return d["resultado"]
+    return _py._itens_lista(texto)
+
+
+def _feitos_lista(texto, itens):
+    d = _ctx("feitos_lista", texto, extra={"itens": list(itens or [])})
+    if d and isinstance(d.get("resultado"), list):
+        return d["resultado"]
+    return _py._feitos_lista(texto, itens)
+
+
+def _projeto_objetivo(texto):
+    d = _ctx("projeto_objetivo", texto)
+    if d and isinstance(d.get("resultado"), list) \
+            and len(d["resultado"]) == 2:
+        return tuple(d["resultado"])
+    return _py._projeto_objetivo(texto)
