@@ -6650,6 +6650,9 @@ def _contexto_com_respostas_anteriores(pid, contexto):
         if resp and resp not in textos:
             hist.append({"de": "zeus", "texto": resp})
     ctx["historico"] = hist
+    # conversa19: linguistica le "ultimas" primeiro; injetar so em
+    # "historico" fazia lista/TV nao verem a resposta da fila.
+    ctx["ultimas"] = hist
     return ctx
 
 
@@ -7270,6 +7273,21 @@ try:
 except Exception:
     _ARQUIVO_SERVIDOR_SHA = "sem-hash"
 _SERVIDOR_INICIADO_EM = time.time()
+def _arquivo_servidor_atual():
+    # Iris conversa18 (v201): hash do servidor era so do import;
+    # upload sem restart e restart sem upload pareciam iguais no
+    # /prova. Recalcula na hora: atual != import = processo velho
+    # (arquivo novo no disco, falta restart); atual == import velho
+    # = arquivo velho no host (falta upload, restart nao resolve:
+    # bot-hosting nao puxa do GitHub, sem auto-pull no codigo).
+    try:
+        _p = pathlib.Path(__file__)
+        return {"sha256_16": hashlib.sha256(_p.read_bytes()).hexdigest()[:16],
+                "mtime": int(_p.stat().st_mtime),
+                "processo_desatualizado": hashlib.sha256(_p.read_bytes()).hexdigest()[:16] != _ARQUIVO_SERVIDOR_SHA}
+    except Exception:
+        return {"sha256_16": "sem-hash", "mtime": None,
+                "processo_desatualizado": None}
 def _sha16_modulo(nome):
     # v154: hash do arquivo do modulo CARREGADO (sys.modules) ou do
     # irmao ao lado do servidor; divergencia host x repo fica visivel.
@@ -7281,6 +7299,12 @@ def _sha16_modulo(nome):
             if arq:
                 return hashlib.sha256(pathlib.Path(arq).read_bytes()).hexdigest()[:16]
         arq=pathlib.Path(__file__).resolve().parent/(nome+".py")
+        return hashlib.sha256(arq.read_bytes()).hexdigest()[:16]
+    except Exception:
+        return "sem-hash"
+def _sha16_arquivo_raiz(nome):
+    try:
+        arq=pathlib.Path(__file__).resolve().parent.parent/nome
         return hashlib.sha256(arq.read_bytes()).hexdigest()[:16]
     except Exception:
         return "sem-hash"
@@ -7340,9 +7364,14 @@ def prova_servidor_v154():
                  "zeus_rota_v164_hefesto.py": _sha16_modulo("zeus_rota_v164_hefesto"),
                  "zeus_memoria_v165.py": _sha16_modulo("zeus_memoria_v165"),
                  "zeus_procedimentos.py": _sha16_modulo("zeus_procedimentos"),
+                 # conversa19: resolver/executar Spotify mora no bot;
+                 # sem hash dele no /prova, bot velho no host passava
+                 # como publicado (fila erro seco sem aparelho).
+                 "bot_telegram_loop.py": _sha16_arquivo_raiz("bot_telegram_loop.py"),
                  "zeus_roteador_rust.py": _sha16_modulo("zeus_roteador_rust")},
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
+             "arquivo_atual": _arquivo_servidor_atual(),
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
              "rota_direta": "/conversa-direta"}
@@ -9305,6 +9334,145 @@ def _rota_cotidiano_local(t, contexto=None):
             "final": True, "dados": dados}
 
 
+def _dono_conversa19(t, contexto=None, spotify_comando=None):
+    """conversa19: TV desligada, faltantes da lista e fila composta
+    Spotify com dono deterministico. None = segue o fluxo normal."""
+    n = _sem_acento(t)
+    ctx = contexto if isinstance(contexto, dict) else {}
+    dono = _chave_pendente_v162(ctx)
+    # --- TV / Spotify sem aparelho: passo completo, sem LLM ---
+    if re.search(r"\b(tv|televisao)\b", n) and re.search(
+            r"spotify|desligad|nao (ta|esta) ligada|nao liga|sem aparelho|nenhum aparelho|o que (eu )?faco|como (eu )?faco", n) \
+            and not re.search(r"\b(toca|coloca|poe|bota)\b.+\bdepois\b", n):
+        pend = _pendente_v162_obter(dono)
+        linhas = [
+            "Nenhum aparelho do Spotify esta ativo agora, Danilo, "
+            "porque a TV nao esta ligada nele. Nao toquei nada e "
+            "nao vou fingir que tocou.",
+            "Faz assim, com calma: 1) liga a TV; 2) abre o "
+            "Spotify na TV (ou no celular) e deixa ele aberto; "
+            "3) me fala 'toca' aqui.",
+        ]
+        if pend:
+            linhas.append(
+                "Sua fila segue guardada nomeada; quando voce "
+                "falar 'toca', executo essa mesma ordem, sem voce "
+                "precisar repetir os artistas.")
+        else:
+            linhas.append(
+                "Ai eu toco o que voce pedir, na ordem que voce "
+                "falar, sem voce precisar abrir mais nada.")
+        resp = "\n".join(linhas)
+        return {"resposta": resp, "acao": "spotify_tv_desligada",
+                "fonte": "iris", "aprendeu": False, "falar": True,
+                "stream_frases": True,
+                "falar_texto": ("A TV nao esta ligada no Spotify, "
+                                "Danilo. Liga a TV, abre o Spotify "
+                                "nela e me fala toca que eu executo.")}
+    # --- Faltantes da lista: criacao pode nao dizer "lista" ---
+    if re.search(r"\b(o que falta|o que esta faltando|quais faltam|faltantes|pendentes|o que resta)\b", n):
+        _zl = _linguistica()
+        hist = []
+        if _zl is not None:
+            try:
+                hist = _zl._historico(ctx)
+            except Exception:
+                hist = []
+        itens, feitos = [], []
+        fontes = [h["texto"] for h in hist if h.get("de") == "danilo"]
+        for fonte in fontes + [t]:
+            achados = []
+            if _zl is not None:
+                try:
+                    achados = _zl._itens_lista(fonte) or []
+                except Exception:
+                    achados = []
+            if not achados:
+                # "Tarefas: revisar a moto; comprar racao; ..." sem
+                # a palavra lista nao parseava e a lista sumia.
+                m = re.search(
+                    r"\b(?:tarefas|pendencias|itens|coisas pra fazer)"
+                    r"\s*[:\-]\s*(.+)", _sem_acento(fonte))
+                if m:
+                    trecho = re.split(
+                        r"\.|\bdepois\b|\bagora\b|\bmas\b",
+                        m.group(1))[0]
+                    achados = [i.strip(" ,;:-") for i in re.split(
+                        r"[,;\n]|\be\b", trecho)]
+                    achados = [i for i in achados
+                               if 1 < len(i) < 90 and i != "danilo"]
+            if achados:
+                itens = achados
+        if itens and _zl is not None:
+            for fonte in [t] + fontes:
+                try:
+                    for _f in _zl._feitos_lista(fonte, itens):
+                        if _f not in feitos:
+                            feitos.append(_f)
+                except Exception:
+                    pass
+        if itens:
+            pendentes = [i for i in itens if i not in feitos]
+            projeto = objetivo = ""
+            if _zl is not None:
+                for fonte in [t] + fontes:
+                    _p, _o = _zl._projeto_objetivo(fonte)
+                    projeto = projeto or _p
+                    objetivo = objetivo or _o
+                    if projeto and objetivo:
+                        break
+            cabeca = ""
+            if projeto:
+                cabeca = "Projeto %s" % projeto
+                if objetivo:
+                    cabeca += ", objetivo %s" % objetivo
+                cabeca += ". "
+            resp = cabeca + (
+                "O que falta, Danilo: " + ", ".join(pendentes) + "."
+                if pendentes else
+                "Nao falta nada da lista, Danilo; tudo feito.")
+            if feitos:
+                resp += (" Ja feito, fora da pendencia: "
+                         + ", ".join(feitos) + ".")
+            pend = _pendente_v162_obter(dono)
+            if pend:
+                resp += ("\nFila do Spotify segue guardada nomeada; "
+                         "nenhum aparelho ativo agora (TV nao ligada "
+                         "nele). Liga o Spotify na TV e me fala "
+                         "'toca' que executo essa mesma ordem.")
+            return {"resposta": resp, "acao": "lista_contexto",
+                    "fonte": "linguistica", "aprendeu": False}
+    # --- Fila composta Spotify: dono direto, erro seco nao volta ---
+    if spotify_comando is not None and re.search(
+            r"\b(toca|coloca|poe|bota|solta)\b", n) and re.search(
+            r"\bdepois\b", n) and re.search(
+            r"curtidas|spotify|musica", n) and not re.search(
+            r"\bnao (toca|coloca|poe|bota)\b", n):
+        r = _rota_iris_v162(t, contexto, spotify_comando)
+        if r and "Abra o Spotify e" not in str(r.get("resposta") or ""):
+            return r
+        # resolver/bot velho ou erro seco: guarda a ordem pelo
+        # pedido e diz a verdade, nunca "abre e da play primeiro".
+        _pendente_v162_guardar(dono, {
+            "validacao": {"resposta": "", "uris": [], "pendente": True},
+            "uris": [], "texto": t, "plano": {}})
+        resp = ("Fila guardada, Danilo: %s.\nNenhum aparelho do "
+                "Spotify esta ativo agora (a TV nao esta ligada "
+                "nele), entao nao toquei nada. Liga o Spotify na "
+                "TV ou no celular e me fala 'toca' que executo "
+                "essa mesma ordem." % t.strip(" ."))
+        return {"resposta": resp,
+                "acao": "spotify_fila_pendente_v162",
+                "fonte": "iris", "aprendeu": False, "falar": True,
+                "stream_frases": True,
+                "falar_texto": ("Fila guardada, Danilo. Nenhum "
+                                "aparelho do Spotify esta ativo "
+                                "agora, a TV nao esta ligada nele. "
+                                "Liga o Spotify e me fala toca que "
+                                "executo essa mesma ordem.")}
+    return None
+
+
 def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     """Ordem: trade 91/92 leitura, conta/memoria, arquivos 51-65,
     clima/ouro Íris, spotify longo. None = fluxo normal."""
@@ -9312,6 +9480,14 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if not t:
         return None
     n = _sem_acento(t)
+    # conversa19 (v202 igual): TV/lista/fila tinham dono so no
+    # caminho feliz do mock; ao vivo TV caia no LLM (truncada/
+    # duplicada), lista criada sem a palavra "lista" sumia e fila
+    # podia voltar erro seco de aparelho. Dono deterministico no
+    # topo, antes de linguistica/gate/cadeia longa.
+    _r19 = _dono_conversa19(t, contexto, spotify_comando)
+    if _r19 is not None:
+        return _r19
     _zl = _linguistica()
     if _zl is not None:
         for _fn in ("resposta_lista_contexto", "resposta_memoria_contexto", "resposta_memoria_geral", "resposta_correcao_contexto"):
