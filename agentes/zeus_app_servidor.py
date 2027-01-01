@@ -9322,6 +9322,27 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
         if _dec.get("continuacao") == "seguir" and not re.search(
                 r"\b(toca|tocar|spotify|musica|curtidas)\b", n):
             return None  # LLM com bloco+historico, nao rota velha
+    # Iris conversa17 (v200 igual): cliente nao tem mais atalho
+    # /comando; controle simples de Spotify (pausa/continua/
+    # proxima/anterior/volume/busca/album/playlist) tem dono
+    # deterministico AQUI na rota viva, senao caia no LLM sem
+    # ferramenta. Composto/longo segue na cadeia Iris v162 abaixo.
+    if spotify_comando is not None and not re.search(
+            r"tiktok|tik tok|\bvideo\b|volume da (sua )?voz|sua voz|"
+            r"quantas?\b.*\bcurtidas?\b|\blista\b|faltantes?|"
+            r"^(o que e|como funciona|pra que serve)\b.*spotify|"
+            r"\bnao (toca|pausa|coloca|bota)\b", n) and re.search(
+            r"^(zeus[, ]*)?(pausa|pausar|para a musica|continua|"
+            r"continuar|pula|proxima|anterior|volta a musica|"
+            r"troca a musica)\b|\bvolume\b.*\b(spotify|musica)\b|"
+            r"\b(aumenta|baixa|diminui|sobe)\b.*\bvolume\b|"
+            r"^(busca|buscar|procura|procurar|pesquisa)\b.*\bspotify\b|"
+            r"\b(toca|coloca|poe|bota)\b.*\b(album|cd|disco|playlist|"
+            r"pasta de musica)\b", n):
+        _r_sp = executar_comando(t, spotify_comando, _so_spotify=True,
+                                 contexto=contexto)
+        if _r_sp and _r_sp.get("resposta"):
+            return _r_sp
     _local = _rota_cotidiano_local(t, contexto)
     if _local:
         return _local
@@ -9686,8 +9707,12 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
                                        "sem inventar."),
                           "acao": "erro_conversa", "fonte": "erro"}
         _r_lista = caixa.get("r")
-        if isinstance(_r_lista, dict) and \
-                _r_lista.get("acao") == "lista_contexto":
+        if isinstance(_r_lista, dict) and (
+                _r_lista.get("acao") == "lista_contexto" or (
+                    re.search(r"\b(lista|faltantes?|o que falta)\b",
+                              _sem_acento(texto))
+                    and "guardada" not in str(
+                        _r_lista.get("resposta") or ""))):
             _pend = _pendente_v162_obter(str(owner or "streamlit-v35"))
             if _pend:
                 _r_lista = dict(_r_lista)
