@@ -1427,7 +1427,12 @@ def _segmento_spotify(pedido):
         return {"tipo":"melhores","termo":"gian & giovani","quantidade":5}
     pedido=_re.sub(r"\b(?:jean|gian)\s+(?:e\s+)?(?:geovani|giovani|giovanna)\b",
                    "gian & giovani", pedido)
-    pedido=_re.sub(r"^(?:pra\s+mim|para\s+mim)\s+","",pedido).strip()
+    # Moldura falada fora do termo (vivo 01/01 11:36: "toca pra mim
+    # no Spotify vai tocar Gusttavo Lima..." contaminava o artista).
+    for _ in range(6):
+        _novo=_re.sub(r"^(?:pra\s+mim|para\s+mim|por\s+favor|ai|agora|entao|(?:no|do|pelo|na)\s+spotify|spotify|(?:vai|quero|pode|queria)\s+(?:tocar|colocar|ouvir|escutar)|toca|coloca|poe|bota|solta|ouvir|escutar)\s+","",pedido).strip(" .,!?")
+        if _novo==pedido: break
+        pedido=_novo
     if not pedido: return None
     if pedido in ("curtidas","minhas curtidas","musicas curtidas","as curtidas","minhas musicas curtidas"):
         return {"tipo":"curtidas","termo":"curtidas","quantidade":20}
@@ -1465,7 +1470,7 @@ def _plano_spotify_composto(texto):
     n=_sem_acento(texto or ""); n=_re.sub(r"\s+"," ",n).strip(" .,!?")
     if not n or "tiktok" in n: return None
     # caudas curtidas / volta depois viram segundo trecho curtidas
-    m=_re.search(r"\b(?:e\s+depois|depois|e\s+ao\s+terminar|ao\s+terminar|quando\s+acabar|e\s+em\s+seguida)?\s*,?\s*(?:volta|voltar|retorna|retornar)\s+(?:pras?|para\s+as|nas)\s+(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$",n)
+    m=_re.search(r"\b(?:e\s+depois|depois|e\s+ao\s+terminar|ao\s+terminar|quando\s+acabar|e\s+em\s+seguida)?\s*,?\s*(?:que\s+)?(?:volta|voltar|retorna|retornar)\s+(?:pras?|para\s+as|para|nas|na)\s+(?:minhas\s+)?(?:musicas?\s+)?(?:mais\s+)?curtidas\b.*$",n)
     if not m:
         m=_re.search(r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida)\s*,?\s*(?:coloca|poe|toca|bota|solta)\s+(?:as\s+|nas\s+)?(?:minhas\s+)?(?:musicas\s+)?(?:mais\s+)?curtidas\b.*$",n)
     if not m:

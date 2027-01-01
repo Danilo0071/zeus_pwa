@@ -55,6 +55,32 @@ def _limpar_condicoes(n):
     return re.sub(r"\s+", " ", n).strip(" .,!?"), flags
 
 
+def limpar_termo_spotify(termo):
+    """Tira a moldura falada da cabeca/cauda, nunca o artista.
+
+    Caso vivo 01/01 11:36: "Toca pra mim no Spotify vai tocar
+    Gusttavo Lima depois que volta pra musica curtidas" gerava
+    termo "no spotify vai tocar gusttavo lima" e o resolver
+    recusava o artista exato. Moldura repetida ("pra mim",
+    "no spotify", "vai tocar") sai em loop; nome fica intacto.
+    """
+    t = re.sub(r"\s+", " ", sem_acento(termo)).strip(" .,!?")
+    for padrao, troca in _ALIASES:
+        t = re.sub(padrao, troca, t)
+    moldura = (r"^(?:pra mim|para mim|por favor|ai|agora|entao|"
+               r"(?:no|do|pelo|na)\s+spotify|spotify|"
+               r"(?:vai|quero|pode|queria)\s+(?:tocar|colocar|ouvir|escutar)|"
+               r"toca|coloca|poe|bota|solta|ouvir|escutar)\s+")
+    while True:
+        novo = re.sub(moldura, "", t).strip(" .,!?")
+        if novo == t:
+            break
+        t = novo
+    t = re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", t).strip()
+    t = re.sub(r"\s+(?:pra mim|para mim|por favor)\s*$", "", t).strip()
+    return t
+
+
 def parse_spotify_longo(texto):
     """Frase longa/condicional -> plano Spotify ou None.
 
@@ -93,7 +119,7 @@ def parse_spotify_longo(texto):
     # Separa cauda "depois ..." (curtidas / playlist / artista).
     depois = None
     m = re.search(r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida|"
-                  r"quando acabar|ao terminar)\b\s*,?\s*(?:volta|voltar|retorna|"
+                  r"quando acabar|ao terminar)\b\s*,?\s*(?:que\s+)?(?:volta|voltar|retorna|"
                   r"continua|coloca|poe|toca|bota|solta)?\s*(?:pras?|para as|nas|numa|em)?\s*(.+)$", n)
     cabeca = n
     if m:
@@ -107,7 +133,9 @@ def parse_spotify_longo(texto):
             depois = {"tipo": "genero", "termo": "pagode antigo",
                       "rotulo": "pagode antigo", "quantidade": 10}
         elif cauda:
-            depois = {"tipo": "artista", "termo": cauda, "quantidade": 5}
+            depois = {"tipo": "artista",
+                      "termo": limpar_termo_spotify(cauda),
+                      "quantidade": 5}
 
     # Cabeca: verbo em qualquer posicao inicial comum + resto.
     mv = re.match(r"^(?:eu\s+)?(?:quero\s+(?:ouvir|escutar)|coloca|toca|poe|"
@@ -122,7 +150,7 @@ def parse_spotify_longo(texto):
                    r"umas? \w+ faixas?)", " ", resto)
     resto = re.sub(r"\s+", " ", resto).strip(" .,!?")
     resto = re.sub(r"\s+antigas?$", "", resto).strip()
-    resto = re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", resto).strip()
+    resto = limpar_termo_spotify(resto)
 
     mm = re.match(r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|"
                   r"cinco|seis|sete|oito|nove|dez)\s+melhores\s+"
