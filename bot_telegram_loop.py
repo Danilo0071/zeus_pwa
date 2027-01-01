@@ -650,10 +650,10 @@ TEMPO_RELATORIO_HORARIO = int(os.getenv("TEMPO_RELATORIO_HORARIO", "3600"))
 
 # ---- Motor 4x: capital, loop em duas velocidades e trailing em degraus ----
 MAX_CAPITAL_PCT = 0.05          # margem máxima por trade: 5% do capital disponível (x LEVERAGE de notional)
-RISCO_R_PCT = float(os.getenv("RISCO_R_PCT", "0.0008"))  # R normal: 0,08% do saldo (3,747 USDT a 4.684,79) — escada §3.1
-RISCO_R_GRANDE_PCT = float(os.getenv("RISCO_R_GRANDE_PCT", "0.0030"))  # R da chamada grande: 0,30% do saldo (14,05) — escada §3.1
+RISCO_R_PCT = float(os.getenv("RISCO_R_PCT", "0.00075"))  # R normal: 0,08% do saldo (3,747 USDT a 4.684,79) — escada §3.1
+RISCO_R_GRANDE_PCT = float(os.getenv("RISCO_R_GRANDE_PCT", "0.0015"))  # R da chamada grande: 0,30% do saldo (14,05) — escada §3.1
 MARGEM_MANUAL_NORMAL_PCT = float(os.getenv("MARGEM_MANUAL_NORMAL_PCT", "0.0267"))  # plano manual normal ~125 USDT a 4.684 (playbook 15/12)
-RISCO_MANUAL_NORMAL_MAX_PCT = float(os.getenv("RISCO_MANUAL_NORMAL_MAX_PCT", "0.0016"))  # teto R manual normal 0,16% saldo, abaixo teto duro 0,40%
+RISCO_MANUAL_NORMAL_MAX_PCT = float(os.getenv("RISCO_MANUAL_NORMAL_MAX_PCT", "0.00075"))  # teto R manual normal 0,16% saldo, abaixo teto duro 0,40%
 MARGEM_GRANDE_MAX_PCT = 0.10  # chamada grande: teto DURO de 10% de margem por trade (NUNCA 20% — 6 stops a 20% estouram o kill-switch diario de 93,70)
 EV_ATR_VOLATIL_PCT = 0.50  # regime volatil p/ o portao de EV: ATR15m >= 0,50% (calmo 0,20-0,30%; atual ~0,75%) — escada §3.4
 EV_LIMIAR_MIN = 3  # piso de limiar no regime volatil (portao de EV, §3.4)
@@ -3983,6 +3983,7 @@ def _vigia_varredura_20min():
     try:
         if _VIGIA_MOD is None or not _ponte_trade_ativa():
             return
+        _seguro(_aceitar_pendente_repetir)
         info = _leque_info_job()
         if info.get("origem") in ("legado", "desconhecido"):
             # LEQUE-R2: a chave 'leque' nunca foi escrita (o bot nao
@@ -9406,7 +9407,7 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                    "estado": estado, "lim_entrada": None,
                    "ponte_info": {"job_id": "PLANO-%s-%d" % (par, int(agora)),
                                   "origem": "plano_armado"},
-                   "margem_max_pct": (max(float(plano["margem_max_pct"] or 0), 25.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
+                   "margem_max_pct": (min(float(plano["margem_max_pct"] or 0), 20.0) if plano.get("balcao") == "grande" else plano["margem_max_pct"]),  # A+ tamanho maior
                    "catalisador": sinal.get("catalisador") is True or plano.get("catalisador") is True,
                    "plano_manual": _manual,
                    "balcao": plano.get("balcao"),
@@ -18167,6 +18168,37 @@ def _ponte_trade_saida_timeout(dados, job_id):
         return True
 
 
+
+_ACEITAR_PENDENTE = {}
+
+def _aceitar_pendente_registrar(par, motivo, destravar):
+    """ACEITAR sem troca de leque nao conta: alarme + repetir no
+    proximo ciclo do vigia ate trocar ou expirar (90 min, validade
+    do plano). Danilo 01/01."""
+    _ACEITAR_PENDENTE[par] = {"motivo": motivo, "destravar": bool(destravar),
+                              "ts": time.time(), "tentativas": 0}
+    log("[Vigia20] ALARME ACEITAR %s NAO trocou o leque; pendente p/ repetir no proximo ciclo." % par)
+
+def _aceitar_pendente_repetir():
+    for par, pend in list(_ACEITAR_PENDENTE.items()):
+        if time.time() - pend.get("ts", 0) > 90 * 60:
+            log("[Vigia20] ALARME ACEITAR %s expirou sem trocar o leque (90min)." % par)
+            _ACEITAR_PENDENTE.pop(par, None); continue
+        if _seguro(_leque_par_no_leque, par):
+            log("[Vigia20] ACEITAR pendente %s confirmado no leque." % par)
+            _ACEITAR_PENDENTE.pop(par, None); continue
+        pend["tentativas"] = pend.get("tentativas", 0) + 1
+        ok = bool(_seguro(_SENTIMENTO_MOD.definir_vaga_b2,
+                          _estudos_b2_get_estrito, _assistente_b2_existe,
+                          _assistente_b2_put, par, pend.get("motivo") or "",
+                          destravar=bool(pend.get("destravar")),
+                          protegidos=_pares_protegidos_vaga()))
+        if ok and _seguro(_leque_par_no_leque, par):
+            log("[Vigia20] ACEITAR pendente %s trocou o leque na repeticao %d." % (par, pend["tentativas"]))
+            _ACEITAR_PENDENTE.pop(par, None)
+        else:
+            log("[Vigia20] ALARME ACEITAR %s segue sem trocar o leque (repeticao %d)." % (par, pend["tentativas"]))
+
 def _ponte_trade_aplicar_vigia_sugestao(entrega):
     """Aplica o veredito vigia_sugestao: re-valida (ponte). IGNORAR
     nao muda nada; ACEITAR sem vaga aceita o achado sem ocupar vaga;
@@ -18304,6 +18336,7 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         else:
             log("[Vigia20] definir vaga %s falhou no B2; nada mudou "
                 "(tenta na proxima varredura)." % par)
+        _aceitar_pendente_registrar(par, motivo, bool((veredito or {}).get("destravar")))
         return True
     _leque_cache.update(ts=0.0, pares=None)
     log("[Vigia20] vaga definida: %s (%s)." % (par, motivo))
