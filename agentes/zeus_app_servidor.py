@@ -1822,7 +1822,8 @@ def _fila_spotify_dono_unico(texto, contexto=None, spotify_comando=None):
             "aprendeu": False}
 
 
-def executar_comando(texto, spotify_comando=None, _so_spotify=False):
+def executar_comando(texto, spotify_comando=None, _so_spotify=False,
+                     contexto=None):
     t = (texto or "").strip(); low = t.lower()
     if not t:
         return {"resposta": "Fala ai, Danilo.", "acao": None}
@@ -1865,7 +1866,7 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
             # conversa10: composto e do dono unico Iris v162; o
             # plano_curtidas daqui so via um "depois" e contaminava
             # o termo em fila de 3 trechos (v193).
-            return _fila_spotify_dono_unico(t, None, spotify_comando)
+            return _fila_spotify_dono_unico(t, contexto, spotify_comando)
         if low.startswith(("busca ", "buscar ", "procura ", "procurar ",
                            "pesquisa ")) and "toca" not in low and "coloca" not in low:
             import re as _reb
@@ -6552,9 +6553,13 @@ def _pedido_novo(owner="", conversa_id="", texto=None):
     with _PEDIDOS_GATE:
         _podar_pedidos()
         seq = None
-        if conv:
+        if str(owner or ""):
+            # conversa15 (v198 lista/TV parcial): cliente manda
+            # X-Zeus-Conversa = turno NOVO por mensagem; sequencia
+            # por owner+conversa nunca serializava ao vivo. Dono
+            # unico da ordem = owner.
             with _SEQ_GATE:
-                chave = (str(owner or ""), conv)
+                chave = str(owner or "")
                 fila_seq = _SEQ_POR_CONVERSA.setdefault(
                     chave, {"prox": 0, "vez": 0})
                 seq = fila_seq["prox"]; fila_seq["prox"] += 1
@@ -6574,12 +6579,23 @@ def _sequencia_esperar(pid):
         item = _PEDIDOS.get(pid) or {}
         seq, conv = item.get("seq"), item.get("conversa_id") or ""
         owner = item.get("owner") or ""
-    if seq is None or not conv:
+    if seq is None or not owner:
         return
     while True:
         with _SEQ_GATE:
-            vez = (_SEQ_POR_CONVERSA.get((owner, conv)) or {}).get("vez", seq)
+            vez = (_SEQ_POR_CONVERSA.get(owner) or {}).get("vez", seq)
         if vez >= seq:
+            return
+        with _PEDIDOS_GATE:
+            _vivos = [i for i in _PEDIDOS.values()
+                      if str(i.get("owner") or "") == owner
+                      and i.get("estado") == "pendente"
+                      and i.get("seq") is not None and i["seq"] < seq]
+        if not _vivos:
+            with _SEQ_GATE:
+                _fs = _SEQ_POR_CONVERSA.get(owner)
+                if _fs and _fs["vez"] < seq:
+                    _fs["vez"] = seq
             return
         time.sleep(0.02)
 
@@ -6589,24 +6605,24 @@ def _sequencia_avancar(pid):
         item = _PEDIDOS.get(pid) or {}
         seq, conv = item.get("seq"), item.get("conversa_id") or ""
         owner = item.get("owner") or ""
-    if seq is None or not conv:
+    if seq is None or not owner:
         return
     with _SEQ_GATE:
-        fila_seq = _SEQ_POR_CONVERSA.get((owner, conv))
+        fila_seq = _SEQ_POR_CONVERSA.get(owner)
         if fila_seq and fila_seq["vez"] == seq:
             fila_seq["vez"] += 1
 
 
 def _tem_pendente_anterior(owner="", conversa_id="", texto=None):
-    conv = str(conversa_id or "").strip()[:64]
-    if not conv:
+    # conversa15: pendente do DONO, qualquer turno (turno muda
+    # por mensagem no cliente).
+    if not str(owner or ""):
         return False
     h = _chave_conversa(texto)[0] if texto else None
     with _PEDIDOS_GATE:
         _podar_pedidos()
         return any(
             str(i.get("owner") or "") == str(owner or "")
-            and str(i.get("conversa_id") or "") == conv
             and i.get("estado") == "pendente"
             and i.get("texto_hash") != h
             for i in _PEDIDOS.values())
@@ -6621,7 +6637,6 @@ def _contexto_com_respostas_anteriores(pid, contexto):
         owner = item.get("owner") or ""
         anteriores = [dict(i) for i in _PEDIDOS.values()
                       if str(i.get("owner") or "") == owner
-                      and str(i.get("conversa_id") or "") == conv
                       and i.get("estado") == "completo"
                       and seq is not None
                       and (i.get("seq") is not None and i["seq"] < seq)]
@@ -6764,6 +6779,8 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
     # conversa14: turno novo com anterior pendente na mesma conversa
     # nao pula a ordem por atalho sincrono; entra na sequencia.
+    if owner and isinstance(contexto, dict) and not contexto.get("dono"):
+        contexto = dict(contexto); contexto["dono"] = str(owner)
     _pular_atalhos = _tem_pendente_anterior(owner, conversa_id, texto)
     _pesq_longo = _pedido_pesquisa_longo(texto)
     # Danilo 30/12 21:01: clima falado caia em "servidor nao respondeu".
@@ -8529,14 +8546,36 @@ def _buscar_v162(texto, contexto=None):
         dedup = iris160.normalizar_evidencia(dedup + onda(faltam[:4]))
     return dedup[:18]
 
+def _chave_pendente_v162(contexto=None):
+    """conversa15 (v198 sem aparelho, fila nomeada nao guardada):
+    pendente era chaveada pela sessao do token; /comando gravava
+    em "padrao" e a conversa procurava em "streamlit-v35" (e o
+    token curto rotaciona a sessao) -> "toca" nao achava a fila.
+    Dono unico estavel: dono do pedido, senao sessao."""
+    ctx = contexto or {}
+    return str(ctx.get("dono") or ctx.get("sessao") or "padrao")
+
+
+def _pendente_v162_obter(chave):
+    pendente = _SPOTIFY_FILA_PENDENTE_V162.get(chave)
+    if pendente:
+        return pendente
+    # resgate legado: fila guardada sob outra chave do mesmo dono
+    # (padrao/streamlit-v35/token velho). Usuario unico: se so ha
+    # uma pendente, ela e dele.
+    if len(_SPOTIFY_FILA_PENDENTE_V162) == 1:
+        return next(iter(_SPOTIFY_FILA_PENDENTE_V162.values()))
+    return _SPOTIFY_FILA_PENDENTE_V162.get("padrao")
+
+
 def _rota_iris_v162(t, contexto=None, spotify_comando=None):
     iris160 = _v156_import("zeus_v162_iris")
     if iris160 is None:
         return None
-    sessao = str((contexto or {}).get("sessao") or "padrao")
+    sessao = _chave_pendente_v162(contexto)
     n = _sem_acento(t)
     if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
-        pendente = _SPOTIFY_FILA_PENDENTE_V162.get(sessao)
+        pendente = _pendente_v162_obter(sessao)
         if not pendente:
             return None
         if spotify_comando is not None and not pendente.get("uris") \
@@ -8556,7 +8595,10 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             except Exception:
                 execucao = {}
         if (execucao or {}).get("tocou"):
-            _SPOTIFY_FILA_PENDENTE_V162.pop(sessao, None)
+            for _k in [k for k, v in
+                       _SPOTIFY_FILA_PENDENTE_V162.items()
+                       if v is pendente]:
+                _SPOTIFY_FILA_PENDENTE_V162.pop(_k, None)
         resp = iris160.resposta_execucao_v162(
             pendente["validacao"], bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -8605,6 +8647,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             except Exception:
                 resolucao = None
         validacao = iris160.validar_fila_v162(plano, resolucao)
+        _nomes = " depois ".join(
+            str(_tr.get("rotulo") or _tr.get("termo") or "")
+            for _tr in (plano.get("trechos") or []))
         _sem_aparelho = (isinstance(resolucao, dict)
                          and resolucao.get("aparelho_ativo") is False)
         if _sem_aparelho:
@@ -8618,9 +8663,6 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             # nomeada pelo resumo dos trechos TRUNCAVA a fila
             # confirmada. Preserva a fila numerada inteira e so
             # acrescenta o estado da TV/aparelho no fim.
-            _nomes = " depois ".join(
-                str(_tr.get("rotulo") or _tr.get("termo") or "")
-                for _tr in (plano.get("trechos") or []))
             _base = (validacao.get("resposta") or "").strip()
             _cab = "Fila guardada e confirmada, Danilo: %s." % _nomes
             if _base and "Nao consegui resolver" not in _base:
@@ -8652,9 +8694,6 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             # conversa10: resolver falhou (rede/aparelho): fila fica
             # GUARDADA pelo pedido e ele diz isso; "toca" re-resolve
             # a mesma ordem. Nunca erro seco nem "sem ferramenta".
-            _nomes = " depois ".join(
-                str(_tr.get("rotulo") or _tr.get("termo") or "")
-                for _tr in (plano.get("trechos") or []))
             _resp = ("Fila guardada, Danilo: %s.\nNao consegui "
                      "resolver no Spotify agora, entao nao toquei "
                      "nada nem troquei por parecido. Me fala 'toca' "
@@ -9572,6 +9611,8 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
                 "fonte": "ack", "final": False, "pedido": pid_ex,
                 "turno": conversa_id,
                 "texto_hash": _chave_conversa(texto)[0]})
+    if owner and isinstance(contexto, dict) and not contexto.get("dono"):
+        contexto = dict(contexto); contexto["dono"] = str(owner)
     pid = _pedido_novo(owner=owner, conversa_id=conversa_id, texto=texto)
     caixa = {}
 
@@ -10011,8 +10052,11 @@ def iniciar(spotify_comando=None, porta=None, token=None):
             if self.path == "/comando" and _escopo_st:
                 # Token curto nunca alcanca Slack/GitHub/Codespace:
                 # so comando Spotify seguro, com a chave do servidor.
-                resp = executar_comando(dados.get("texto", ""),
-                                        _spotify_req, _so_spotify=True)
+                resp = executar_comando(
+                    dados.get("texto", ""), _spotify_req,
+                    _so_spotify=True,
+                    contexto={"dono": "streamlit-v35",
+                              "sessao": "streamlit-v35"})
                 if not resp.get("resposta"):
                     resp = {"resposta": ("Isso nao e comando de Spotify, "
                                          "Danilo. Pede a musica que eu "
