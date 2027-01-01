@@ -66,7 +66,7 @@ if not _legado_fast:
             _tok_fast="st1.%d.%s"%(_exp_fast,_hm_fast.new(_seg_fast.encode(),("zeus-streamlit-conversa|%d"%_exp_fast).encode(),_hl_fast.sha256).hexdigest())
             break
     if _tok_fast:
-        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=157&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
+        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=158&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
     _ped_fast=_comp_fast(resposta=st.session_state.get("zeus_v35_resposta"),conversa_token=_tok_fast,default=None,key="zeus_v35")
     if isinstance(_ped_fast,dict) and _ped_fast.get("id") and _ped_fast.get("texto") and _ped_fast.get("id")!=st.session_state.get("zeus_v35_ultimo_id"):
         st.session_state["zeus_v35_ultimo_id"]=_ped_fast["id"]
@@ -11248,6 +11248,109 @@ def _zf_spotify_plano_curtidas(arg):
         if _zf_spotify_sem_escopo(e): return _ZF_SPOTIFY_SEM_ESCOPO_PRIVADO
         return _zf_spotify_erro(e)
 
+
+def _zf_spotify_faixa_v158(f):
+    album = f.get("album") or {}
+    return {"titulo": f.get("name") or "",
+            "artistas": [x.get("name") or "" for x in (f.get("artists") or [])],
+            "album": album.get("name") or "",
+            "album_type": album.get("album_type") or "",
+            "uri": f.get("uri") or ""}
+
+def _zf_spotify_resolver_plano_v158(arg):
+    """Resolve plano 81-84 SEM tocar: faixas nomeadas/artista/aparelho.
+    Artista so exato normalizado; parecido volta no campo artista pra
+    o servidor recusar. Genero = busca de faixas; curtidas = salvas."""
+    import json as _json158
+    try:
+        pedido = _json158.loads(arg or "{}")
+    except Exception:
+        pedido = {}
+    sp = _zf_spotify_cliente()
+    if sp is None:
+        return _json158.dumps({"erro": "sem_credencial", "trechos": [],
+                               "aparelho_ativo": False})
+    try:
+        devs = sp.devices().get("devices", []) or []
+    except Exception:
+        devs = []
+    saida = {"aparelho_ativo": any(d.get("is_active") for d in devs),
+             "trechos": []}
+    for trecho in pedido.get("trechos") or []:
+        tipo = str(trecho.get("tipo") or "artista")
+        termo = str(trecho.get("termo") or "").strip()
+        try:
+            qtd = max(1, min(20, int(trecho.get("quantidade") or 5)))
+        except Exception:
+            qtd = 5
+        item = {"rotulo": trecho.get("rotulo") or termo or tipo,
+                "artista": "", "faixas": []}
+        try:
+            if tipo == "curtidas":
+                pagina = sp.current_user_saved_tracks(limit=min(50, qtd))
+                item["faixas"] = [_zf_spotify_faixa_v158((i or {}).get("track") or {})
+                                  for i in pagina.get("items", [])
+                                  if ((i or {}).get("track") or {}).get("uri")]
+            elif tipo in ("melhores", "artista"):
+                results = sp.search(q=termo, limit=5, type="artist")
+                itens = (results.get("artists", {}) or {}).get("items", []) or []
+                alvo = _zf_spotify_normalizar(termo).replace("&", "e")
+                exato = None
+                for it in itens:
+                    nome = _zf_spotify_normalizar(it.get("name") or "").replace("&", "e")
+                    if nome == alvo:
+                        exato = it
+                        break
+                if exato is None:
+                    item["artista"] = (itens[0].get("name") if itens else "")
+                else:
+                    item["artista"] = exato.get("name") or termo
+                    top = sp.artist_top_tracks(exato["id"], country="BR")
+                    faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
+                    limite = qtd * 4 if trecho.get("filtro") else qtd
+                    item["faixas"] = [_zf_spotify_faixa_v158(f)
+                                      for f in faixas[:limite]]
+            else:  # genero/playlist textual: busca faixas, nao toca
+                results = sp.search(q=termo, limit=max(5, qtd), type="track")
+                itens = (results.get("tracks", {}) or {}).get("items", []) or []
+                item["faixas"] = [_zf_spotify_faixa_v158(f)
+                                  for f in itens[:qtd] if f.get("uri")]
+        except Exception as e:
+            item["erro"] = _zf_spotify_erro(e)
+        saida["trechos"].append(item)
+    return _json158.dumps(saida, ensure_ascii=False)
+
+def _zf_spotify_executar_fila_v158(arg):
+    """Toca a fila ja confirmada so em aparelho ATIVO; sem ativo nao
+    escolhe aparelho calado nem toca substituto."""
+    import json as _json158
+    try:
+        pedido = _json158.loads(arg or "{}")
+    except Exception:
+        pedido = {}
+    uris = [u for u in (pedido.get("uris") or []) if u][:50]
+    sp = _zf_spotify_cliente()
+    if sp is None or not uris:
+        return _json158.dumps({"tocou": False, "artista": ""})
+    try:
+        devs = sp.devices().get("devices", []) or []
+        ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
+        if not ativo:
+            return _json158.dumps({"tocou": False, "artista": ""})
+        _zf_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris)
+        artista = ""
+        try:
+            pb = sp.current_playback()
+            faixa = (pb or {}).get("item") or {}
+            artista = ", ".join(x.get("name") or ""
+                                for x in (faixa.get("artists") or []))
+        except Exception:
+            pass
+        return _json158.dumps({"tocou": True, "artista": artista},
+                              ensure_ascii=False)
+    except Exception:
+        return _json158.dumps({"tocou": False, "artista": ""})
+
 def _zf_spotify_comando(acao: str, argumento=None) -> str:
     """Despachante dos comandos de Spotify do chat (ramos exatos e
     linguagem natural usam o mesmo). Devolve sempre uma string em
@@ -11259,6 +11362,10 @@ def _zf_spotify_comando(acao: str, argumento=None) -> str:
     cento": pontos, nao niveis), tocando."""
     acao = (acao or "").strip().lower()
     arg = "" if argumento is None else str(argumento).strip()
+    if acao == "resolver_plano_v158":
+        return _zf_spotify_resolver_plano_v158(arg)
+    if acao == "executar_fila_v158":
+        return _zf_spotify_executar_fila_v158(arg)
     if acao == "plano_curtidas":
         return _zf_spotify_plano_curtidas(arg)
     if acao == "buscar":
@@ -12599,7 +12706,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1&v=157&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=158&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"
