@@ -1780,6 +1780,48 @@ def _responder_saude_geral(texto, prazo_s=12.0):
     return {"resposta": _RESPOSTA_ANSIEDADE_RESERVA,
             "acao": "saude_geral", "fonte": "reserva", "final": True}
 
+def _fila_spotify_dono_unico(texto, contexto=None, spotify_comando=None):
+    """Dono UNICO da fila Spotify composta (conversa10, v193 fila
+    erro com hashes conferindo): a rota Iris v162
+    (resolver_plano_v158 + executar_fila_v158), que separa TODOS os
+    trechos "depois" e guarda fila pendente sem aparelho ativo.
+    O dono anterior, executar_comando/plano_curtidas, so entendia UM
+    "depois": em "A antiga, depois B antiga, depois curtidas" o
+    termo ia contaminado ("a antiga, depois b antiga") e o bot
+    recusava a faixa. Ele capturava antes da rota certa em
+    resposta_com_prazo (/conversa rapido), em _entender_proc_impl e
+    no /comando do cliente. plano_curtidas velho so resta como
+    reserva de plano de 2 trechos limpos que a Iris nao classificou.
+    Sem aparelho ativo NUNCA e "sem ferramenta": e fila pendente
+    guardada, dito na resposta (Danilo 01/01: TV desligada)."""
+    if spotify_comando is None:
+        return {"resposta": ("Spotify ainda nao ligado no servidor, "
+                             "Danilo; nao vou fingir que toquei."),
+                "acao": "spotify_sem_cliente", "fonte": "spotify",
+                "aprendeu": False}
+    try:
+        r = _rota_iris_v162(texto, contexto, spotify_comando)
+    except Exception:
+        r = None
+    if r:
+        return r
+    plano = _plano_spotify_composto(texto)
+    _termos = [str((plano or {}).get("termo") or ""),
+               str(((plano or {}).get("depois") or {}).get("termo") or "")]
+    if plano and not any("depois" in _t for _t in _termos):
+        resultado = spotify_comando(
+            "plano_curtidas", json.dumps(plano, ensure_ascii=False))
+        resp = (str(resultado.get("resposta") or "")
+                if isinstance(resultado, dict) else str(resultado))
+        return {"resposta": resp, "acao": "spotify_plano_curtidas",
+                "falar": resp.startswith("\U0001f3b5"), "plano": plano}
+    return {"resposta": ("Nao consegui montar essa fila no Spotify "
+                         "agora, Danilo; nao toquei nada nem troquei "
+                         "por parecido. Pede de novo em seguida."),
+            "acao": "spotify_fila_erro", "fonte": "spotify",
+            "aprendeu": False}
+
+
 def executar_comando(texto, spotify_comando=None, _so_spotify=False):
     t = (texto or "").strip(); low = t.lower()
     if not t:
@@ -1820,14 +1862,10 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False):
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
         _plano = _plano_spotify_composto(t)
         if _plano is not None:
-            # Fila pedido+curtidas no bot; confirma falando o plano
-            # curto (ordem Danilo 21:26), sem ele pedir a volta.
-            resultado = spotify_comando("plano_curtidas",
-                                        json.dumps(_plano, ensure_ascii=False))
-            resp = str(resultado.get("resposta") or "") if isinstance(resultado, dict) else str(resultado)
-            return {"resposta": resp, "acao": "spotify_plano_curtidas",
-                    "falar": resp.startswith("\U0001f3b5"),
-                    "plano": _plano}
+            # conversa10: composto e do dono unico Iris v162; o
+            # plano_curtidas daqui so via um "depois" e contaminava
+            # o termo em fila de 3 trechos (v193).
+            return _fila_spotify_dono_unico(t, None, spotify_comando)
         if low.startswith(("busca ", "buscar ", "procura ", "procurar ",
                            "pesquisa ")) and "toca" not in low and "coloca" not in low:
             import re as _reb
@@ -6688,7 +6726,11 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             return _saude
         return _responder_saude_geral(texto)
     if spotify_comando is not None and _plano_spotify_composto(texto):
-        _rp = executar_comando(texto, spotify_comando, _so_spotify=True)
+        # conversa10: /conversa rapido capturava a fila no dono
+        # velho (executar_comando/plano_curtidas) antes da rota
+        # Iris v162 do deterministico. Dono unico, sem aparelho =
+        # fila pendente guardada, nunca "sem ferramenta".
+        _rp = _fila_spotify_dono_unico(texto, contexto, spotify_comando)
         _rp["final"] = True
         return _rp
     # Atalho local tratava "nao inventa/nao altera" (restricao do
@@ -8350,6 +8392,13 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         pendente = _SPOTIFY_FILA_PENDENTE_V162.get(sessao)
         if not pendente:
             return None
+        if spotify_comando is not None and not pendente.get("uris") \
+                and pendente.get("texto"):
+            # pendente guardada sem URI (sem aparelho na hora):
+            # aparelho ligou e ele falou "toca" -> re-resolve o
+            # pedido original e executa a mesma ordem.
+            return _rota_iris_v162(pendente["texto"], contexto,
+                                   spotify_comando)
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
             try:
@@ -8409,10 +8458,59 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             except Exception:
                 resolucao = None
         validacao = iris160.validar_fila_v162(plano, resolucao)
+        _sem_aparelho = (isinstance(resolucao, dict)
+                         and resolucao.get("aparelho_ativo") is False)
+        if _sem_aparelho:
+            # Danilo 01/01: Spotify nao ligado na TV = detectar sem
+            # aparelho ativo, GUARDAR a fila pendente e dizer isso;
+            # nunca "sem ferramenta"/erro seco. Vale tambem quando
+            # o resolver errou junto (trechos vazios).
+            validacao = dict(validacao)
+            validacao["pendente"] = True
+            if "Nenhum aparelho" not in validacao["resposta"]:
+                _nomes = " depois ".join(
+                    str(_tr.get("rotulo") or _tr.get("termo") or "")
+                    for _tr in (plano.get("trechos") or []))
+                validacao["resposta"] = (
+                    "Fila guardada, Danilo: %s.\nNenhum aparelho do "
+                    "Spotify esta ativo agora (a TV nao esta ligada "
+                    "nele), entao nao toquei nada. Liga o Spotify "
+                    "na TV ou no celular e me fala 'toca' que "
+                    "executo essa mesma ordem." % _nomes)
+            _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+                "validacao": validacao,
+                "uris": validacao.get("uris") or [],
+                "texto": t, "plano": plano}
+            return {"resposta": validacao["resposta"],
+                    "acao": "spotify_fila_pendente_v162",
+                    "fonte": "iris", "aprendeu": False, "falar": True,
+                    "stream_frases": True,
+                    "falar_texto": validacao["resposta"].split("\n")[-1]}
+        if validacao["erro"]:
+            # conversa10: resolver falhou (rede/aparelho): fila fica
+            # GUARDADA pelo pedido e ele diz isso; "toca" re-resolve
+            # a mesma ordem. Nunca erro seco nem "sem ferramenta".
+            _nomes = " depois ".join(
+                str(_tr.get("rotulo") or _tr.get("termo") or "")
+                for _tr in (plano.get("trechos") or []))
+            _resp = ("Fila guardada, Danilo: %s.\nNao consegui "
+                     "resolver no Spotify agora, entao nao toquei "
+                     "nada nem troquei por parecido. Me fala 'toca' "
+                     "em seguida que tento essa mesma ordem."
+                     % _nomes)
+            _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+                "validacao": validacao, "uris": [],
+                "texto": t, "plano": plano}
+            return {"resposta": _resp,
+                    "acao": "spotify_fila_pendente_v162",
+                    "fonte": "iris", "aprendeu": False, "falar": True,
+                    "stream_frases": True,
+                    "falar_texto": _resp.split("\n")[-1]}
         if validacao["pendente"]:
             if validacao["uris"] and validacao.get("executavel"):
                 _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
-                    "validacao": validacao, "uris": validacao["uris"]}
+                    "validacao": validacao, "uris": validacao["uris"],
+                    "texto": t, "plano": plano}
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
@@ -8435,7 +8533,8 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                 execucao = {}
         if not (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
-                "validacao": validacao, "uris": validacao["uris"]}
+                "validacao": validacao, "uris": validacao["uris"],
+                "texto": t, "plano": plano}
         resp = iris160.resposta_execucao_v162(
             validacao, bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -9837,7 +9936,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "acao": "spotify_sem_cliente", "fonte": "spotify",
                     "aprendeu": False}
         try:
-            _r_sp = executar_comando(texto, _sp_w, _so_spotify=True)
+            _r_sp = _fila_spotify_dono_unico(texto, contexto, _sp_w)
         except Exception as _e_sp:
             print("spotify composto erro=%r" % (_e_sp,), flush=True)
             _r_sp = None

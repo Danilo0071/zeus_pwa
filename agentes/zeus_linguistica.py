@@ -363,22 +363,37 @@ def _itens_lista(texto):
         return []
     # ";" separa item, nao encerra a lista; "." encerra (frase seguinte
     # e comentario: "a conta ja paguei. o que falta?")
-    trecho = re.split(r"\.|\bdepois\b|\bagora\b|\b(?:adiciona|acrescenta|coloca|poe|tira|remove|retira|me fala|repete|o que falta)\b", m.group(1))[0]
-    itens = [i.strip(" ,;") for i in re.split(r"[,;]|\be\b", trecho)]
-    return [i for i in itens if 1 < len(i) < 40 and i not in ("de novo", "ai", "anotada", "agora", "e", "vazia") and not i.startswith(("anotada", "agora"))]
+    trecho = re.split(r"\.|\bdepois\b|\bagora\b|\bmas\b|\bque ja\b|\b(?:adiciona|acrescenta|coloca|poe|tira|remove|retira|me fala|repete|o que falta)\b", m.group(1))[0]
+    itens = [i.strip(" ,;:") for i in re.split(r"[,;]|\be\b", trecho)]
+    # conversa10 lista incompleta (v193 parcial): teto 40 apagava
+    # item longo; replay da resposta do Zeus ("A lista e: ..., 
+    # Danilo.") criava item "danilo" e ": revisar..." duplicado.
+    return [i for i in itens if 1 < len(i) < 90 and i not in ("de novo", "ai", "anotada", "agora", "e", "vazia", "danilo") and not i.startswith(("anotada", "agora"))]
 
 def _feitos_lista(texto, itens):
     """Itens ja feitos ditos na conversa ("a conta de luz ja paguei"):
     saem do "o que falta", nunca contam como pendente (v186)."""
     n = _n(texto)
+    # conversa10: feito vale no MESMO segmento (virgula/ponto) do
+    # item; antes "comprar racao pro cachorro e pagar a conta de
+    # luz que ja paguei" marcava a racao como feita e a conta nao.
+    segmentos = [seg for seg in re.split(
+        r"[,;.]|\be (?=(?:pagar|comprar|revisar|fazer)\b)", n)
+        if seg.strip()]
+    marcador = r"\b(ja (?:ta |esta )?(?:paga|pago|feita|feito|pronta|pronto)|ja paguei|ja fiz|ja comprei|ja revisei|paguei|ta paga|ta pago)\b"
     feitos = []
     for item in itens:
-        palavras = [p for p in item.split() if len(p) > 3]
+        palavras = [p for p in item.split()
+                    if len(p) >= 3 and p not in ("comprar", "pagar",
+                    "revisar", "fazer", "conta", "pro", "pra", "que")]
         if not palavras:
             continue
-        alvo = palavras[-1]
-        if re.search(r"\b%s\b[^.;]{0,30}\b(ja (?:ta |esta )?(?:paga|pago|feita|feito|pronta|pronto)|ja paguei|ja fiz|ja comprei|ja revisei)\b" % re.escape(alvo), n) or re.search(r"\b(ja paguei|ja fiz|ja comprei|ja revisei|paguei|fiz)\b[^.;]{0,30}\b%s\b" % re.escape(alvo), n):
-            feitos.append(item)
+        for seg in segmentos:
+            if re.search(marcador, seg) and any(
+                    re.search(r"\b%s\b" % re.escape(pal), seg)
+                    for pal in palavras):
+                feitos.append(item)
+                break
     return feitos
 
 def _projeto_objetivo(texto):
@@ -386,10 +401,10 @@ def _projeto_objetivo(texto):
     le os tres da mesma mensagem, nao so os itens."""
     n = _n(texto)
     projeto = objetivo = ""
-    m = re.search(r"\bprojeto(?: se chama| chamado| e o| e a| e|:)?\s+([a-z0-9 ]{2,40}?)(?:,|;|\bobjetivo\b|\blista\b|\.)", n)
+    m = re.search(r"\bprojeto(?: se chama| chama| chamado| nome e| e o| e a| e|:)?\s+([a-z0-9 ]{2,40}?)(?:,|;|\be o objetivo\b|\bobjetivo\b|\blista\b|\.)", n)
     if m:
         projeto = m.group(1).strip(" ,;")
-    m = re.search(r"\bobjetivo(?: e|:)?\s+([^,;.]{3,60}?)(?:,|;|\blista\b|\.)", n)
+    m = re.search(r"\bobjetivo(?: e|:| de)?\s+([^,;.]{3,60}?)(?:,|;|\blista\b|\.)", n)
     if m:
         objetivo = m.group(1).strip(" ,;")
     return projeto, objetivo
@@ -479,11 +494,12 @@ def resposta_lista_contexto(texto, contexto=None):
                     feitos.append(_f)
         pendentes = [i for i in itens if i not in feitos]
         projeto, objetivo = _projeto_objetivo(texto)
-        if not projeto:
-            for h in _hist:
-                projeto, objetivo = _projeto_objetivo(h["texto"])
-                if projeto:
-                    break
+        for h in _hist:
+            _p_h, _o_h = _projeto_objetivo(h["texto"])
+            projeto = projeto or _p_h
+            objetivo = objetivo or _o_h
+            if projeto and objetivo:
+                break
         cabeca = ""
         if projeto:
             cabeca = "Projeto %s" % projeto
