@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zeus v35</title>
+<title>Zeus v36</title>
 <style>
   html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden}
   iframe{border:0;width:100%;height:820px;display:block;background:#000}
@@ -16,8 +16,8 @@
      ferramentas, memoria/procedimentos) com as chaves dos Secrets,
      e a resposta volta pra dentro do quadradinho do chat.
      Nenhuma chave/codigo passa por esta pagina. -->
-<iframe id="v35" title="Zeus v35" allow="microphone *; autoplay *"
-  src="https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=153"></iframe>
+<iframe id="v35" title="Zeus v36" allow="microphone *; autoplay *"
+  src="https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=175"></iframe>
 <script>
 (function(){
   /* Permissao de microfone precisa atravessar TODOS os iframes:
@@ -73,10 +73,10 @@
          sem codigo pra digitar). Se a navegacao top for barrada,
          fica o componente como reserva + botao no app.py. */
       try{
-        if(!sessionStorage.getItem('zeusDireto153')){
-          sessionStorage.setItem('zeusDireto153','1');
+        if(!sessionStorage.getItem('zeusDireto175')){
+          sessionStorage.setItem('zeusDireto175','1');
           window.top.location.replace(
-            'https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=153#t='
+            'https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=175#t='
             +encodeURIComponent(ultimoToken));
         }
       }catch(e){}
