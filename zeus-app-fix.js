@@ -880,6 +880,8 @@
       var atual=filaTts.shift();
       if(!atual){tocandoTts=false;textoFalando='';
         try{if(auto&&navigator.audioSession)navigator.audioSession.type='play-and-record';}catch(e){}
+        /* Hefesto mic v174: Zeus calou = volta a escutar sozinho */
+        try{if(auto&&!micMudo&&!gravando)setTimeout(function(){if(auto&&!gravando)sessaoEscuta();},250);}catch(e){}
         return;}
       textoFalando=String(atual.text||'');
       try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){} /* v49 sessao alto-falante ja no inicio, nao so apos baixar */
@@ -2466,6 +2468,8 @@
      hora e escuta a fala nova. So esses dois botoes sao
      interceptados; todo o resto e da previa. */
   var auto=false, gravando=false, rec=null, streamAtual=null;
+  var ultimaAtividadeEscuta=0, srComecou=false; /* Hefesto mic v174: sessao morta nao prende gravando */
+  function escutaViva(){return gravando&&(srRec||streamAtual||pararSessaoAtual)&&Date.now()-ultimaAtividadeEscuta<8000;}
   var micMudo=false, autoAntesMudo=false; /* v74 mute dele: Zeus fala, nao escuta */
   var interimEl=null, parcial='', utteranceAtiva=false;
   function barraTranscricao(txt){
@@ -2666,7 +2670,8 @@
         erroMicrofone();
         return;
       }
-      if(ctx.resume)ctx.resume();
+      if(ctx.resume)ctx.resume(); ultimaAtividadeEscuta=Date.now();
+      try{var _tr0=stream.getAudioTracks()[0]; if(_tr0)_tr0.onended=function(){if(auto&&gravando){gravando=false;pararSessaoAtual=null;setTimeout(function(){if(auto)sessaoEscuta();},400);}};}catch(e){}
       var taxa=ctx.sampleRate||48000;
       /* v23: transcreve a FALA INTEIRA acumulada (nao pedacos de 1,4s
          cortados no meio da palavra, que voltavam tortos/islandeses),
@@ -2680,7 +2685,7 @@
       var proc=ctx.createScriptProcessor(4096,1,1);
       var mudo=ctx.createGain(); mudo.gain.value=0;
       proc.onaudioprocess=function(ev){
-        if(!gravando)return;
+        if(!gravando)return; ultimaAtividadeEscuta=Date.now();
         var d=ev.inputBuffer.getChannelData(0);
         var soma=0; for(var i=0;i<d.length;i++)soma+=d[i]*d[i];
         nivel=Math.sqrt(soma/d.length);
@@ -2743,7 +2748,7 @@
         return fila;
       }
       timer=setInterval(function(){
-        if(!gravando){clearInterval(timer);timer=null;return;}
+        if(!gravando){clearInterval(timer);timer=null;return;} ultimaAtividadeEscuta=Date.now(); if(ctx.state==='suspended'&&ctx.resume)ctx.resume();
         var agora=Date.now();
         if(falandoAudivel()&&auto){ /* v62 nivel so cala som real, nao fetch */
           if(nivel>0.028) /* v34 barge-in imediato */{if(!altoDesde)altoDesde=agora;
@@ -2877,10 +2882,10 @@
     srRec=rec;
     rec.lang='pt-BR'; rec.interimResults=true;
     rec.maxAlternatives=3; rec.continuous=true;
-    var ultimoFinal='', ultimoFinalTs=0, srTeveResultado=false;
-    rec.onstart=function(){telemetria('sr_start');};
+    var ultimoFinal='', ultimoFinalTs=0, srTeveResultado=false; srComecou=false; ultimaAtividadeEscuta=Date.now();
+    rec.onstart=function(){srComecou=true;ultimaAtividadeEscuta=Date.now();telemetria('sr_start');};
     rec.onresult=function(ev){
-      srFuncionou=true;srTeveResultado=true;telemetria('sr_result');
+      srFuncionou=true;srTeveResultado=true;ultimaAtividadeEscuta=Date.now();telemetria('sr_result');
       var interim='';
       for(var i=ev.resultIndex;i<ev.results.length;i++){
         var res=ev.results[i];
@@ -2921,9 +2926,11 @@
         gravando=false; setTimeout(function(){if(auto)sessaoEscuta();},250);
       }else if(gravando&&!auto){gravando=false;marcarBotoes();}
     };
-    setTimeout(function(){ /* SR ligou mas nao entregou texto (iframe
-       iPhone, Danilo 20:47): PCM + /stt assume e transcreve embaixo. */
-      if(gravando&&srRec===rec&&!srTeveResultado){
+    setTimeout(function(){ /* Hefesto mic v174 CAUSA: watchdog matava SR
+       vivo so porque Danilo nao falou em 4s, marcava SemSR p/ sempre e
+       caia no PCM que pode falhar no iframe = surdo. So cai se SR
+       NUNCA comecou (onstart nao disparou). */
+      if(gravando&&srRec===rec&&!srComecou&&!srTeveResultado){
         telemetria('sr_sem_start_pcm'); window.__zeusFixSemSR=true;
         gravando=false; pararEscutaSR(); sessaoEscutaPcm();}
     },4000);
@@ -2933,7 +2940,7 @@
     }
   }
   function pararEscutaSR(){
-    if(srRec){var r=srRec;srRec=null;try{r.onend=null;r.stop();}catch(e){}}
+    if(srRec){var r=srRec;srRec=null;try{r.onend=null;if(r.abort)r.abort();else r.stop();}catch(e){}}
   }
   window.__zeusFixSR=function(){return {funcionou:srFuncionou,semSR:!!window.__zeusFixSemSR};};
   function pararEscuta(){
@@ -2974,8 +2981,9 @@
        (pause/remove src/cancel do prime) dentro do mesmo gesto. */
     calarTudo(); liberarAudio(); desbloquearPlayer(); telemetria('toque_telefone');
     if(auto&&falando()){status('ouvindo você… pode falar');
-      if(!gravando)sessaoEscuta();return;} /* barge-in pelo toque */
-    if(auto){pararEscuta();return;}
+      if(!escutaViva()){gravando=false;sessaoEscuta();}return;} /* barge-in pelo toque */
+    if(auto&&escutaViva()){pararEscuta();return;}
+    if(auto&&!escutaViva()){gravando=false;marcarBotoes();sessaoEscuta();return;} /* sessao morta: religa, nao desliga */
     if(!pareado()){pedirPareamento().then(function(ok){
       if(ok){auto=true;marcarBotoes();sessaoEscuta();}});return;}
     auto=true; marcarBotoes(); sessaoEscuta(); validarToken();
@@ -2984,7 +2992,8 @@
     /* v73 mic liga E desliga com estado visivel: gravando (auto ou nao)
        tocou de novo = para na hora; antes, com auto ligado, sessaoEscuta
        retornava calada e o botao parecia morto no aparelho. */
-    if(gravando){pararEscuta();status('microfone desligado');return;}
+    if(gravando&&escutaViva()){pararEscuta();status('microfone desligado');return;}
+    if(gravando&&!escutaViva()){gravando=false;pararEscutaSR();pararBargePcm();} /* morta: toque religa */
     if(!pareado()){pedirPareamento().then(function(ok){if(ok){auto=false;sessaoEscuta();marcarBotoes();}});return;}
     auto=false; sessaoEscuta(); marcarBotoes(); validarToken();
   }
@@ -3032,6 +3041,12 @@
     ph.classList.remove('minimized'); marcarBotoes(); status('te esperando');
   }
   window.__zeusFixCapsula={expandir:tocarExpandir,mudo:tocarMudo,minimizar:tocarMinimizar,voltar:tocarPipVoltar,mic:tocarMic,telefone:tocarTelefone};
+  seguro('mic-volta-tela',function(){
+    function religa(){if(auto&&!micMudo&&!escutaViva()){gravando=false;sessaoEscuta();}}
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(religa,300);});
+    window.addEventListener('pageshow',function(){setTimeout(religa,300);});
+    window.addEventListener('focus',function(){setTimeout(religa,300);});
+  });
   seguro('toques',function(){
     marcarBotoes(); /* icone/nome de mudo desde a abertura, sem expandir */
     var ultimos={};
