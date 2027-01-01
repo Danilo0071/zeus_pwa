@@ -70,6 +70,21 @@ def _destinos_explicitos(baixo):
     return uniq
 
 
+def _so_abre_site(baixo):
+    """Comando curto de abertura: 'abre o youtube', 'entra no github'.
+    Apenas neste formato a mera mencao vira DESTINO (R56). Em pergunta
+    ('verifica se o Gmail esta fora do ar') o site e sujeito, nao destino."""
+    texto = _remover_citacoes(baixo).strip(" .,!?")
+    if not texto:
+        return None
+    for nome in sorted(SITES, key=len, reverse=True):
+        if re.fullmatch(r"(?:zeus[, ]*)?(?:abre|abra|abrir|entra|entre|acessa|"
+                        r"acesse|vai|navega|navegue)\s+(?:o|a|os|as|no|na|em)?\s*"
+                        + re.escape(nome), texto):
+            return nome
+    return None
+
+
 def _eh_negacao_ou_citacao(texto_original, baixo):
     # negacao direta
     if re.search(r"\b(n[aã]o|nao)\b", baixo):
@@ -102,7 +117,8 @@ def interpretar_pedido(texto):
     if not re.search(r"\b(%s)\b" % _VERBOS, baixo):
         return None
     url = None
-    m = re.search(r"(https?://\S+|www\.\S+)", t)
+    # R56: URL citada e' consulta, nunca destino -> extrai do texto sem aspas
+    m = re.search(r"(https?://\S+|www\.\S+)", _remover_citacoes(t))
     if m:
         url = m.group(1).rstrip(".,)")
         if not url.startswith("http"):
@@ -118,8 +134,9 @@ def interpretar_pedido(texto):
     if not url:
         if destinos:
             site = destinos[0]
-        elif len(mencionados) == 1:
-            site = next(iter(mencionados))
+        else:
+            # R56: mencao sozinha nao e destino; so no comando curto de abrir
+            site = _so_abre_site(baixo)
         if site is not None:
             url = SITES[site]
     # consulta: conteudo entre aspas (simples/duplas/crase) e' tratado como consulta
