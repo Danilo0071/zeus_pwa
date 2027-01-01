@@ -4214,6 +4214,7 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
             if r.get("url"):
                 out.append({"titulo":r.get("title") or r["url"],"url":r["url"],
                             "trecho":str(r.get("content") or "")[:1400],  # v155 campo nao cabe em 700
+                            "data":str(r.get("published_date") or ""),  # v159 Iris: data da fonte
                             "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":"tavily"})
         return out
     except Exception as e:
@@ -4240,6 +4241,7 @@ def _exa_resultados(consulta, maximo=5, dominios=None):
             trecho=(" ".join(str(x) for x in hl)+" "+str(r.get("text") or ""))[:1600]  # v155 highlights+texto
             out.append({"titulo":r.get("title") or url,"url":url,
                         "trecho":trecho,
+                        "data":str(r.get("publishedDate") or ""),  # v159 Iris
                         "fonte":re.sub(r"^https?://(www\.)?","",url).split("/")[0],
                         "_provedor":"exa"})
         return out
@@ -6826,7 +6828,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v158-completa-isolamento-campos-memoria"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v159-isolamento-memoria-pendencia"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6860,9 +6862,12 @@ def prova_servidor_v154():
                  "zeus_v156_iris.py": _sha16_modulo("zeus_v156_iris"),
                  "zeus_v157_iris.py": _sha16_modulo("zeus_v157_iris"),
                  "zeus_v158_iris.py": _sha16_modulo("zeus_v158_iris"),
+                 "zeus_v159_iris.py": _sha16_modulo("zeus_v159_iris"),
                  "zeus_rota_v157_mnemosine.py": _sha16_modulo("zeus_rota_v157_mnemosine"),
                  "zeus_rota_v158_mnemosine.py": _sha16_modulo("zeus_rota_v158_mnemosine"),
-                 "zeus_rota_demeter_93_99.py": _sha16_modulo("zeus_rota_demeter_93_99")},
+                 "zeus_rota_v159_mnemosine.py": _sha16_modulo("zeus_rota_v159_mnemosine"),
+                 "zeus_rota_demeter_93_99.py": _sha16_modulo("zeus_rota_demeter_93_99"),
+                 "zeus_isolamento_v159.py": _sha16_modulo("zeus_isolamento_v159")},
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
              "rota_direta": "/conversa-direta"}
@@ -7196,6 +7201,204 @@ def _rota_iris_v158(t, contexto=None, spotify_comando=None):
                     "fonte": "iris", "aprendeu": False}
     return None
 
+
+def _gate_v159(texto, contexto=None):
+    """v159 isolamento: classifica e expira pendencia de outro item
+    em pedido novo/codigo. Memoria aprendida nao e apagada."""
+    mod = _v156_import("zeus_isolamento_v159")
+    if mod is None:
+        return {"tipo": "curto", "memoria_ok": True}
+    gate = mod.classificar_v159(texto)
+    if gate.get("tipo") in ("codigo","novo","novo_longo","item_proprio"):
+        sessao = (contexto or {}).get("sessao") if isinstance(contexto, dict) else None
+        mods = [_v156_import(n) for n in (
+            "zeus_rota_v159_mnemosine", "zeus_rota_v158_mnemosine",
+            "zeus_rota_v157_mnemosine", "zeus_rota_v156",
+            "zeus_rota_demeter_93_99")]
+        try:
+            gate["pendencias_expiradas"] = mod.expirar_pendencias_v159(mods, sessao)
+        except Exception:
+            gate["pendencias_expiradas"] = 0
+        # fila Spotify pendente tambem nao captura pedido novo
+        try:
+            _SPOTIFY_FILA_PENDENTE_V158.pop(str(sessao or "padrao"), None)
+            _SPOTIFY_FILA_PENDENTE_V159.pop(str(sessao or "padrao"), None)
+        except Exception:
+            pass
+    return gate
+
+def _codigo_v159(texto):
+    """Codigo 44/45/49: prioridade absoluta, sandbox forcado,
+    fail-closed sem trocar por memoria/busca/LLM."""
+    try:
+        try:
+            from agentes.zeus_rota_codigo import responder_codigo as _rc159
+        except Exception:
+            from zeus_rota_codigo import responder_codigo as _rc159
+        r = _rc159(texto, forcar=True)
+    except Exception:
+        r = None
+    if not r or r.get("acao") != "codigo_sandbox":
+        return {"resposta": ("Entendi o pedido de codigo, Danilo, mas "
+                "nao consegui gerar e rodar a prova aqui agora. Nao "
+                "vou trocar por memoria, busca nem inventar saida."),
+                "acao": "codigo_erro_servidor", "aprendeu": False,
+                "final": True}
+    r = dict(r); r["final"] = True
+    return r
+
+
+# Iris e1208301 v159: campos fonte/data/conta, fila Spotify so com
+# URIs validadas, aparelho inativo pendente sem tocar. Classificacao
+# estrita (nao captura memoria 66-80): roda ANTES da Mnemosine.
+_SPOTIFY_FILA_PENDENTE_V159 = {}
+
+def _buscar_v159(texto, contexto=None):
+    iris159 = _v156_import("zeus_v159_iris")
+    if iris159 is None:
+        return []
+    from concurrent.futures import ThreadPoolExecutor, wait
+    def onda(consultas):
+        if not consultas:
+            return []
+        funcoes = []
+        for q in consultas:
+            funcoes.append(lambda q=q: _exa_resultados(q, 5))
+            funcoes.append(lambda q=q: _tavily_resultados(q, 5, profundo=True))
+        ex = ThreadPoolExecutor(max_workers=max(1, len(funcoes)))
+        futs = [ex.submit(f) for f in funcoes]
+        prontos, _ = wait(futs, timeout=8)
+        saida = []
+        for f in prontos:
+            try:
+                saida += f.result() or []
+            except Exception:
+                pass
+        ex.shutdown(wait=False, cancel_futures=True)
+        return saida
+    todos = onda(iris159.consultas_v159(texto, contexto, agora=_agora_sp()))
+    dedup = iris159.normalizar_evidencia(todos)
+    faltam = iris159.campos_faltantes_v159(texto, dedup, contexto)
+    if faltam:
+        dedup = iris159.normalizar_evidencia(dedup + onda(faltam[:3]))
+    return dedup[:14]
+
+def _rota_iris_v159(t, contexto=None, spotify_comando=None):
+    iris159 = _v156_import("zeus_v159_iris")
+    if iris159 is None:
+        return None
+    sessao = str((contexto or {}).get("sessao") or "padrao")
+    n = _sem_acento(t)
+    if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
+        pendente = _SPOTIFY_FILA_PENDENTE_V159.get(sessao)
+        if pendente:
+            execucao = {}
+            if spotify_comando is not None and pendente["uris"]:
+                try:
+                    bruto = spotify_comando(
+                        "executar_fila_v158",
+                        json.dumps({"uris": pendente["uris"]},
+                                   ensure_ascii=False))
+                    execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+                except Exception:
+                    execucao = {}
+            if (execucao or {}).get("tocou"):
+                _SPOTIFY_FILA_PENDENTE_V159.pop(sessao, None)
+            resp = iris159.resposta_execucao_v159(
+                pendente["validacao"], bool((execucao or {}).get("tocou")),
+                (execucao or {}).get("artista"))
+            return {"resposta": resp, "acao": "spotify_fila_v159",
+                    "fonte": "iris", "aprendeu": False, "falar": False}
+        return None
+    tipo = iris159.classificar_v159(t)
+    if tipo is None:
+        return None
+    if tipo == "hora":
+        return {"resposta": iris159.responder_hora_v159(_agora_sp()),
+                "acao": "hora_v159", "fonte": "iris", "aprendeu": False}
+    if tipo == "relatorio_trade":
+        return {"resposta": iris159.responder_relatorio_trade(t, contexto),
+                "acao": "relatorio_trade_v159", "fonte": "iris",
+                "aprendeu": False}
+    if tipo == "clima":
+        dados = {}
+        for cidade in ("Ipatinga", "Belo Horizonte"):
+            try:
+                dados[cidade] = _clima_payload_v158(cidade)
+            except Exception:
+                dados[cidade] = None
+        return {"resposta": iris159.responder_clima_v159(
+                    t, dados, _agora_sp().strftime("%H:%M")),
+                "acao": "clima_v159", "fonte": "clima", "aprendeu": False}
+    if tipo == "ouro":
+        try:
+            payload = _http_get_json(
+                "https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL",
+                timeout=6)
+        except Exception:
+            payload = {}
+        return {"resposta": iris159.responder_ouro_v159(
+                    payload, _agora_sp().strftime("%H:%M")),
+                "acao": "ouro_v159", "fonte": "ouro", "aprendeu": False}
+    if tipo == "spotify":
+        plano = iris159.plano_spotify_v159(t)
+        if not plano:
+            return None
+        resolucao = None
+        if spotify_comando is not None:
+            try:
+                bruto = spotify_comando(
+                    "resolver_plano_v158",
+                    json.dumps(iris159.pedido_resolucao_spotify(plano),
+                               ensure_ascii=False))
+                resolucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                resolucao = None
+        # resolver fora/sem comando: resposta honesta, NUNCA rota velha
+        validacao = iris159.validar_fila_v159(plano, resolucao)
+        if validacao["pendente"] and validacao["uris"]:
+            _SPOTIFY_FILA_PENDENTE_V159[sessao] = {
+                "validacao": validacao, "uris": validacao["uris"]}
+            return {"resposta": validacao["resposta"],
+                    "acao": "spotify_fila_v159", "fonte": "iris",
+                    "aprendeu": False, "falar": False}
+        if validacao["erro"] or not validacao["uris"]:
+            return {"resposta": validacao["resposta"],
+                    "acao": "spotify_fila_v159", "fonte": "iris",
+                    "aprendeu": False, "falar": False}
+        execucao = {}
+        if spotify_comando is not None:
+            try:
+                bruto = spotify_comando(
+                    "executar_fila_v158",
+                    json.dumps({"uris": validacao["uris"]},
+                               ensure_ascii=False))
+                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+            except Exception:
+                execucao = {}
+        if not (execucao or {}).get("tocou"):
+            _SPOTIFY_FILA_PENDENTE_V159[sessao] = {
+                "validacao": validacao, "uris": validacao["uris"]}
+        resp = iris159.resposta_execucao_v159(
+            validacao, bool((execucao or {}).get("tocou")),
+            (execucao or {}).get("artista"))
+        return {"resposta": resp, "acao": "spotify_fila_v159",
+                "fonte": "iris", "aprendeu": False, "falar": False}
+    if tipo in ("roteador", "salario", "porcelanato", "produto",
+                "documento", "noticia", "celulares", "viagem",
+                "artigo", "chaveiro"):
+        try:
+            resultados = _buscar_v159(t, contexto)
+        except Exception:
+            resultados = []
+        resp = iris159.sintetizar_v159(t, resultados, contexto,
+                                       agora=_agora_sp())
+        if resp:
+            return {"resposta": resp, "acao": "pesquisa_v159",
+                    "fonte": "iris", "aprendeu": False}
+    return None
+
+
 def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     """Ordem: trade 91/92 leitura, conta/memoria, arquivos 51-65,
     clima/ouro Íris, spotify longo. None = fluxo normal."""
@@ -7203,6 +7406,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if not t:
         return None
     n = _sem_acento(t)
+    _gate159 = _gate_v159(t, contexto)
+    if _gate159.get("tipo") == "codigo":
+        return _codigo_v159(t)
     # 91/92 status trade deterministico (painel), nunca ack/LLM
     if _pergunta_status_trade(t) or re.search(
             r"como (ta|esta) o trade|por ?que nao entrou", n):
@@ -7217,11 +7423,40 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
                                  "alterado."),
                     "acao": "trade_erro_v156", "fonte": "trade",
                     "aprendeu": False, "final": True}
+    # v159: item proprio Demeter 93-98 antes de memoria/Spotify
+    # (93 caia em fila Spotify, 96 em memoria de treino 77).
+    if _gate159.get("tipo") == "item_proprio":
+        _dem159 = _v156_import("zeus_rota_demeter_93_99")
+        if _dem159 is not None:
+            try:
+                _rd159 = _dem159.responder_93_99(t, contexto, agora=_agora_sp())
+            except Exception:
+                _rd159 = None
+            if _rd159:
+                return _rd159
+    # Iris v159 antes da Mnemosine: classificacao estrita, memoria
+    # 66-80/follow-up retorna None e segue pra Mnemosine.
+    try:
+        _r159 = _rota_iris_v159(t, contexto, spotify_comando)
+    except Exception:
+        _r159 = None
+    if _r159:
+        return _r159
     # Mnemosine 301c9593 v158: memoria aplicada 66-80 + 99/100 sem
     # loop/eco ANTES da Demeter (99/100 no mesmo estado da memoria);
     # fora de escopo retorna None e o fluxo segue.
+    # Mnemosine 301c9593 v159: 67-74,76,78-80,100 so com referencia
+    # explicita, antes da v158 (mesmo estado; 66/75/77/99 sao dela).
+    _mn159 = _v156_import("zeus_rota_v159_mnemosine")
+    if _mn159 is not None and _gate159.get("memoria_ok"):
+        try:
+            _r159m = _mn159.responder_v159(t, contexto, agora=_agora_sp())
+        except Exception:
+            _r159m = None
+        if _r159m:
+            return _r159m
     _mn158 = _v156_import("zeus_rota_v158_mnemosine")
-    if _mn158 is not None:
+    if _mn158 is not None and _gate159.get("memoria_ok"):
         try:
             _r158m = _mn158.responder_v158(t, contexto, agora=_agora_sp())
         except Exception:
@@ -7230,7 +7465,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
             return _r158m
     # Iris v158 campos completos/fila nomeada antes da v157
     try:
-        _r158 = _rota_iris_v158(t, contexto, spotify_comando)
+        _r158 = None if _gate159.get("tipo") == "item_proprio" else _rota_iris_v158(t, contexto, spotify_comando)
     except Exception:
         _r158 = None
     if _r158:
@@ -7257,7 +7492,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # Demeter 160473f5 v157: 93-99 deterministico (meta/golpe/grade/
     # ingles/contas/emergencia) antes de memoria/LLM; sem trade real.
     _dem157 = _v156_import("zeus_rota_demeter_93_99")
-    if _dem157 is not None:
+    if _dem157 is not None and _gate159.get("memoria_ok"):
         try:
             _rd157 = _dem157.responder_93_99(t, contexto, agora=_agora_sp())
         except Exception:
@@ -7297,11 +7532,22 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
         if _resp100:
             return {"resposta": _resp100, "acao": "resumo_aprendido_v157",
                     "fonte": "v157", "aprendeu": False, "final": True}
+    # v159: conta87/hora88 sao ferramenta, nao memoria; handler vive
+    # no modulo v156 mas so aceita acao conta/hora.
+    if _gate159.get("ferramenta") in ("conta", "hora"):
+        _mod159 = _v156_import("zeus_rota_v156")
+        if _mod159 is not None:
+            try:
+                _r159 = _mod159.responder_v156(t, contexto, agora=_agora_sp())
+            except Exception:
+                _r159 = None
+            if _r159 and re.search(r"conta|hora|data", str(_r159.get("acao") or "")):
+                return _r159
     # Mnemosine 301c9593 v157: arquivos 51-65 + memoria aplicada
     # 66-80 (pendencia/follow-up) ANTES da v156; item detectado que
     # falhar vira parcial honesto, nunca cadeia longa (erro v156).
     _mn157 = _v156_import("zeus_rota_v157_mnemosine")
-    if _mn157 is not None:
+    if _mn157 is not None and _gate159.get("memoria_ok"):
         try:
             import tempfile as _tf157
             _r157 = _mn157.responder_v157(
@@ -7320,7 +7566,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
             return _r157
     # Hefesto memoria/conta/fila (66-80, 84, 87, 88, 93, 99, 100)
     mod = _v156_import("zeus_rota_v156")
-    if mod is not None:
+    if mod is not None and _gate159.get("memoria_ok"):
         try:
             r = mod.responder_v156(t, contexto, agora=_agora_sp())
         except Exception:
