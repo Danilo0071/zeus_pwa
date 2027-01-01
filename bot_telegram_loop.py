@@ -12898,21 +12898,41 @@ def _tg_spotify_resolver_plano_v165(arg):
                         faixas = []  # reserva busca artista abaixo
                     limite = qtd * 4 if trecho.get("filtro") else qtd
                     if trecho.get("filtro"):
-                        vistos = {f.get("uri") for f in faixas}
+                        # antiga de verdade (v188): artist_albums vem
+                        # recente primeiro e o limite enchia com top
+                        # tracks+album novo; a epoca nunca entrava.
+                        # Pagina tudo, ordena album mais velho primeiro
+                        # e enche com ele antes das top tracks.
                         try:
-                            albuns = sp.artist_albums(
-                                exato["id"], album_type="album",
-                                country="BR", limit=10)
-                            for alb in (albuns.get("items") or []):
-                                if len(faixas) >= limite:
+                            _albuns, _off = [], 0
+                            while _off < 200:
+                                _pg = sp.artist_albums(
+                                    exato["id"], album_type="album",
+                                    country="BR", limit=50, offset=_off)
+                                _itens = _pg.get("items") or []
+                                _albuns += _itens
+                                if len(_itens) < 50:
                                     break
-                                trs = sp.album_tracks(alb["id"], limit=20)
+                                _off += 50
+                            _albuns.sort(key=lambda a: str(
+                                a.get("release_date") or "9999"))
+                            _velhas, _vistos = [], set()
+                            for alb in _albuns:
+                                if len(_velhas) >= limite:
+                                    break
+                                if _tg_spotify_normalizar(alb.get("name") or "") and any(
+                                        x in _tg_spotify_normalizar(alb.get("name") or "")
+                                        for x in ("ao vivo", "live", "show")):
+                                    continue
+                                trs = sp.album_tracks(alb["id"], limit=30)
                                 for f in (trs.get("items") or []):
-                                    if f.get("uri") and f["uri"] not in vistos:
+                                    if f.get("uri") and f["uri"] not in _vistos:
                                         f = dict(f)
                                         f["album"] = alb
-                                        faixas.append(f)
-                                        vistos.add(f["uri"])
+                                        _velhas.append(f)
+                                        _vistos.add(f["uri"])
+                            faixas = _velhas + [f for f in faixas
+                                                if f.get("uri") not in _vistos]
                         except Exception:
                             pass
                     if not faixas:
