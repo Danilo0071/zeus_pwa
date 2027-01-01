@@ -11194,6 +11194,9 @@ def _zf_spotify_resolver_trecho(sp, trecho):
     except Exception: qtd=1
     if tipo=="curtidas":
         return _zf_spotify_curtidas_uris(sp), "tuas musicas curtidas", 0
+    if tipo=="playlist":
+        faixas=_zf_spotify_busca_nomeada(sp,termo,qtd)
+        return [f["uri"] for f in faixas if f.get("uri")], termo, len(faixas)
     if tipo in ("melhores","artista"):
         faixas,nome=_zf_spotify_top_artista(sp,termo,qtd)
         if faixas: return [f["uri"] for f in faixas if f.get("uri")], nome or termo, len(faixas)

@@ -2246,7 +2246,7 @@
        original/fila/confirmar/depois/generos) vai a conversa pro
        servidor resolver fila nomeada sem tocar; /comando direto
        so comando simples (pausa/proxima/volume). */
-    var spotifyComposto164=/melhores|curtidas|original|fila|confirma|depois|flash dance|rock nacional|sertanejo antigo|pagode antigo|alan e aladim|raca negra|gian e giovani|jean e geovani|treinar/.test(nRoteia);
+    var spotifyComposto164=/melhor|resenha|curtidas|original|fila|confirma|depois|flash dance|rock nacional|sertanejo antigo|pagode antigo|alan e aladim|raca negra|gian e giovani|jean e geovani|treinar/.test(nRoteia);
     if(!ehCod141&&!spotifyComposto164&&intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
     if(!ehCod141&&!spotifyComposto164&&ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->

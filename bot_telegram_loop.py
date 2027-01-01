@@ -12700,6 +12700,9 @@ def _tg_spotify_resolver_trecho(sp, trecho):
                 except Exception as e:
                     _tg_spotify_log_erro("busca_genero_semente",e)
         return [f["uri"] for f in faixas[:qtd]], rot, min(len(faixas),qtd)
+    if tipo=="playlist":
+        faixas=_tg_spotify_busca_nomeada(sp,termo,qtd)
+        return [f["uri"] for f in faixas if f.get("uri")], termo, len(faixas)
     if tipo in ("melhores","artista"):
         faixas,nome=_tg_spotify_top_artista(sp,termo,qtd)
         if faixas: return [f["uri"] for f in faixas if f.get("uri")], nome or termo, len(faixas)
