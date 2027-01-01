@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-202439-E7D3",
+  "criado_em": "2027-01-01T20:24:39-03:00",
+  "criado_ts": 1798845879.5764785,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao STRKUSDT #1 1798845879",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, STRKUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3: SELL STRKUSDT preco_demo 0.0738 zona 0.0755486-0.0758514 dist +2.37% | SELL UNIUSDT preco_demo 4.65 zona 4.67363-4.69237 dist +0.51%",
+  "dados": {
+    "preco": null,
+    "simbolo": "STRKUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3: SELL STRKUSDT preco_demo 0.0738 zona 0.0755486-0.0758514 dist +2.37% | SELL UNIUSDT preco_demo 4.65 zona 4.67363-4.69237 dist +0.51%",
+    "job_id": "PLANO-STRKUSDT-1798845863",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798845879,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:STRKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
