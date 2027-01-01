@@ -6861,7 +6861,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v166-rollback-v162-ganhos"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v167-pesquisa-reserva"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6902,6 +6902,7 @@ def prova_servidor_v154():
                  "zeus_v163_iris.py": _sha16_modulo("zeus_v163_iris"),
                  "zeus_v164_iris.py": _sha16_modulo("zeus_v164_iris"),
                  "zeus_v165_iris.py": _sha16_modulo("zeus_v165_iris"),
+                 "zeus_v167_iris.py": _sha16_modulo("zeus_v167_iris"),
                  "zeus_rota_v157_mnemosine.py": _sha16_modulo("zeus_rota_v157_mnemosine"),
                  "zeus_rota_v158_mnemosine.py": _sha16_modulo("zeus_rota_v158_mnemosine"),
                  "zeus_rota_v159_mnemosine.py": _sha16_modulo("zeus_rota_v159_mnemosine"),
@@ -7995,6 +7996,93 @@ def _rota_iris_v163(t, contexto=None, spotify_comando=None):
 
 
 
+# Iris e1208301 v167 SO pesquisa: v166 zerou 1,5,13,16,53,59,63
+# porque _buscar_v162 so usa Exa+Tavily e provedor vazio virava
+# parcial seco bloqueando a cadeia. Agora: onda paga com teto,
+# reserva gratuita Bing/DDG/Google News + Jina se evidencia < 3,
+# cache 10 min. Memoria/Spotify/clima/hora/ouro intocados.
+_CACHE_PESQUISA_V167 = {}
+
+def _buscar_v167(texto, contexto=None):
+    iris167 = _v156_import("zeus_v167_iris")
+    if iris167 is None:
+        return []
+    consultas = iris167.consultas_v167(texto, contexto, agora=_agora_sp())
+    chave = "|".join(consultas)
+    agora_mono = time.monotonic()
+    cache = _CACHE_PESQUISA_V167.get(chave)
+    if cache and agora_mono - cache[0] < 600:
+        return list(cache[1])
+    from concurrent.futures import ThreadPoolExecutor, wait
+    def onda(funcoes):
+        if not funcoes:
+            return []
+        ex = ThreadPoolExecutor(max_workers=max(1, len(funcoes)))
+        futs = [ex.submit(f) for f in funcoes]
+        prontos, _ = wait(futs, timeout=8)
+        saida = []
+        for f in prontos:
+            try:
+                saida += f.result() or []
+            except Exception:
+                pass
+        ex.shutdown(wait=False, cancel_futures=True)
+        return saida
+    dedup = iris167.normalizar_evidencia(onda(
+        [lambda q=q: _exa_resultados(q, 5) for q in consultas[:4]]
+        + [lambda q=q: _tavily_resultados(q, 5, profundo=True)
+           for q in consultas[:4]]), agora=_agora_sp())
+    if len(dedup) < 3:  # provedor pago vazio: reserva gratuita
+        gratis = onda(
+            [lambda q=q: _bing_resultados(q, 5) for q in consultas[:3]]
+            + [lambda q=q: _ddg_resultados(q, 5) for q in consultas[:3]]
+            + [lambda q=q: _google_news_resultados(q, 5)
+               for q in consultas[:2]])
+        for r in gratis:
+            r.setdefault("_provedor", "reserva_gratis")
+        dedup = iris167.normalizar_evidencia(
+            dedup + gratis, agora=_agora_sp())
+    # pagina curta (noticia/artigo/produto): Jina le o texto real
+    tipo = iris167.classificar_v167(texto)
+    if tipo in ("noticia", "artigo", "produto") and dedup:
+        for r in dedup[:2]:
+            if len(str(r.get("trecho") or "")) < 600:
+                try:
+                    texto_pag, _motivo = _texto_pagina_jina(r["url"])
+                except Exception:
+                    texto_pag = ""
+                if texto_pag:
+                    r["trecho"] = (str(r.get("trecho") or "") + " "
+                                   + texto_pag)[:6000]
+    faltam = iris167.campos_faltantes_v167(
+        texto, dedup, contexto, agora=_agora_sp())
+    if dedup and faltam:  # 1 onda extra so pelo campo que falta
+        extra = onda(
+            [lambda q=q: _exa_resultados(q, 5) for q in faltam[:3]]
+            + [lambda q=q: _bing_resultados(q, 5) for q in faltam[:3]])
+        dedup = iris167.normalizar_evidencia(
+            dedup + extra, agora=_agora_sp())
+    dedup = dedup[:18]
+    if dedup:
+        _CACHE_PESQUISA_V167[chave] = (agora_mono, list(dedup))
+    return dedup
+
+def _rota_iris_v167(t, contexto=None, spotify_comando=None):
+    iris167 = _v156_import("zeus_v167_iris")
+    if iris167 is None or iris167.classificar_v167(t) is None:
+        return None
+    try:
+        resultados = _buscar_v167(t, contexto)
+    except Exception:
+        resultados = []
+    resp = iris167.sintetizar_v167(t, resultados, contexto,
+                                   agora=_agora_sp())
+    if resp:
+        return {"resposta": resp, "acao": "pesquisa_v167",
+                "fonte": "iris", "aprendeu": False}
+    return None
+
+
 # Iris e1208301 v162: parcial util sem erro vazio (1,5,13,16,53,59,63),
 # Spotify 81-84 fila nomeada aparelho inativo, clima86/hora88/ouro89.
 _SPOTIFY_FILA_PENDENTE_V162 = {}
@@ -8447,7 +8535,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     try:
         _iris165 = _v156_import("zeus_v165_iris")
         if _iris165 is not None and _iris165.classificar_v165(t) in (
-                "salario", "clima", "hora", "ouro"):
+                "clima", "hora", "ouro"):  # v167: salario e pesquisa
             _r165i = _rota_iris_v165(t, contexto, spotify_comando)
             if _r165i:
                 return _r165i
@@ -8555,7 +8643,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # Iris v160 antes da v159: pesquisa completa/fila nomeada;
     # classificacao estrita, memoria/follow-up retorna None.
     try:
-        _r160i = _rota_iris_v162(t, contexto, spotify_comando) or _rota_iris_v161(t, contexto, spotify_comando) or _rota_iris_v160(t, contexto, spotify_comando)
+        _r160i = _rota_iris_v167(t, contexto, spotify_comando) or _rota_iris_v162(t, contexto, spotify_comando) or _rota_iris_v161(t, contexto, spotify_comando) or _rota_iris_v160(t, contexto, spotify_comando)
     except Exception:
         _r160i = None
     if _r160i:
