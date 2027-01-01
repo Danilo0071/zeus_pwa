@@ -34,7 +34,7 @@ def test_44_45_49_rota_direta_sandbox_exit0():
         assert "Fiz e rodei na sandbox" in r["resposta"]
         assert "exit 0" in r["resposta"] and marca in r["resposta"]
         assert "ferramenta desconhecida" not in r["resposta"].lower()
-        assert r["versao_servidor"].endswith("v154-deploy-conjunto-sanitizador-failclosed")
+        assert r["versao_servidor"].endswith("iris-v155-item1-evidencia-loja")
         assert r["rota"] == "direta-v154"
 
 def test_failclosed_arquetipo_sem_intencao():
@@ -58,7 +58,7 @@ def test_sanitizador_rota_direta(monkeypatch):
 
 def test_prova_v154_hashes_4_modulos():
     prova = srv.prova_servidor_v154()
-    assert "v154" in prova["versao_servidor"]
+    assert "v155" in prova["versao_servidor"]
     base = pathlib.Path(srv.__file__).resolve().parent
     for nome in ("zeus_app_servidor.py", "zeus_rota_codigo.py",
                  "zeus_rota_codigo_36_50.py", "sandbox_executor.py"):
