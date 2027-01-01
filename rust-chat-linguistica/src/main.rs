@@ -4,6 +4,9 @@
 // Não executa ferramenta, não toca trade, não grava nada.
 use std::io::{self, BufRead};
 
+mod contexto;
+mod json;
+
 
 // Pragmática pt-BR embutida como constantes Rust compiladas (JSON só referência,
 // nunca lido em runtime). Regras: intenção>literal; clarificar só ambíguo+destrutivo;
@@ -27,7 +30,7 @@ const OPS_MUDANCA: &[&str] = &["virou chave","virada de chave"];
 const IRONIA: &[&str] = &["parabens hein","tava demorando","so que nao","imagina","que beleza hein"];
 const DESTRUTIVO: &[&str] = &["apaga","deleta","exclui","compra","paga","envia","publica","manda pra"];
 
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| match c {
@@ -47,7 +50,7 @@ fn lista_json(itens: &[String]) -> String {
 }
 // Segmentos da sequencia no texto original (paridade com o Python,
 // que devolve a lista, nao so a contagem de "depois").
-fn sequencia_segmentos(bruto: &str) -> Vec<String> {
+pub(crate) fn sequencia_segmentos(bruto: &str) -> Vec<String> {
     let n = norm(bruto);
     if !n.contains("depois") { return Vec::new(); }
     // corta no " depois " do texto normalizado; os indices batem
@@ -177,10 +180,23 @@ fn analisar(bruto: &str) -> String {
 }
 
 fn main() {
+    // Linha de texto puro = troca 1 (analisar, sem contexto).
+    // Linha JSON {"op":...} = bloco 2 (contexto/historico/lista/
+    // memoria/correcao + estado tipado). Mesmo binario, um bloco
+    // por vez sem trocar o caminho de publicacao.
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
         let l = line.unwrap_or_default();
-        if !l.trim().is_empty() { println!("{}", analisar(&l)); }
+        let t = l.trim();
+        if t.is_empty() { continue; }
+        if t.starts_with('{') {
+            match json::parse(t) {
+                Some(pedido) => println!("{}", contexto::atender(&pedido)),
+                None => println!("{{\"resultado\":null,\"estado\":null,\"fonte_contexto\":\"rust\"}}"),
+            }
+        } else {
+            println!("{}", analisar(&l));
+        }
     }
 }
 
