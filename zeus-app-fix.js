@@ -1514,6 +1514,10 @@
   window.__zeusFixNormalizarEntrada=normalizarEntrada;
   function aprenderCorrecao(texto){
     if(typeof ehCodigo==='function'&&ehCodigo(texto))return null; /* v136 codigo vence aprendizado */
+    /* correcao de dia/valor em conversa vai pro servidor com contexto,
+       nao vira vocabulario solto ("Aprendi: quinta" v186) */
+    if(/\b(segunda|terca|quarta|quinta|sexta|sabado|domingo)\b/i.test(semAcento(texto)))return null;
+    if(String(texto||'').trim().split(/\s+/).length>6)return null;
     var m=String(texto||'').match(/\bn[aã]o[, ]+(?:eu disse|é|e|era)\s+([a-zA-ZÀ-ÿ][\wÀ-ÿ-]*)/i)
       ||String(texto||'').match(/\bcorrige[: ]+([a-zA-ZÀ-ÿ][\wÀ-ÿ-]*)/i);
     if(!m||PALAVRAS_COMUNS[semAcento(m[1])])return null;

@@ -11259,6 +11259,8 @@ def _zf_spotify_faixa_v158(f):
             "artistas": [x.get("name") or "" for x in (f.get("artists") or [])],
             "album": album.get("name") or "",
             "album_type": album.get("album_type") or "",
+            "release_date": album.get("release_date") or f.get("release_date") or "",
+            "popularity": f.get("popularity") or 0,
             "uri": f.get("uri") or ""}
 
 

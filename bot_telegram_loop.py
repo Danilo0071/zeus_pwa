@@ -12785,6 +12785,8 @@ def _tg_spotify_faixa_v165(f):
                          if isinstance(x, dict)] or list(f.get("artistas") or []),
             "album": album.get("name") or "",
             "album_type": album.get("album_type") or "",
+            "release_date": album.get("release_date") or f.get("release_date") or "",
+            "popularity": f.get("popularity") or 0,
             "uri": f.get("uri") or ""}
 
 
