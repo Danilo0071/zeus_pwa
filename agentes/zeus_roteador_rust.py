@@ -15,7 +15,8 @@ Seguranca/fallback (nunca quebra conversa):
   continuacao continuam do Python (mesmos exemplos TF-IDF).
 Sem segredo, sem rede, sem trade.
 """
-import os, select, shutil, subprocess, threading
+import base64, os, platform, select, shutil, stat, subprocess, threading
+DIAG={"erro":None,"binario":None,"arch":platform.machine(),"libc":platform.libc_ver()}
 
 _LOCK = threading.Lock()
 _PROC = None
@@ -29,8 +30,26 @@ def _binario():
     for p in (os.environ.get("ZEUS_ROTEADOR_RUST_BIN"),
               os.path.join(aqui, "zeus-roteador-rust"),
               "/tmp/zeus-roteador-rust"):
-        if p and os.path.isfile(p) and os.access(p, os.X_OK):
-            return p
+        if p and os.path.isfile(p):
+            if os.access(p, os.X_OK):
+                DIAG["binario"]=p; return p
+            # GitHub/web upload perde bit exec: copia p/ /tmp e chmod.
+            try:
+                destino="/tmp/zeus-roteador-rust"
+                shutil.copyfile(p,destino); os.chmod(destino,0o755)
+                DIAG["binario"]=destino+" (chmod)"; return destino
+            except Exception as e:
+                DIAG["erro"]="chmod/copia: %r"%e
+    # Fallback garantido: binario em base64 (texto sobrevive upload).
+    b64=os.path.join(aqui,"zeus-roteador-rust.b64")
+    if os.path.isfile(b64):
+        try:
+            destino="/tmp/zeus-roteador-rust"
+            dados=base64.b64decode(open(b64).read())
+            open(destino,"wb").write(dados); os.chmod(destino,0o755)
+            DIAG["binario"]=destino+" (b64)"; return destino
+        except Exception as e:
+            DIAG["erro"]="b64: %r"%e
     if _TENTOU_BUILD:
         return None
     _TENTOU_BUILD = True
@@ -60,8 +79,8 @@ def _proc():
         _PROC = subprocess.Popen([b], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, text=True,
                                  bufsize=1)
-    except Exception:
-        _PROC = None
+    except Exception as e:
+        DIAG["erro"]="exec %s: %r"%(b,e); _PROC = None
     return _PROC
 
 def classificar_rust(texto):
