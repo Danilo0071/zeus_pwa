@@ -234,8 +234,8 @@ _INSTRUCAO = set(
     "link links fonte fontes onde tirou sem inventar inventa me pra "
     "para mim quero queria preciso pode ajuda diz fala traz traga "
     "compara comparar comprar compra loja lojas brasil reais real "
-    "cada um uma uns umas o a os as de do da dos das em no na nos nas por pelo pela "
-    "com que se ao aos e ou ta esta onde tem".split())
+    "cada um uma uns umas o a os as de do da dos das em no na nos nas por pelo pela ate maximo abaixo "
+    "com que se ao aos e ou ta esta onde tem voce eu ele ela tirou pegou".split())
 
 
 def _norm_bairro(t):
@@ -249,6 +249,8 @@ def produto_extraido(texto):
     for w in re.findall(r"[a-z0-9][a-z0-9\-]{0,}", _norm(texto)):
         if w in _INSTRUCAO or w in termos:
             continue
+        if w.isdigit() and int(w) >= 1000:
+            continue  # teto falado ("ate 2000") nao e produto
         termos.append(w)
         if len(termos) >= 6:
             break
@@ -260,60 +262,76 @@ def produto_extraido(texto):
 
 
 def consultas_reserva(texto, intencao, cidade_digitada=None):
-    """Consultas CURTAS e direcionadas p/ reserva sem chave.
-    Frase longa inteira volta vazia no Bing/DDG (provado 31/12)."""
+    """Consultas CURTAS e LIMPAS p/ reserva (v181): sem acento, sem
+    instrucao falada ("sem inventar link"), sem eco do teto
+    ("ate 1500" traz pagina que repete o teto, nao anuncio), com
+    termo de anuncio/loja. site: so em parte (lite/mojeek nao
+    entendem o operador); variante limpa com nome da loja/portal
+    vai junto. Bairros intercalados: 1a onda ja cobre os dois."""
     cat = intencao.get("categoria")
-    cidade = cidade_digitada or intencao.get("cidade") or ""
+    cidade = _norm(cidade_digitada or intencao.get("cidade") or "")
     bairros = intencao.get("bairros") or []
-    teto = intencao.get("preco_max")
     consultas = []
     if cat == "melhor_preco":
         produto = produto_extraido(texto)
         consultas = [
-            "%s preco comprar brasil" % produto,
+            "%s preco comprar" % produto,
             "site:mercadolivre.com.br %s" % produto,
-            "site:zoom.com.br %s preco" % produto,
+            "%s oferta mercadolivre" % produto,
+            "%s preco zoom" % produto,
             "site:amazon.com.br %s" % produto,
-            "site:magazineluiza.com.br %s" % produto,
-            "%s menor preco loja" % produto,
+            "%s preco magazineluiza" % produto,
         ]
     elif cat in ("aluguel", "casa_venda"):
         verbo = "aluguel" if cat == "aluguel" else "casa a venda"
+        por_bairro = []
         for bairro in bairros:
             variantes = _VARIANTES_BAIRRO.get(_norm(bairro), (_norm(bairro),))
-            for variante in variantes:
-                consultas.append("%s %s %s" % (verbo, variante, cidade))
-            consultas.append("site:chavesnamao.com.br %s %s %s"
+            lista = ["%s apartamento casa %s %s" % (verbo, variantes[0], cidade)]
+            if len(variantes) > 1:
+                lista.append("%s imovel %s %s preco"
                              % (verbo, variantes[-1], cidade))
+            lista.append("site:chavesnamao.com.br %s %s %s"
+                         % (verbo, variantes[-1], cidade))
+            lista.append("%s %s %s olx" % (verbo, variantes[0], cidade))
+            por_bairro.append(lista)
+        for i in range(max((len(x) for x in por_bairro), default=0)):
+            for lista in por_bairro:
+                if i < len(lista):
+                    consultas.append(lista[i])
         consultas += [
-            "%s %s %s" % (verbo, " ".join(bairros), cidade),
+            "%s apartamento %s vivareal" % (verbo, cidade),
             "site:olx.com.br %s %s %s" % (verbo, cidade,
-                                           " ".join(bairros)),
-            "site:vivareal.com.br %s %s" % (verbo, cidade),
-            "%s %s %s" % (verbo, cidade,
-                          ("ate %d" % teto) if teto else ""),
+                                           " ".join(_norm(b) for b in bairros)),
+            "%s imovel %s %s" % (verbo, cidade,
+                                  " ".join(_norm(b) for b in bairros)),
         ]
     else:
-        consultas = montar_consultas(intencao, cidade_digitada=cidade_digitada)
+        consultas = [_norm(c) for c in
+                     montar_consultas(intencao, cidade_digitada=cidade_digitada)]
     saida = []
     for c in consultas:
-        c = re.sub(r"\s+", " ", c).strip()
+        c = re.sub(r"\s+", " ", _norm(c)).strip()
         if c and c not in saida:
             saida.append(c)
     return saida
-
 
 def precos_rs(texto):
     """Precos R$ do texto, sem parcela ('12x R$ 161') nem condominio."""
     vals = []
     for m in re.finditer(
-            r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*(?:,[0-9]{2})?|[0-9]+(?:,[0-9]{2})?)",
+            r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]+(?:,[0-9]{2})?)",
             texto or ""):
         antes = (texto or "")[max(0, m.start() - 18):m.start()].lower()
         if re.search(r"\d+\s*x\s*(de\s*)?$", antes):
             continue  # parcela, nao preco cheio
         if "condominio" in _norm(antes) or "iptu" in _norm(antes):
             continue
+        if re.search(r"\bate\s*$", _norm(antes)):
+            continue  # eco do teto pedido, nao preco do anuncio
+        depois = _norm((texto or "")[m.end():m.end() + 14])
+        if re.match(r"\s*(off|de desconto|desconto|cashback)", depois):
+            continue  # valor do desconto, nao preco
         try:
             v = float(m.group(1).replace(".", "").replace(",", "."))
         except Exception:
@@ -334,6 +352,128 @@ def preco_principal(texto):
     return vals[0]
 
 
+# --- v181 (Hefesto d80f4271): link limpo, anuncio de verdade, preco
+# conferido. Vivo v180: link sujo (busca/categoria/rastreio) sem
+# preco de anuncio apresentado como resultado. Agora pagina de
+# busca/categoria nao e anuncio, rastreio sai da URL e preco so
+# conta conferido (faixa plausivel da categoria, sem parcela/
+# condominio/desconto/eco de teto); sem preco conferido o servidor
+# rotula, nunca apresenta como confirmado.
+import html as _html
+
+_RASTREIO = ("utm_", "gclid", "fbclid", "msclkid", "yclid", "mc_cid",
+             "mc_eid", "_ga", "ref", "ref_", "tag", "linkCode", "campid",
+             "toolid", "customid", "matt_tool", "matt_word", "tracking_id",
+             "position", "type", "layout", "wid", "sid", "searchVariation")
+_BUSCA_CAT = re.compile(
+    r"/(busca|search|pesquisa|categoria|categorias|departamento|"
+    r"departamentos|lista|listagem|resultados?|s)(/|$|\?)|"
+    r"[?&](q|k|query|search|termo|palavra-chave)=")
+_HOME = re.compile(r"^https?://[^/]+/?$")
+
+
+def limpar_url(url):
+    """URL do anuncio sem sujeira: desembrulha redirect de buscador
+    (uddg, bing ck/a u=a1, google /url?q=), tira rastreio/fragmento/
+    pontuacao final. Parametro que identifica o anuncio fica."""
+    import base64 as _b64
+    u = _html.unescape(str(url or "")).strip().strip("<>\"'()[]")
+    u = u.rstrip(".,;")
+    for _ in range(3):
+        m = re.search(r"[?&](?:uddg|u|q|url|dest|redirect)=([^&]+)", u)
+        host = _urlparse.urlparse(u).netloc
+        if not m or not any(x in host for x in
+                            ("duckduckgo", "bing.com", "google.",
+                             "mojeek", "r.jina.ai")):
+            break
+        alvo = _urlparse.unquote(m.group(1))
+        if alvo.startswith("a1"):
+            try:
+                b = alvo[2:]
+                alvo = _b64.urlsafe_b64decode(
+                    b + "=" * (-len(b) % 4)).decode("utf-8", "replace")
+            except Exception:
+                break
+        if not alvo.startswith("http"):
+            break
+        u = alvo
+    if u.startswith("//"):
+        u = "https:" + u
+    if not u.startswith("http"):
+        return u
+    partes = _urlparse.urlparse(u)
+    query = [(k, v) for k, v in _urlparse.parse_qsl(partes.query)
+             if not any(k.lower().startswith(r.lower()) for r in _RASTREIO)]
+    limpa = _urlparse.urlunparse((
+        partes.scheme, partes.netloc.lower(), partes.path.rstrip("/") or "/",
+        "", _urlparse.urlencode(query), ""))
+    return limpa
+
+
+def eh_pagina_anuncio(url, categoria=None):
+    """Anuncio/produto de verdade, nao busca/categoria/home/login.
+    Caminho profundo generico (/tv-tcl) conta; padrao conhecido de
+    listagem (lista.mercadolivre, /busca/, ?q=, /imoveis/aluguel
+    sem id) nao."""
+    u = limpar_url(url)
+    if not u.startswith("http") or _HOME.match(u):
+        return False
+    host = _urlparse.urlparse(u).netloc
+    if any(x in host for x in ("bing.com", "duckduckgo.com", "mojeek.com",
+                               "google.", "facebook.com")):
+        return False
+    if u.startswith("https://lista.mercadolivre"):
+        return False
+    caminho = _urlparse.urlparse(u).path
+    if re.search(r"/(login|entrar|cadastro|conta)(/|$)", caminho):
+        return False
+    # anuncio com id no caminho vence padrao de listagem
+    if re.search(r"(MLB-?\d{6,}|/dp/[A-Z0-9]{10}|/p/[^/]+|/imovel/|"
+                 r"/imoveis/[^/]+-\d|id-\d+|/rooms/\d+|_\d{5,})", u):
+        return True
+    if _BUSCA_CAT.search(u):
+        return False
+    if re.search(r"/(imoveis|aluguel|comprar|venda|tv|televisores|"
+                 r"eletrodomesticos)/?$", caminho):
+        return False  # vitrine da categoria, sem anuncio
+    return len([x for x in caminho.split("/") if x]) >= 1
+
+
+def titulo_limpo(titulo, url=""):
+    t = re.sub(r"\s+", " ", _html.unescape(
+        re.sub(r"<[^>]+>|\*\*|__", " ", str(titulo or "")))).strip()
+    t = re.sub(r"\s*[|\-]\s*(zoom|mercado livre|amazon(\.com\.br)?|"
+               r"magazine luiza|magalu|chaves na mao|olx|vivareal|"
+               r"casas bahia|kabum|buscape)\s*$", "", t, flags=re.I)
+    if not t or t.startswith("http"):
+        t = _urlparse.urlparse(limpar_url(url)).netloc
+    return t[:110]
+
+
+def preco_conferido(resultado, intencao, texto=""):
+    """(preco, origem) so se plausivel p/ categoria e vindo do
+    anuncio (snippet ou pagina aberta). Fora da faixa = nao
+    conferido, nunca chuta."""
+    cat = intencao.get("categoria")
+    teto = intencao.get("preco_max")
+    for origem, campo in (("pagina", "trecho_pagina"), ("fonte", "trecho"),
+                          ("fonte", "titulo")):
+        preco = preco_principal(str(resultado.get(campo) or "")[:1500])
+        if not preco:
+            continue
+        if cat == "aluguel" and not (150 <= preco <= (teto or 30000)):
+            continue
+        if cat == "casa_venda" and not (20000 <= preco <= 5000000):
+            continue
+        if cat == "melhor_preco":
+            produto = produto_extraido(texto)
+            minimo = 400 if re.search(r"\btv\b|televisor", produto) else 5
+            if not (minimo <= preco <= 200000):
+                continue
+        return preco, origem
+    return None, None
+
+
 def filtrar_e_ordenar(resultados, intencao, texto=""):
     """Relevancia da categoria, nao ranking generico: aluguel exige
     imovel+cidade/bairro (Bethania=Betania), teto respeitado quando
@@ -347,17 +487,20 @@ def filtrar_e_ordenar(resultados, intencao, texto=""):
     nucleo = [w for w in produto.split() if len(w) >= 2 and w != "smart"]
     vistos, out = set(), []
     for r in resultados or []:
-        url = str(r.get("url_final") or r.get("url") or "").strip()
+        url = limpar_url(r.get("url_final") or r.get("url") or "")
         if not url.startswith("http") or url in vistos:
             continue
-        if any(x in url for x in ("bing.com", "duckduckgo.com",
-                                  "google.com/search", "facebook.com/login")):
-            continue
+        if cat in ("aluguel", "casa_venda", "melhor_preco") \
+                and not eh_pagina_anuncio(url, cat):
+            continue  # busca/categoria nao e anuncio (v181)
         vistos.add(url)
         alvo = _norm_bairro("%s %s %s %s" % (
             r.get("titulo") or "", r.get("trecho") or "",
             str(r.get("trecho_pagina") or "")[:900], url))
-        preco = preco_principal("%s %s %s" % (
+        preco, origem_preco = preco_conferido(r, intencao, texto)
+        # preco bruto so p/ excluir: acima do teto nao entra nem
+        # como "sem preco" (v181, regressao do teste v180)
+        preco_bruto = preco_principal("%s %s %s" % (
             r.get("titulo") or "", r.get("trecho") or "",
             str(r.get("trecho_pagina") or "")[:900]))
         score = 0
@@ -372,7 +515,7 @@ def filtrar_e_ordenar(resultados, intencao, texto=""):
             cidade_ok = bool(cidade and cidade in alvo)
             if not imovel or not (bairro_ok or cidade_ok):
                 continue
-            if teto and preco and preco > teto:
+            if teto and preco_bruto and preco_bruto > teto:
                 continue  # acima do teto pedido nao entra
             score += 6 if bairro_ok else 0
             score += 3 if cidade_ok else 0
@@ -391,7 +534,14 @@ def filtrar_e_ordenar(resultados, intencao, texto=""):
         else:
             score = 1
         item = dict(r)
+        item["url"] = url
+        item.pop("url_final", None)
+        item["titulo"] = titulo_limpo(r.get("titulo"), url)
+        item["fonte"] = _urlparse.urlparse(url).netloc.replace("www.", "")
         item["_preco"] = preco
+        item["_preco_conferido"] = bool(preco)
+        item["_origem_preco"] = origem_preco
+        item["_anuncio"] = eh_pagina_anuncio(url, cat)
         item["_score_reserva"] = score
         out.append(item)
     if cat == "melhor_preco":
@@ -399,7 +549,8 @@ def filtrar_e_ordenar(resultados, intencao, texto=""):
                                 x["_preco"] or 10 ** 9,
                                 -x["_score_reserva"]))
     elif cat in ("aluguel", "casa_venda"):
-        out.sort(key=lambda x: (-x["_score_reserva"],
+        out.sort(key=lambda x: (0 if x["_preco"] else 1,
+                                -x["_score_reserva"],
                                 x["_preco"] or 10 ** 9))
     else:
         out.sort(key=lambda x: -x["_score_reserva"])

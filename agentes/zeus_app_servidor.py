@@ -4180,7 +4180,7 @@ def _consultas_intencao(texto):
     for pat,qs in regras:
         if re.search(pat,n): return qs
     base=_consulta_curta(texto)
-    return [base, base+" brasil fonte"] if base else []
+    return [base, base+" brasil"] if base else []  # v181 sem "fonte" na query
 
 def _rank_resultados(texto,resultados):
     n=_sem_acento(texto or "")
@@ -4324,6 +4324,10 @@ def _reserva_parse_links(pagina, maximo=5, padrao=None):
             if any(x in link for x in ("bing.com","duckduckgo.com","mojeek.com","google.com/search")): continue
             vistos.add(link)
             bloco=(pagina or "")[m.end():m.end()+900]
+            # v181: corta no proximo resultado; preco do vizinho
+            # nao vira preco deste anuncio
+            _corte=re.search(r'class="[^"]*result-link|\[[^\]]{4,120}\]\(https?://|</li>', bloco)
+            if _corte: bloco=bloco[:_corte.start()]
             trecho=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",bloco))).strip()[:400]
             out.append({"titulo":titulo or link,"url":link,"trecho":trecho,
                         "fonte":re.sub(r"^https?://(www\.)?","",link).split("/")[0]})
@@ -8779,10 +8783,14 @@ def _rota_cotidiano_local(t, contexto=None):
         resultados = _filtrar(resultados + _onda_reserva(consultas[:3]))
     if len(resultados) < 2 and len(consultas) > 3:
         resultados = _filtrar(resultados + _onda_reserva(consultas[3:6]))
-    # preco faltando no snippet: abre a pagina (Jina reserva dentro)
-    if resultados and any(not _r.get("_preco") for _r in resultados[:3]):
+    # v181 preco nao conferido no snippet: abre a pagina do
+    # anuncio (Jina reserva dentro) antes de apresentar; so
+    # anuncio com preco conferido entra como confirmado
+    if resultados and sum(1 for _r in resultados
+                          if _r.get("_preco_conferido")) < 2:
         try:
-            resultados = _filtrar(_enriquecer_resultados(resultados, t))
+            resultados = _filtrar(_enriquecer_resultados(
+                resultados, t + " preco"))
         except Exception:
             pass
     dados = {"busca_local": {"categoria": loc["categoria"],
@@ -8791,25 +8799,33 @@ def _rota_cotidiano_local(t, contexto=None):
                              "preco_max": loc.get("preco_max"),
                              "consultas": consultas[:6],
                              "provedores_reserva": provedores}}
-    if resultados:
-        linhas = []
-        for _r in resultados[:5]:
-            _preco = _r.get("_preco")
-            if _preco is None and _loc_preco is not None:
-                _preco = _loc_preco("%s %s %s" % (
-                    _r.get("titulo") or "", _r.get("trecho") or "",
-                    str(_r.get("trecho_pagina") or "")[:900]))
-            linhas.append("- %s%s\n  %s" % (
-                str(_r.get("titulo") or _r.get("fonte") or "fonte")[:110],
-                (" | " + _fmt_rs(_preco) + " (na fonte)") if _preco else "",
-                _r.get("url_final") or _r.get("url")))
-        cabeca = ("Achei com fonte e link, Danilo "
-                  "(menor preco primeiro):" if loc["categoria"] == "melhor_preco"
-                  else "Achei com fonte e link, Danilo:")
+    confirmados = [_r for _r in resultados if _r.get("_preco_conferido")]
+    sem_preco = [_r for _r in resultados if not _r.get("_preco_conferido")]
+    dados["busca_local"]["confirmados"] = len(confirmados)
+    dados["busca_local"]["anuncios_sem_preco"] = len(sem_preco)
+    if confirmados:
+        linhas = ["- %s | %s (conferido em %s)\n  %s" % (
+            _r.get("titulo") or _r.get("fonte") or "anuncio",
+            _fmt_rs(_r["_preco"]), _r.get("fonte") or "fonte",
+            _r.get("url")) for _r in confirmados[:5]]
+        cabeca = ("Achei anuncio com preco conferido, Danilo "
+                  "(menor preco primeiro):"
+                  if loc["categoria"] == "melhor_preco"
+                  else "Achei anuncio com preco conferido, Danilo:")
         resp = cabeca + "\n" + "\n".join(linhas)
-        dados["urls"] = [str(_r.get("url_final") or _r.get("url"))
-                         for _r in resultados[:5]]
+        dados["urls"] = [str(_r.get("url")) for _r in confirmados[:5]]
         dados["busca_local"]["reserva_direta"] = False
+        dados["busca_local"]["preco_confirmado"] = True
+    elif sem_preco:
+        linhas = ["- %s (preco nao confirmado na fonte)\n  %s" % (
+            _r.get("titulo") or _r.get("fonte") or "anuncio",
+            _r.get("url")) for _r in sem_preco[:5]]
+        resp = ("Achei o anuncio, Danilo, mas nao confirmei o preco "
+                "na fonte agora, entao nao invento valor:\n"
+                + "\n".join(linhas))
+        dados["urls"] = [str(_r.get("url")) for _r in sem_preco[:5]]
+        dados["busca_local"]["reserva_direta"] = False
+        dados["busca_local"]["preco_confirmado"] = False
     else:
         diretos = []
         if _loc_diretos is not None:
@@ -8832,6 +8848,7 @@ def _rota_cotidiano_local(t, contexto=None):
                     "preco, imovel nem link. Tenta de novo em um minuto.")
             dados["urls"] = []
             dados["busca_local"]["reserva_direta"] = False
+        dados["busca_local"]["preco_confirmado"] = False
     return {"resposta": resp, "acao": "busca_local",
             "fonte": "busca_local", "aprendeu": False,
             "final": True, "dados": dados}
