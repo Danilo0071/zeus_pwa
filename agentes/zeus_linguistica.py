@@ -364,7 +364,7 @@ def _itens_lista(texto):
     # ";" separa item, nao encerra a lista; "." encerra (frase seguinte
     # e comentario: "a conta ja paguei. o que falta?")
     trecho = re.split(r"\.|\bdepois\b|\bagora\b|\bmas\b|\bque ja\b|\b(?:adiciona|acrescenta|coloca|poe|tira|remove|retira|me fala|repete|o que falta)\b", m.group(1))[0]
-    itens = [i.strip(" ,;:") for i in re.split(r"[,;]|\be\b", trecho)]
+    itens = [i.strip(" ,;:-") for i in re.split(r"[,;\n]|\be\b", trecho)]
     # conversa10 lista incompleta (v193 parcial): teto 40 apagava
     # item longo; replay da resposta do Zeus ("A lista e: ..., 
     # Danilo.") criava item "danilo" e ": revisar..." duplicado.
@@ -380,7 +380,7 @@ def _feitos_lista(texto, itens):
     segmentos = [seg for seg in re.split(
         r"[,;.]|\be (?=(?:pagar|comprar|revisar|fazer)\b)", n)
         if seg.strip()]
-    marcador = r"\b(ja (?:ta |esta )?(?:paga|pago|feita|feito|pronta|pronto)|ja paguei|ja fiz|ja comprei|ja revisei|paguei|ta paga|ta pago)\b"
+    marcador = r"\b(ja (?:ta |esta )?(?:paga|pago|feita|feito|pronta|pronto|resolvida|resolvido|concluida|concluido|entregue|comprada|comprado)|ja paguei|ja fiz|ja comprei|ja revisei|ja foi|paguei|ta paga|ta pago|concluido|resolvido)\b"
     feitos = []
     for item in itens:
         palavras = [p for p in item.split()
@@ -413,7 +413,7 @@ def resposta_lista_contexto(texto, contexto=None):
     """Lista dita na conversa: criar/adicionar/tirar/repetir/continua
     deterministicamente do historico, sem LLM perder item."""
     n = _n(texto)
-    if "lista" not in n and not re.search(r"\b(adiciona|acrescenta|tira|remove)\b.+\b(nela|nisso)\b", n) and not re.search(r"\bo que falta\b", n):
+    if "lista" not in n and not re.search(r"\b(adiciona|acrescenta|tira|remove)\b.+\b(nela|nisso)\b", n) and not re.search(r"\b(o que falta|o que esta faltando|quais faltam|faltantes|pendentes|o que resta)\b", n):
         return None
     itens = []
     _hist = _historico(contexto)
@@ -483,7 +483,7 @@ def resposta_lista_contexto(texto, contexto=None):
         return {"resposta": "Nao achei %s na lista desta conversa, Danilo; lista segue: %s."
                 % (alvo, ", ".join(itens) or "vazia"),
                 "acao": "lista_contexto", "fonte": "linguistica"}
-    if re.search(r"\bo que falta\b", n):
+    if re.search(r"\b(o que falta|o que esta faltando|quais faltam|faltantes|pendentes|o que resta)\b", n):
         if not itens:
             return {"resposta": "Nao tenho lista nesta conversa ainda, Danilo; me fala os itens que eu anoto sem inventar.",
                     "acao": "lista_contexto", "fonte": "linguistica"}

@@ -8472,16 +8472,25 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             # o resolver errou junto (trechos vazios).
             validacao = dict(validacao)
             validacao["pendente"] = True
-            if "Nenhum aparelho" not in validacao["resposta"]:
-                _nomes = " depois ".join(
-                    str(_tr.get("rotulo") or _tr.get("termo") or "")
-                    for _tr in (plano.get("trechos") or []))
-                validacao["resposta"] = (
-                    "Fila guardada, Danilo: %s.\nNenhum aparelho do "
-                    "Spotify esta ativo agora (a TV nao esta ligada "
-                    "nele), entao nao toquei nada. Liga o Spotify "
-                    "na TV ou no celular e me fala 'toca' que "
-                    "executo essa mesma ordem." % _nomes)
+            # conversa12 (v195 parcial): substituir a resposta
+            # nomeada pelo resumo dos trechos TRUNCAVA a fila
+            # confirmada. Preserva a fila numerada inteira e so
+            # acrescenta o estado da TV/aparelho no fim.
+            _nomes = " depois ".join(
+                str(_tr.get("rotulo") or _tr.get("termo") or "")
+                for _tr in (plano.get("trechos") or []))
+            _base = (validacao.get("resposta") or "").strip()
+            _cab = "Fila guardada e confirmada, Danilo: %s." % _nomes
+            if _base and "Nao consegui resolver" not in _base:
+                validacao["resposta"] = _cab + "\n" + _base
+            else:
+                validacao["resposta"] = _cab
+            if "TV nao esta ligada" not in validacao["resposta"]:
+                validacao["resposta"] += (
+                    "\nNenhum aparelho do Spotify esta ativo agora "
+                    "(a TV nao esta ligada nele), entao nao toquei "
+                    "nada. Liga o Spotify na TV ou no celular e me "
+                    "fala 'toca' que executo essa mesma ordem.")
             _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
                 "validacao": validacao,
                 "uris": validacao.get("uris") or [],
@@ -8490,7 +8499,13 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": validacao["resposta"].split("\n")[-1]}
+                    "falar_texto": ("Fila guardada e confirmada, "
+                                    "Danilo: " + _nomes + ". Nenhum "
+                                    "aparelho do Spotify esta ativo "
+                                    "agora, a TV nao esta ligada "
+                                    "nele. Liga o Spotify e me fala "
+                                    "toca que executo essa mesma "
+                                    "ordem.")}
         if validacao["erro"]:
             # conversa10: resolver falhou (rede/aparelho): fila fica
             # GUARDADA pelo pedido e ele diz isso; "toca" re-resolve
@@ -8510,7 +8525,11 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": _resp.split("\n")[-1]}
+                    "falar_texto": ("Fila guardada, Danilo: "
+                                    + _nomes + ". Nao consegui "
+                                    "resolver no Spotify agora. Me "
+                                    "fala toca em seguida que tento "
+                                    "essa mesma ordem.")}
         if validacao["pendente"]:
             if validacao["uris"] and validacao.get("executavel"):
                 _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
@@ -8520,13 +8539,25 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": validacao["resposta"].split("\n")[-1]}
+                    "falar_texto": ("Fila guardada e confirmada, "
+                                    "Danilo: " + _nomes + ". Nenhum "
+                                    "aparelho do Spotify esta ativo "
+                                    "agora, a TV nao esta ligada "
+                                    "nele. Liga o Spotify e me fala "
+                                    "toca que executo essa mesma "
+                                    "ordem.")}
         if validacao["erro"] or not validacao["uris"]:
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": validacao["resposta"].split("\n")[-1]}
+                    "falar_texto": ("Fila guardada e confirmada, "
+                                    "Danilo: " + _nomes + ". Nenhum "
+                                    "aparelho do Spotify esta ativo "
+                                    "agora, a TV nao esta ligada "
+                                    "nele. Liga o Spotify e me fala "
+                                    "toca que executo essa mesma "
+                                    "ordem.")}
         execucao = {}
         if spotify_comando is not None:
             try:
