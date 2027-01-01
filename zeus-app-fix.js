@@ -3233,7 +3233,7 @@
   window.__zeusEntendimentoVersao=ZEUS_ENT_VERSAO;
   seguro('versao-cache',function(){
     var selo=document.createElement('div'); selo.id='zeusVersaoSelo';
-    selo.textContent='Zeus v35'; /* Danilo 30/12: selo interno so v35 */
+    selo.textContent='Zeus v36'; /* Danilo 30/12: selo interno so v35 */
     /* v57: selo no TOPO, visivel de verdade (Danilo 23:50 nao achou
        o selo embaixo sobre o composer). Discreto, sem cobrir botoes:
        centro-topo abaixo da barra, fundo solido, opacidade total. */
