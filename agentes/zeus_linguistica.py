@@ -441,7 +441,37 @@ def resposta_lista_contexto(texto, contexto=None):
                     for _h in _hist[_i + 1:] if _h["de"] == "zeus"):
                 _hist = _hist[:_i] + _hist[_i + 1:]
             break
+    # conversa13 (v196 lista parcial): duplicacao nao era so da fala
+    # atual -- copia antiga de "cria lista X" reaparecia no historico
+    # DEPOIS de adiciona/tira e o replay resetava a lista, apagando
+    # adicao. Fala do Danilo repetida exata sem resposta que aplicou
+    # entre as copias = duplicata, sai do replay (todas). Repetir de
+    # verdade tem a resposta aplicada no meio: fica.
+    _limpo = []
+    for _i, _h in enumerate(_hist):
+        # copia duplicada nao tem resposta propria depois dela (a
+        # resposta e da execucao original); fala repetida de verdade
+        # foi respondida. Sem resposta aplicada apos = duplicata.
+        _depois = []
+        for _z in _hist[_i + 1:]:
+            if _z["de"] == "danilo":
+                break
+            _depois.append(_z)
+        if _h["de"] == "danilo" and any(
+                _a["de"] == "danilo"
+                and _n(_a["texto"]) == _n(_h["texto"])
+                for _a in _hist[:_i]) and not any(
+                re.search(r"\b(tirei|adicionado|lista agora|"
+                          r"lista anotada|a lista e)\b", _n(_z["texto"]))
+                for _z in _depois):
+            continue
+        _limpo.append(_h)
+    _hist = _limpo
     for item in _hist:
+        # dono da lista e a fala do Danilo: resposta do Zeus no
+        # replay nao muta estado (eco "lista agora:" resetava).
+        if item["de"] != "danilo":
+            continue
         achados = _itens_lista(item["texto"])
         if achados:
             itens = achados

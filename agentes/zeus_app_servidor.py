@@ -6726,13 +6726,59 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             return _saude
         return _responder_saude_geral(texto)
     if spotify_comando is not None and _plano_spotify_composto(texto):
-        # conversa10: /conversa rapido capturava a fila no dono
-        # velho (executar_comando/plano_curtidas) antes da rota
-        # Iris v162 do deterministico. Dono unico, sem aparelho =
-        # fila pendente guardada, nunca "sem ferramenta".
-        _rp = _fila_spotify_dono_unico(texto, contexto, spotify_comando)
-        _rp["final"] = True
-        return _rp
+        # conversa10: dono unico Iris v162. conversa13 (v196 fila
+        # timeout): resolver pagina albuns/artista e rodava SINCRONO
+        # aqui, estourando o prazo do cliente antes da resposta --
+        # timeout no app com a fila ainda montando (e retry executava
+        # de novo). Agora roda em thread de pedido: ack curto no
+        # prazo, resultado completo (fila numerada + TV) no poll;
+        # retry do mesmo texto/conversa reusa o pedido, nunca
+        # executa a fila 2x.
+        _ex_fila = _pedido_existente(owner, conversa_id, texto)
+        if _ex_fila is not None:
+            _pid_f, _est_f, _res_f = _ex_fila
+            if _est_f == "completo" and _res_f and str(
+                    _res_f.get("acao") or "").startswith("spotify"):
+                _r_f = dict(_res_f); _r_f["final"] = True
+                _r_f["pedido"] = _pid_f
+                return _com_marcador(_r_f)
+            if _est_f == "pendente":
+                return _com_marcador({
+                    "resposta": "Montando a fila, Danilo; ja te confirmo.",
+                    "acao": "aguardando", "fonte": "ack", "final": False,
+                    "pedido": _pid_f, "turno": conversa_id,
+                    "texto_hash": _chave_conversa(texto)[0]})
+        _pid_fila = _pedido_novo(owner=owner, conversa_id=conversa_id,
+                                 texto=texto)
+        _caixa_fila = {}
+        def _rodar_fila():
+            try:
+                _caixa_fila["r"] = _fila_spotify_dono_unico(texto, contexto, spotify_comando)
+            except Exception as _e_fila:
+                _caixa_fila["r"] = {
+                    "resposta": ("Nao consegui montar essa fila no "
+                                 "Spotify agora, Danilo; nao toquei "
+                                 "nada. Pede de novo em seguida."),
+                    "acao": "spotify_fila_erro", "fonte": "spotify",
+                    "aprendeu": False}
+                print("[zeus-app] fila falhou: %s" % str(_e_fila)[:200],
+                      flush=True)
+            _pedido_concluir(_pid_fila, _caixa_fila.get("r"), texto=texto)
+        _th_fila = threading.Thread(target=_rodar_fila, daemon=True,
+                                    name="zeus-fila-spotify")
+        _th_fila.start()
+        _th_fila.join(prazo)
+        if not _th_fila.is_alive() and _caixa_fila.get("r"):
+            _rp = dict(_caixa_fila["r"])
+            _rp["final"] = True; _rp["pedido"] = _pid_fila
+            _rp["turno"] = conversa_id
+            _rp["texto_hash"] = _chave_conversa(texto)[0]
+            return _com_marcador(_rp)
+        return _com_marcador({
+            "resposta": "Montando a fila, Danilo; ja te confirmo.",
+            "acao": "aguardando", "fonte": "ack", "final": False,
+            "pedido": _pid_fila, "turno": conversa_id,
+            "texto_hash": _chave_conversa(texto)[0]})
     # Atalho local tratava "nao inventa/nao altera" (restricao do
     # pedido longo) como negacao e recusava pesquisar (1,6,8,17,18).
     atalho = None if _pesq_longo else _atalho_v104(texto, contexto, spotify_comando)
