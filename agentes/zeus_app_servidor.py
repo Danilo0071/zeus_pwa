@@ -6472,9 +6472,10 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         if _estado_ex == "completo" and _res_ex:
             r = dict(_res_ex); r["final"] = True; r["pedido"] = _pid_ex
             return r
-        return {"resposta": FRASE_ACK, "acao": "aguardando",
+        return _com_marcador({"resposta": FRASE_ACK, "acao": "aguardando",
                 "fonte": "ack", "final": False, "pedido": _pid_ex,
-                "texto_hash": _chave_conversa(texto)[0]}
+                "turno": conversa_id,
+                "texto_hash": _chave_conversa(texto)[0]})
     pid = _pedido_novo(owner=owner, conversa_id=conversa_id, texto=texto)
     caixa = {}
 
@@ -6503,10 +6504,11 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         r["pedido"] = pid
         r["turno"] = conversa_id
         r["texto_hash"] = _chave_conversa(texto)[0]
-        return r
-    return {"resposta": FRASE_ACK, "acao": "aguardando", "fonte": "ack",
-            "final": False, "pedido": pid,
-            "texto_hash": _chave_conversa(texto)[0]}
+        return _com_marcador(r)
+    return _com_marcador({"resposta": FRASE_ACK, "acao": "aguardando",
+            "fonte": "ack", "final": False, "pedido": pid,
+            "turno": conversa_id,
+            "texto_hash": _chave_conversa(texto)[0]})
 
 
 def _calculadora_acao(texto):
@@ -6824,7 +6826,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v156-ack-memoria-arquivos-iris"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v157-ack-marcador-rate-fila"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6852,12 +6854,26 @@ def prova_servidor_v154():
                  "zeus_app_servidor.py": _ARQUIVO_SERVIDOR_SHA,
                  "zeus_rota_codigo.py": _sha16_modulo("zeus_rota_codigo"),
                  "zeus_rota_codigo_36_50.py": _sha16_modulo("zeus_rota_codigo_36_50"),
-                 "sandbox_executor.py": _sha16_modulo("sandbox_executor")},
+                 "sandbox_executor.py": _sha16_modulo("sandbox_executor"),
+                 "zeus_rota_v156.py": _sha16_modulo("zeus_rota_v156"),
+                 "zeus_rota_arquivos_51_65.py": _sha16_modulo("zeus_rota_arquivos_51_65"),
+                 "zeus_v156_iris.py": _sha16_modulo("zeus_v156_iris"),
+                 "zeus_v157_iris.py": _sha16_modulo("zeus_v157_iris"),
+                 "zeus_rota_v157_mnemosine.py": _sha16_modulo("zeus_rota_v157_mnemosine"),
+                 "zeus_rota_demeter_93_99.py": _sha16_modulo("zeus_rota_demeter_93_99")},
              "pid": os.getpid(),
              "iniciado_em": int(_SERVIDOR_INICIADO_EM),
              "rota_direta": "/conversa-direta"}
 def prova_servidor_v153():
     return prova_servidor_v154()
+def _com_marcador(r):
+    # v157: TODA resposta da rota (ack final=false, erro, poll) leva
+    # versao_servidor. v156 ack sem marcador = cliente dizia
+    # "servidor ainda nao e o novo" nos itens 1/5/16 mesmo com
+    # /prova v156: causa raiz, nao deploy velho.
+    r = dict(r or {})
+    r.update(prova_servidor_v154())
+    return r
 def _sanitizar_saida_global(resp, acao=None):
     # v154 Hefesto: mesma regra do wrapper v147, agora TAMBEM na rota
     # direta (49 vivo vazou "ferramenta desconhecida: computer" por
@@ -7028,6 +7044,89 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
                                  "alterado."),
                     "acao": "trade_erro_v156", "fonte": "trade",
                     "aprendeu": False, "final": True}
+    # Iris v157 pesquisa/fontes 1,5,8,13,15,16,53,63,90 antes de
+    # arquivos (53/63 caiam no Mnemosine sem fontes): evidencia
+    # _buscar_rank Exa+Tavily + sintese deterministica campo/conta;
+    # sem evidencia = parcial honesto, nunca inventa.
+    _iris157 = _v156_import("zeus_v157_iris")
+    if _iris157 is not None and _iris157.classificar(t) in (
+            "roteador", "salario", "porcelanato", "produto",
+            "documento", "noticia", "celulares", "artigo", "chaveiro"):
+        try:
+            _res157 = _buscar_rank(t)
+        except Exception:
+            _res157 = []
+        try:
+            _resp157 = _iris157.sintetizar_pesquisa(t, _res157) if _res157 else None
+        except Exception:
+            _resp157 = None
+        if _resp157:
+            return {"resposta": _resp157, "acao": "pesquisa_v157",
+                    "fonte": "iris", "aprendeu": False}
+    # Demeter 160473f5 v157: 93-99 deterministico (meta/golpe/grade/
+    # ingles/contas/emergencia) antes de memoria/LLM; sem trade real.
+    _dem157 = _v156_import("zeus_rota_demeter_93_99")
+    if _dem157 is not None:
+        try:
+            _rd157 = _dem157.responder_93_99(t, contexto, agora=_agora_sp())
+        except Exception:
+            _rd157 = None
+        if _rd157:
+            return _rd157
+    # Item 100 v157: resumo junta Hefesto + Mnemosine + Demeter
+    # (quem aprendeu na sessao relata; v156 sozinho vinha vazio).
+    if re.search(r"junta tudo que voce aprendeu|resumo organizado do que voce guardou", n):
+        _partes100 = []
+        for _nome100 in ("zeus_rota_v157_mnemosine",
+                         "zeus_rota_demeter_93_99"):
+            _m100 = _v156_import(_nome100)
+            if _m100 is not None and hasattr(_m100, "resumo_guardado"):
+                try:
+                    _partes100 += list(_m100.resumo_guardado(
+                        (contexto or {}).get("sessao")
+                        if isinstance(contexto, dict) else None) or [])
+                except Exception:
+                    pass
+        _mod100 = _v156_import("zeus_rota_v156")
+        _base100 = None
+        if _mod100 is not None:
+            try:
+                _base100 = _mod100.responder_v156(t, contexto,
+                                                  agora=_agora_sp())
+            except Exception:
+                _base100 = None
+        _resp100 = str((_base100 or {}).get("resposta") or "")
+        if _partes100:
+            _resp100 = ("Lendo de volta o que guardei nesta conversa, "
+                        "Danilo:\n- " + "\n- ".join(_partes100)
+                        + "\nNao guardei dado que muda (preco, clima, "
+                          "saldo do momento) nem dado sensivel (senha, "
+                          "codigo, documento): esses eu confiro na hora "
+                          "ou nao guardo.")
+        if _resp100:
+            return {"resposta": _resp100, "acao": "resumo_aprendido_v157",
+                    "fonte": "v157", "aprendeu": False, "final": True}
+    # Mnemosine 301c9593 v157: arquivos 51-65 + memoria aplicada
+    # 66-80 (pendencia/follow-up) ANTES da v156; item detectado que
+    # falhar vira parcial honesto, nunca cadeia longa (erro v156).
+    _mn157 = _v156_import("zeus_rota_v157_mnemosine")
+    if _mn157 is not None:
+        try:
+            import tempfile as _tf157
+            _r157 = _mn157.responder_v157(
+                t, contexto, diretorio_saida=_tf157.gettempdir(),
+                agora=_agora_sp())
+        except Exception:
+            _r157 = None
+            if _mn157.detectar_v157(t):
+                return {"resposta": ("Parei numa etapa desse pedido, "
+                                     "Danilo, e nao vou inventar o "
+                                     "resultado. Me passa o dado que "
+                                     "falta que retomo daqui."),
+                        "acao": "fail_closed_v157", "fonte": "mnemosine",
+                        "aprendeu": False, "final": True}
+        if _r157:
+            return _r157
     # Hefesto memoria/conta/fila (66-80, 84, 87, 88, 93, 99, 100)
     mod = _v156_import("zeus_rota_v156")
     if mod is not None:
@@ -7037,6 +7136,16 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
             r = None
         if r:
             return r
+    if _iris157 is not None and _iris157.classificar(t) == "clima":
+        try:
+            _r157 = _v156_clima(t)
+        except Exception:
+            _r157 = None
+        if _r157:
+            return _r157
+        return {"resposta": _iris157.responder_clima(
+                    t, {}, _agora_sp().strftime("%H:%M")),
+                "acao": "clima_v157", "fonte": "clima", "aprendeu": False}
     # Mnemosine arquivos 51-65 (arquivo embutido + leitura de volta)
     arq = _v156_import("zeus_rota_arquivos_51_65")
     if arq is not None:
@@ -7077,11 +7186,18 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # Íris spotify longo 81-83: condicao vira flag, termo limpo;
     # confirmar fila antes de tocar quando pedido.
     iris = _v156_import("zeus_v156_iris")
+    iris157 = _v156_import("zeus_v157_iris")
     if iris is not None and spotify_comando is not None:
         try:
             plano = iris.parse_spotify_longo(t)
         except Exception:
             plano = None
+        # v157 Iris: flags e lista; plano.get("confirmar_fila")
+        # nunca disparava (81/83 aparelho inativo seco)
+        if plano and iris157 is not None and iris157.plano_confirmar_fila(plano):
+            return {"resposta": iris157.resposta_confirmar_fila(plano),
+                    "acao": "spotify_confirmar_fila_v157",
+                    "fonte": "iris", "aprendeu": False}
         if plano and plano.get("confirmar_fila"):
             fila = plano.get("fila") or plano.get("segmentos") or []
             nomes = []
@@ -7118,9 +7234,10 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
         if estado_ex == "completo" and res_ex:
             r = dict(res_ex); r["final"] = True; r["pedido"] = pid_ex
             return r
-        return {"resposta": FRASE_ACK, "acao": "aguardando",
+        return _com_marcador({"resposta": FRASE_ACK, "acao": "aguardando",
                 "fonte": "ack", "final": False, "pedido": pid_ex,
-                "texto_hash": _chave_conversa(texto)[0]}
+                "turno": conversa_id,
+                "texto_hash": _chave_conversa(texto)[0]})
     pid = _pedido_novo(owner=owner, conversa_id=conversa_id, texto=texto)
     caixa = {}
 
@@ -7148,10 +7265,11 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
         r["pedido"] = pid
         r["turno"] = conversa_id
         r["texto_hash"] = _chave_conversa(texto)[0]
-        return r
-    return {"resposta": FRASE_ACK, "acao": "aguardando", "fonte": "ack",
-            "final": False, "pedido": pid,
-            "texto_hash": _chave_conversa(texto)[0]}
+        return _com_marcador(r)
+    return _com_marcador({"resposta": FRASE_ACK, "acao": "aguardando",
+            "fonte": "ack", "final": False, "pedido": pid,
+            "turno": conversa_id,
+            "texto_hash": _chave_conversa(texto)[0]})
 
 
 def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id=None):
@@ -7201,7 +7319,7 @@ def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id
     if r.get("resposta"):
         r["resposta"] = _sanitizar_saida_global(r["resposta"], r.get("acao")) or "Estou aqui, Danilo. Repete pra mim?"
     r.update(prova_servidor_v154())
-    r["rota"] = "direta-v154"
+    r["rota"] = "direta-v157"
     print("[zeus-app v153] rota direta respondeu acao=%s marcador=%s" % (
         r.get("acao"), VERSAO_SERVIDOR_V153), flush=True)
     return r
@@ -7334,11 +7452,11 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 _estado, _r = pedido_status(
                     _pid, _dono, self.headers.get("X-Zeus-Conversa", ""))
                 if _estado != "completed" or _r is None:
-                    return self._json({"final": False, "request_state": _estado})
+                    return self._json(_com_marcador({"final": False, "request_state": _estado}))
                 _r = dict(_r)
                 _r["final"] = True
                 _r["request_state"] = "completed"
-                return self._json(_r)
+                return self._json(_com_marcador(_r))
             if rota.path == "/conversa/descartar":
                 _q = parse_qs(rota.query)
                 _pid = (_q.get("id") or [""])[0]
@@ -7396,11 +7514,11 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                           and not self._auth() and self._auth_streamlit())
             if _escopo_st and not _streamlit_rate_ok(
                     self.client_address[0],
-                    limite=240 if self.path == "/tts" else 30,
+                    limite=240,  # v157 conversa tambem 240/min: 30 estourava em rajada e virava erro servidor
                     chave=("tts" if self.path == "/tts" else
                            "spotify" if self.path == "/comando" else
                            "conversa")):
-                return self._json({"erro": "muitas perguntas seguidas"}, 429)
+                return self._json(_com_marcador({"erro": "muitas perguntas seguidas"}), 429)
             if not self._auth() and not _escopo_st:
                 print("[zeus-app] auth 403 rota=%s token_curto=%s"
                       % (self.path,
@@ -7584,7 +7702,7 @@ def _entender_proc_impl(*args, **kwargs):
             _cod = _rc(texto, forcar=True)
         if _cod:
             _cod = dict(_cod)
-            _cod["versao_servidor"] = "2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"
+            _cod["versao_servidor"] = VERSAO_SERVIDOR_V154
             return _cod
     except Exception as _e_cod:
         # v147: rota codigo NUNCA cai em pesquisa (49 vazava Fontes
@@ -7600,7 +7718,7 @@ def _entender_proc_impl(*args, **kwargs):
         if _ic147(texto):
             return {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou aqui no servidor agora. Nao vou trocar por busca nem inventar saida; pede de novo em seguida que eu rodo.",
                     "acao": "codigo_erro_servidor", "aprendeu": False,
-                    "versao_servidor": "2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"}
+                    "versao_servidor": VERSAO_SERVIDOR_V154}
     try:
         _saude_w = _saude_geral(texto)
         if _saude_w is not None:
@@ -7645,7 +7763,7 @@ def _entender_proc_impl(*args, **kwargs):
                                      "busco por ela."),
                         "acao": "pedir_localizacao",
                         "dados": _loc_pedido(_loc),
-                        "versao_servidor": "2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed",
+                        "versao_servidor": VERSAO_SERVIDOR_V154,
                         "aprendeu": False}
             if _coords or _cidade_loc or _loc.get("cidade"):
                 _rp = _pesquisa_agente(_loc_texto(texto, _loc, _coords,
@@ -7658,7 +7776,7 @@ def _entender_proc_impl(*args, **kwargs):
                     "cidade": _cidade_loc or _loc.get("cidade"),
                     "com_coordenadas": bool(_coords)}
                 _rp["dados"] = _dados_loc
-                _rp["versao_servidor"] = "2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"
+                _rp["versao_servidor"] = VERSAO_SERVIDOR_V154
                 return _rp
     except Exception:
         pass
@@ -7691,7 +7809,7 @@ def _entender_proc_impl(*args, **kwargs):
                     _rp=dict(_rp); _rp["resposta"]=_r1; _rp["completo"]=_comp1; _rp["faltando"]=_falt1
             except Exception:
                 pass
-            _rp=dict(_rp); _rp["versao_servidor"]="2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"
+            _rp=dict(_rp); _rp["versao_servidor"]=VERSAO_SERVIDOR_V154
             return _rp
         except Exception:
             pass
@@ -7701,7 +7819,7 @@ def _entender_proc_impl(*args, **kwargs):
         interna = None
     if interna:
         print("ferramenta interna sem LLM: fonte=%s tempo_ms=%s metricas=%s" % (interna.get("fonte"), interna.get("tempo_ms"), _proc_metricas()), flush=True)
-        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]="2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"
+        interna=dict(interna); interna["aprendeu"]=False; interna["versao_servidor"]=VERSAO_SERVIDOR_V154
         return interna
     try:
         from agentes.zeus_rota_codigo import intencao_codigo as _ic136
@@ -7746,7 +7864,7 @@ def _entender_proc_impl(*args, **kwargs):
     except Exception:
         pass
     if isinstance(r, dict):
-        r = dict(r); r["versao_servidor"] = "2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"
+        r = dict(r); r["versao_servidor"] = VERSAO_SERVIDOR_V154
     if isinstance(r, dict) and r.get("resposta"):
         r["resposta"] = _sem_oferta_conceitual(r["resposta"], texto)
     if isinstance(r, dict) and len(str(r.get("resposta") or "").strip(" .")) < 3:
@@ -7768,9 +7886,17 @@ def entender_e_executar(*args, **kwargs):
     except Exception:
         pedido = None
     try:
+        # v157: deterministico completo no topo do wrapper (trade/
+        # pesquisa c/evidencia/Demeter 93-99/Mnemosine/Hefesto/Iris);
+        # follow-up curto nao fura mais pro LLM. Codigo 44/45/49 nao
+        # e capturado (negativos nos testes v156/v157).
+        r=None
+        try:
+            r=_v156_deterministico(texto,contexto,kwargs.get('spotify_comando'))
+        except Exception:
+            r=None
         # v149: codigo forcado no wrapper (originais 44/45/49 vivo
         # caiam em busca/computer desconhecida; local sandbox ok)
-        r=None
         try:
             from agentes.zeus_rota_codigo import intencao_codigo as _ic148, responder_codigo as _rc148, arquetipo_conhecido as _arq148
         except Exception:
@@ -7778,7 +7904,7 @@ def entender_e_executar(*args, **kwargs):
                 from zeus_rota_codigo import intencao_codigo as _ic148, responder_codigo as _rc148, arquetipo_conhecido as _arq148
             except Exception:
                 _ic148=lambda x:False; _rc148=None; _arq148=lambda x:None
-        _eh_codigo148 = bool(_ic148(texto) or _arq148(texto))
+        _eh_codigo148 = bool(_ic148(texto) or _arq148(texto)) and not r
         if _rc148 and _eh_codigo148:
             r=_rc148(texto, forcar=True)
             print('rota codigo v154 forcada acao=%s'%((r or {}).get('acao'),),flush=True)
