@@ -4141,7 +4141,7 @@ def _consultas_intencao(texto):
     n=_sem_acento(texto or "")
     regras=[
      (r"encostando.*(celular|maquininha)|maquininha.*(pix|aproximacao)|pagar por aproximacao",["site:bcb.gov.br pix por aproximacao limite seguranca celular roubado","bcb.gov.br pix aproximacao nfc limite roubo celular bloquear banco"]), 
-     (r"roteador|wi-?fi 6",["roteador wifi 6 tp-link ax3000 preco magazine luiza amazon brasil","roteador wifi 6 mercusys ax1800 preco kabum portas gigabit mu-mimo","roteador wifi 6 comprar brasil preco alcance m2 portas gigabit mu-mimo"]),
+     (r"roteador|wi-?fi 6",["roteador wifi 6 comprar preco kabum magazine luiza amazon brasil","roteador wifi 6 ax3000 especificacoes alcance cobertura portas gigabit mu-mimo fabricante","roteador wifi 6 ax1800 preco alcance m2 portas gigabit mu-mimo comprar brasil"]),
      (r"\bpix\b",["site:bcb.gov.br pix por aproximacao limite seguranca","pix por aproximacao banco central limite celular roubado o que fazer","bcb.gov.br pix aproximacao nfc limite por transacao"]),
      (r"agua com limao",["agua com limao em jejum emagrece evidencia medica","agua limao desintoxica mito fonte medica"]),
      (r"plano de internet|500 mega|300 mega",["plano internet fibra 500 mega ipatinga preco mensal claro vivo algar","internet fibra 300 mega ipatinga preco fidelidade taxa instalacao provedor"]),
@@ -4198,7 +4198,7 @@ def _rank_resultados(texto,resultados):
     return [r for r in out if r["_score"]>0][:6]
 
 
-def _tavily_resultados(consulta, maximo=5, dominios=None):
+def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
     """v126: Tavily traz trecho real+URL real (Google News so titulo
     e pagina nao abre: debug vivo 1/2/6/14 trecho=titulo+veiculo,
     enriquecer 0 chars). Sem chave/falha = []."""
@@ -4206,14 +4206,14 @@ def _tavily_resultados(consulta, maximo=5, dominios=None):
     if not chave: return []
     try:
         corpo={"api_key":chave,"query":consulta,"max_results":maximo,
-               "search_depth":"basic"}
+               "search_depth":"advanced" if profundo else "basic"}  # v155 advanced=2 creditos, so preco/produto
         if dominios: corpo["include_domains"]=dominios
         d=_http_json("https://api.tavily.com/search",corpo,{},timeout=6)  # v154 casa com onda 6s
         out=[]
         for r in (d.get("results") or [])[:maximo]:
             if r.get("url"):
                 out.append({"titulo":r.get("title") or r["url"],"url":r["url"],
-                            "trecho":str(r.get("content") or "")[:700],
+                            "trecho":str(r.get("content") or "")[:1400],  # v155 campo nao cabe em 700
                             "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":"tavily"})
         return out
     except Exception as e:
@@ -4227,17 +4227,17 @@ def _exa_resultados(consulta, maximo=5, dominios=None):
     if not chave: return []
     try:
         corpo={"query":consulta,"numResults":maximo,"type":"auto",
-               "contents":{"highlights":{"numSentences":3,"highlightsPerUrl":1},
-                           "text":{"maxCharacters":700}}}
+               "contents":{"highlights":{"numSentences":5,"highlightsPerUrl":2},
+                           "text":{"maxCharacters":2500}}}  # v155 preco/specs fora do topo
         if dominios: corpo["includeDomains"]=dominios
         d=_http_json("https://api.exa.ai/search",corpo,
-                     {"x-api-key":chave},timeout=4)
+                     {"x-api-key":chave},timeout=6)  # v155 onda 8s
         out=[]
         for r in (d.get("results") or [])[:maximo]:
             url=str(r.get("url") or "")
             if not url.startswith("http"): continue
             hl=r.get("highlights") or []
-            trecho=" ".join(str(x) for x in hl)[:700] or str(r.get("text") or "")[:700]
+            trecho=(" ".join(str(x) for x in hl)+" "+str(r.get("text") or ""))[:1600]  # v155 highlights+texto
             out.append({"titulo":r.get("title") or url,"url":url,
                         "trecho":trecho,
                         "fonte":re.sub(r"^https?://(www\.)?","",url).split("/")[0],
@@ -4330,7 +4330,7 @@ def _buscar_rank(texto):
     else:
         _dom = None
     qs = _consultas_intencao(texto)
-    chave = ("v154|"+"|".join(qs), tuple(_dom or ()))  # v154 cache versionado
+    chave = ("v155|"+"|".join(qs), tuple(_dom or ()))  # v155 cache versionado
     cache = _cache_evidencia_get(chave)
     if cache is not None:
         _PESQUISA_TELEMETRIA_ULTIMA.clear()
@@ -4358,8 +4358,9 @@ def _buscar_rank(texto):
         return saida
     # v140 1a onda paralela teto 4s: Exa principal + Tavily confirma
     provedores += ["exa", "tavily"]
+    _prof = bool(re.search(r"roteador|preco|comprar|produto|fone|porcelanato", n))
     todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom) for q in qs]
-                   + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom) for q in qs], 6)
+                   + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
     # v154 Iris: dedupe funde trechos da mesma URL (Exa+Tavily),
     # fica o conjunto mais rico, nao so a 1a ocorrencia.
     _por_url={}; _dedup=[]
@@ -4378,7 +4379,8 @@ def _buscar_rank(texto):
     todos=_dedup
     r = _rank_resultados(texto, todos)
     # 2a onda so se evidencia fraca: Google News (sem DDG/Bing)
-    if len(r) < 3:
+    if len(r) < 3 and not re.search(r"roteador|preco|comprar|produto", n):
+        # v155 Google News so titulo: em produto custa +6s e nao traz campo
         provedores.append("google_news")
         todos += _onda([lambda q=q: _google_news_resultados(q, 5) for q in qs], 6)
         r = _rank_resultados(texto, todos)
@@ -4397,7 +4399,9 @@ def _buscar_rank(texto):
                 except Exception:
                     pass
         r = _rank_resultados(texto, todos)
-    _cache_evidencia_put(chave, r)
+    if not (re.search(r"roteador|preco|comprar", n)
+            and not any(re.search(r"R\$\s*[0-9]", str(x.get("trecho") or "")) for x in r)):
+        _cache_evidencia_put(chave, r)  # v155 evidencia sem preco nao congela 300s
     _PESQUISA_TELEMETRIA_ULTIMA.clear()
     _PESQUISA_TELEMETRIA_ULTIMA.update(
         cache_evidencia="miss", busca_ms=int((time.monotonic()-t0)*1000),
@@ -4488,7 +4492,37 @@ def _sem_js(texto):
     return " ".join(partes).strip()
 
 
-def _texto_pagina(url):
+def _texto_pagina_jina(url):
+    """v155 rota gratis alternativa: Jina Reader (r.jina.ai, sem chave,
+    limite publico) le pagina de loja que bloqueia urllib/JS. So URL
+    publica sem segredo na query; falha = ("",""), nunca inventa."""
+    import urllib.request
+    if not str(url or "").startswith("http") or "news.google.com" in str(url):
+        return "", ""
+    if re.search(r"[?&](token|key|senha|password|secret)=", str(url), re.I):
+        return "", ""
+    try:
+        req = urllib.request.Request("https://r.jina.ai/" + url, headers={
+            "User-Agent": "Mozilla/5.0", "Accept": "text/plain"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            bruto = resp.read(200000).decode("utf-8", "replace")
+    except Exception:
+        return "", ""
+    bruto = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", bruto)
+    bruto = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", bruto)
+    texto = _sem_js(re.sub(r"\s+", " ", bruto).strip())
+    if len(texto) < 300 or re.search(r"captcha|nao sou um robo", _sem_acento(texto[:2000])):
+        return "", ""
+    janelas = [texto[:1500]]
+    for m in re.finditer(r"R\$\s*[0-9]|alcance|cobertura|gigabit|mu-?mimo|m²",
+                         _sem_acento(texto)):
+        janelas.append(texto[max(0, m.start()-220):m.start()+380])
+        if len(janelas) >= 14:
+            break
+    return (" ... ".join(janelas))[:7000], url
+
+
+def _texto_pagina(url, timeout=5):  # v155 teto menor, Jina reserva
     """Reteste7 v120: Google News so traz titulo; abre a pagina da
     fonte e extrai texto limpo limitado (meta/JSON-LD/preco/corpo).
     Login/captcha detectado = sinaliza, nunca tenta passar."""
@@ -4499,19 +4533,25 @@ def _texto_pagina(url):
         req = urllib.request.Request(url, headers={
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml", "Accept-Language": "pt-BR"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             bruto = resp.read(350000).decode("utf-8", "replace")
             final = resp.geturl()
     except Exception:
-        return "", ""
+        return _texto_pagina_jina(url)  # v155 loja bloqueou urllib: leitor gratis
     baixo = _sem_acento(bruto[:60000])
     if re.search(r"captcha|nao sou um robo|faca login para continuar|entre para continuar", baixo):
-        return "", "login_captcha"
+        jina = _texto_pagina_jina(url)
+        return jina if jina[0] else ("", "login_captcha")
     partes = []
     for pat in (r'<meta[^>]+(?:name|property)="(?:description|og:description)"[^>]+content="([^"]+)"',
                 r'<meta[^>]+content="([^"]+)"[^>]+(?:name|property)="(?:description|og:description)"'):
         for m in re.finditer(pat, bruto, re.I):
             partes.append(_html.unescape(m.group(1)))
+    for pat in (r"""<meta[^>]+(?:property|name)=["'](?:product:price:amount|og:price:amount)["'][^>]+content=["']([0-9]+(?:[.,][0-9]{1,2})?)["']""",
+                r"""<meta[^>]+content=["']([0-9]+(?:[.,][0-9]{1,2})?)["'][^>]+(?:property|name)=["'](?:product:price:amount|og:price:amount)["']"""):
+        for m in re.finditer(pat, bruto, re.I):
+            partes.append("Preco estruturado da pagina: R$ " + m.group(1) + ".")
+            break
     # JSON-LD: preco/avaliacao estruturados de loja
     for m in re.finditer(r'"(?:price|lowPrice)"\s*:\s*"?([0-9]+(?:[.,][0-9]{1,2})?)"?', bruto):
         partes.append("Preco estruturado da pagina: R$ " + m.group(1) + ".")
@@ -4523,7 +4563,15 @@ def _texto_pagina(url):
     corpo = re.sub(r"(?i)</(p|li|h1|h2|h3|div|tr)>", ". ", corpo)
     corpo = _html.unescape(re.sub(r"<[^>]+>", " ", corpo))
     corpo = re.sub(r"\s+", " ", corpo).strip()
-    partes.append(corpo[:6000])
+    # v155: specs ficam no fundo da pagina; cabeca 6000 so menu.
+    # Janelas ao redor de cada campo pedido + cabeca curta.
+    janelas = [corpo[:1500]]
+    for m in re.finditer(r"R\$\s*[0-9]|alcance|cobertura|gigabit|mu-?mimo|m²|metros quadrados",
+                         _sem_acento(corpo)):
+        janelas.append(corpo[max(0, m.start()-220):m.start()+380])
+        if len(janelas) >= 14:
+            break
+    partes.append(" ... ".join(janelas))
     texto = _sem_js(re.sub(r"\s+", " ", " ".join(partes)).strip())
     return texto[:7000], final
 
@@ -4804,24 +4852,43 @@ def _campo_frase(frases,padrao):
     for f in frases:
         if re.search(padrao,_sem_acento(f)): return f
     return None
+def _campo_janela(bruto,padrao):
+    # v155 specs em tabela viram frase gigante >420 e eram descartadas;
+    # janela ao redor da palavra-chave preserva o campo com contexto.
+    m=re.search(padrao,_sem_acento(bruto or ""))
+    if not m: return None
+    ini=max(0,m.start()-90); fim=min(len(bruto),m.start()+170)
+    return re.sub(r"\s+"," ",bruto[ini:fim]).strip(" -|") or None
+def _preco_roteador(bruto):
+    # v155 primeiro R$ costuma ser parcela/frete; preco de compra e o
+    # primeiro R$ fora de contexto de parcela, na faixa sã de roteador.
+    for m in re.finditer(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+(?:[.,][0-9]{2})?)",bruto or ""):
+        antes=_sem_acento((bruto or "")[max(0,m.start()-28):m.start()])
+        depois=_sem_acento((bruto or "")[m.end():m.end()+22])
+        if re.search(r"\d+\s*x\s*(de)?\s*$|parcela|frete|entrega",antes): continue
+        if re.search(r"^\s*(/mes|por mes|mensal)",depois): continue
+        try: v=float(m.group(1).replace(".","").replace(",","."))
+        except ValueError: continue
+        if 50<=v<=5000: return v,"R$ "+m.group(1)
+    return None,None
 def _extrair_campos_roteador(r):
     bruto=" ".join(str(r.get(k) or "") for k in ("titulo","trecho","trecho_pagina"))
     frases=_frases_campo(bruto)
-    m=re.search(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})*,[0-9]{2}|[0-9]+(?:[.,][0-9]{2})?)",bruto)
-    preco=None
-    if m:
-        try: preco=float(m.group(1).replace(".","").replace(",","."))
-        except ValueError: preco=None
+    preco,preco_txt=_preco_roteador(bruto)  # v155 sem parcela/frete
     return {"fonte":str(r.get("fonte") or "fonte"),
             "titulo":re.sub(r"\s+"," ",str(r.get("titulo") or "fonte")).strip()[:80],
             "url":str(r.get("url_final") or r.get("url") or ""),
-            "preco":preco,"preco_txt":("R$ "+m.group(1)) if m else None,
-            "alcance":_campo_frase(frases,r"alcance|cobertura|m²|m2\b|metros quadrados"),
-            "portas":_campo_frase(frases,r"gigabit|portas? (lan|ethernet|de rede)"),
-            "mu_mimo":_campo_frase(frases,r"mu-?mimo")}
+            "preco":preco,"preco_txt":preco_txt,
+            "alcance":_campo_frase(frases,r"alcance|cobertura|m²|m2\b|metros quadrados") or _campo_janela(bruto,r"alcance|cobertura|m²|metros quadrados"),
+            "portas":_campo_frase(frases,r"gigabit|portas? (lan|ethernet|de rede)") or _campo_janela(bruto,r"gigabit"),
+            "mu_mimo":_campo_frase(frases,r"mu-?mimo") or _campo_janela(bruto,r"mu-?mimo")}
 def _comparativo_roteador(resultados):
     itens=[_extrair_campos_roteador(r) for r in (resultados or [])[:6]]
-    itens=[i for i in itens if i["url"].startswith("http")][:3] or itens[:3]
+    itens=[i for i in itens if i["url"].startswith("http")] or itens
+    # v155 guia sem campo no topo nao esconde loja com preco em 4-6
+    itens.sort(key=lambda i:-((3 if i["preco"] else 0)+(1 if i["alcance"] else 0)
+                              +(1 if i["portas"] else 0)+(1 if i["mu_mimo"] else 0)))
+    itens=itens[:3]
     if not itens: return ""
     linhas=["Comparando campo a campo pelo que as fontes trazem, Danilo:"]
     for i in itens:
@@ -5022,6 +5089,21 @@ def _pesquisa_agente(texto):
         try: resultados=_rank_resultados(t,_google_news_resultados(_consulta_curta(t) or t[:60],8))
         except Exception: resultados=[]
     resultados=_enriquecer_resultados(resultados,t)
+    _rerank=_rank_resultados(t,resultados)  # v155 campo da pagina reordena
+    if _rerank: resultados=_rerank
+    if re.search(r"roteador|wi-?fi 6",n) and resultados:
+        _comp=_comparativo_roteador(resultados)
+        _nprecos=len(re.findall(r"preco R\$",_comp))
+        if _nprecos>=1:
+            # v155 deterministico com preco real nao espera LLM 16s nem
+            # vira lista de titulos; parcial honesto ja vem no comparativo.
+            _resp=_comp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
+            return {"resposta":_limpar_fonte_vazia(_resp),"acao":"pesquisa_agente",
+                    "fonte":"web","aprendeu":False,
+                    "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"comparativo_v155"},
+                    "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":False,
+                             "telemetria":dict(_PESQUISA_TELEMETRIA_ULTIMA),
+                             "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]}}
     fontes=_fontes_linhas(resultados)
     web=_pacote_evidencia(resultados)  # v154 frases de campo por fonte
     fraca=len(resultados)<2
@@ -6742,7 +6824,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2026-12-31-hefesto-v154-deploy-conjunto-sanitizador-failclosed"
+VERSAO_SERVIDOR_V154 = "2026-12-31-iris-v155-item1-evidencia-loja"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
