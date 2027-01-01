@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-194050-DE33",
+  "criado_em": "2027-01-01T19:40:50-03:00",
+  "criado_ts": 1798843250.7690742,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BTCUSDT #27 1798843250",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BTCUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BTCUSDT (armar plano na zona atual): SELL C98USDT preco_demo 0.00806 zona 0.007984-0.008016 dist +0.55% | SELL DASHUSDT preco_demo 32.96 zo",
+  "dados": {
+    "preco": null,
+    "simbolo": "BTCUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: BTCUSDT (armar plano na zona atual): SELL C98USDT preco_demo 0.00806 zona 0.007984-0.008016 dist +0.55% | SELL DASHUSDT preco_demo 32.96 zona 33.1136-33.2464 dist +0.47% | SELL STRKUSDT preco_demo 0.0748 zona 0.0755486-0.0758514 dist +1.00% | SELL UNIUSDT preco_demo 4.499 zona 4.67363-4.69237 dist +3.88%",
+    "job_id": "PLANO-BTCUSDT-1798843224",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798843250,
+    "seq": 27
+  },
+  "chave_decisao": "dedupe:nao_execucao:BTCUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
