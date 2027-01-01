@@ -2796,6 +2796,14 @@
       /* v27: 1 retry com pedido simples; NUNCA cai pro nativo sozinho
          (nativo fala com a voz do iOS = segunda voz + wake lento). */
       window.__zeusFixSttErro='microfone '+String((e&&e.name)||(e&&e.message)||e);
+      if(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')){
+        /* v175: permissao negada nao pede de novo na mesma sessao
+           (era o Permitir em loop); limpa o SemSR p/ o proximo toque
+           no telefoninho voltar ao SpeechRecognition de antes. */
+        window.__zeusFixSemSR=false; sessaoEscuta._retrySimples=false;
+        gravando=false; marcarBotoes(); limparInterim(); erroMicrofone();
+        return;
+      }
       if(!sessaoEscuta._retrySimples){
         sessaoEscuta._retrySimples=true; gravando=false;
         navigator.mediaDevices.getUserMedia({audio:true})
@@ -2837,6 +2845,22 @@
   function iniciarBargePcm(){
     if(bargeStream||!auto||micMudo)return;
     if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))return;
+    /* Hefesto mic2 v175 (Danilo 01/01: 'pedindo github, antes nao
+       era isso; Permitir nao funcionou'): o barge PCM chamava
+       getUserMedia EM PARALELO com o SpeechRecognition. Era esse
+       pedido que mostrava 'danilo0071.github.io deseja acesso ao
+       microfone' (origem da pagina) e os dois brigavam pelo mic
+       no iPhone: Permitir nao destravava a escuta. Volta ao caminho
+       de antes: SR escuta sozinho, sem getUserMedia. Barge de nivel
+       so abre se a permissao JA estiver concedida (nunca pede);
+       barge-in por interim do SR continua valendo. */
+    if(!(navigator.permissions&&navigator.permissions.query))return;
+    navigator.permissions.query({name:'microphone'}).then(function(st){
+      if(!st||st.state!=='granted'||bargeStream||!auto||micMudo)return;
+      abrirBargePcm();
+    }).catch(function(){});
+  }
+  function abrirBargePcm(){
     navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
     .then(function(stream){
       if(!auto){seguro('barge-descartar',function(){stream.getTracks().forEach(function(t){t.stop();});});return;}
