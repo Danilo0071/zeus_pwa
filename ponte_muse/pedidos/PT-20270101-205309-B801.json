@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270101-205309-B801",
+  "criado_em": "2027-01-01T20:53:09-03:00",
+  "criado_ts": 1798847589.4409213,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada CCUSDT #2 1798847589",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, CCUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 1.23x funding -0.0193% RRliq 3.32x (vaga trocada de STRKUSDT)",
+  "dados": {
+    "simbolo": "CCUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.0993,
+    "qtd": 2824.0,
+    "margem_usdt": 140.2116,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 1.23x funding -0.0193% RRliq 3.32x (vaga trocada de STRKUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798847589,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
