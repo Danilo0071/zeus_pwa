@@ -6231,7 +6231,7 @@ def entender_e_executar(texto, contexto=None, spotify_comando=None,
 # (GET /conversa/pronto). Nenhuma chamada externa sem prazo.
 FRASE_ACK = "Ja te respondo."
 _PRAZO_CONVERSA_S = float(os.getenv("ZEUS_VOZ_PRAZO_S", "") or 1.2)
-_PRAZO_PEDIDO_S = 60.0
+_PRAZO_PEDIDO_S = 180.0  # v156 pedido longo nao expira antes do poll
 _PEDIDOS = {}
 _PEDIDOS_GATE = threading.Lock()
 _CONVERSA_SERIAL = threading.Lock()
@@ -6824,7 +6824,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2026-12-31-iris-v155-item1-evidencia-loja"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v156-ack-memoria-arquivos-iris"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -6866,7 +6866,8 @@ def _sanitizar_saida_global(resp, acao=None):
     t=str(resp or "")
     t=re.sub(r"https?://[^\s)]*(?:codespace|github\.dev|bot-hosting|vnc|novnc|localhost)[^\s)]*","[interno]",t,flags=re.I)
     t=re.sub(r"/(?:tmp|home)/[^\s:)]+","[arquivo de teste]",t)
-    t=re.sub(r"\{[^}]*\"(?:ferramenta|tool|computer|args)\"[^}]*\}","",t,flags=re.I)
+    t=re.sub(r"\{[^}]*\"(?:ferramenta|tool|computer|args|content|resposta)\"[^}]*\}","",t,flags=re.I)
+    t=re.sub(r'\\?"(?:content|tool|args|function_call)\\?"\s*:\s*\\?"[^"]*\\?"',"",t,flags=re.I)  # v156 item76
     if re.search(r"ferramenta desconhecida|unknown tool|\bcomputer\b",t,re.I):
         return "Nao consegui executar essa ferramenta agora, Danilo. Pede de novo que eu faco pelo caminho certo, sem inventar."
     if acao!="codigo_sandbox":
@@ -6892,6 +6893,267 @@ def _gate_item1_roteador(resp):
             +", ".join(faltando)+" nas fontes. Sem isso eu nao fecho "
             "recomendacao de compra nem invento numero; confere na fonte "
             "antes de gastar."), False, faltando
+# --- v156 Hefesto+Mnemosine+Íris: deterministico antes de LLM/busca.
+# Maratona v155: 51-100 caia na cadeia longa sincrona e estourava o
+# teto do cliente ("servidor nao respondeu"). Arquivos 51-65
+# (Mnemosine), memoria/conta 66-100 (Hefesto), clima/ouro/chaveiro/
+# spotify-longo (Íris) respondem aqui, sem regredir codigo 21-50
+# (padroes especificos, codigo segue primeiro na rota direta).
+def _v156_import(modulo):
+    try:
+        return __import__("agentes." + modulo, fromlist=[modulo])
+    except Exception:
+        try:
+            return __import__(modulo)
+        except Exception:
+            return None
+
+
+def _v156_clima(texto):
+    iris = _v156_import("zeus_v156_iris")
+    if iris is None:
+        return None
+    pc = iris.parse_clima(texto)
+    if not pc:
+        return None
+    from urllib.parse import quote as _q
+    hora = _agora_sp().strftime("%H:%M")
+
+    def _payload(cidade):
+        geo = _http_get_json(
+            "https://geocoding-api.open-meteo.com/v1/search?name="
+            + _q(cidade) + "&count=1&language=pt&format=json", timeout=6)
+        res = (geo.get("results") or [None])[0]
+        if not res:
+            return None
+        url = ("https://api.open-meteo.com/v1/forecast?latitude=%s"
+               "&longitude=%s&current=temperature_2m,wind_speed_10m"
+               "&hourly=precipitation_probability"
+               "&daily=temperature_2m_max,temperature_2m_min,"
+               "precipitation_probability_max"
+               "&timezone=America%%2FSao_Paulo&forecast_days=7"
+               % (res["latitude"], res["longitude"]))
+        return _http_get_json(url, timeout=6)
+
+    if pc.get("comparar") or pc.get("fim_de_semana"):
+        import datetime as _dt
+        hoje = _agora_sp().date()
+        dados = {}
+        for cidade in pc["cidades"]:
+            pay = _payload(cidade) or {}
+            daily = pay.get("daily") or {}
+            tempos = daily.get("time") or []
+            dias = []
+            for i, ds in enumerate(tempos):
+                try:
+                    d = _dt.date.fromisoformat(ds)
+                except Exception:
+                    continue
+                if d.weekday() in (5, 6) and d >= hoje:
+                    dias.append((("sabado" if d.weekday() == 5 else "domingo"),
+                                 (daily.get("temperature_2m_min") or [0]*9)[i],
+                                 (daily.get("temperature_2m_max") or [0]*9)[i],
+                                 (daily.get("precipitation_probability_max")
+                                  or [0]*9)[i]))
+                if len(dias) >= 2:
+                    break
+            if dias:
+                dados[cidade] = dias
+        if dados:
+            return {"resposta": iris.formatar_clima_fim_semana(dados, hora),
+                    "acao": "clima_v156", "fonte": "clima", "aprendeu": False}
+        return None
+    cidade = pc["cidades"][0]
+    pay = _payload(cidade)
+    if not pay:
+        return None
+    # hourly comeca a meia-noite: corta pra hora atual em diante
+    try:
+        horas = (pay.get("hourly") or {}).get("time") or []
+        agora_h = _agora_sp().strftime("%Y-%m-%dT%H:00")
+        idx = max(0, next((i for i, h in enumerate(horas) if h >= agora_h), 0))
+        pay["hourly"]["precipitation_probability"] = (
+            pay["hourly"].get("precipitation_probability") or [])[idx:]
+    except Exception:
+        pass
+    return {"resposta": iris.formatar_clima(cidade, pay, hora),
+            "acao": "clima_v156", "fonte": "clima", "aprendeu": False}
+
+
+def _v156_ouro(texto):
+    n = _sem_acento(texto or "")
+    if "ouro" not in n or not any(w in n for w in
+                                  ("preco", "cotacao", "grama", "vale")):
+        return None
+    iris = _v156_import("zeus_v156_iris")
+    if iris is None:
+        return None
+    hora = _agora_sp().strftime("%H:%M")
+    cotacao = None
+    fonte = ""
+    try:
+        # AwesomeAPI publica, sem chave: XAU/USD e USD/BRL
+        d = _http_get_json(
+            "https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL",
+            timeout=6)
+        xau = float((d.get("XAUUSD") or {}).get("bid") or 0)
+        usd = float((d.get("USDBRL") or {}).get("bid") or 0)
+        if xau > 0 and usd > 0:
+            cotacao = {"usd_onca": xau, "usd_brl": usd}
+            fonte = "AwesomeAPI (XAU/USD e USD/BRL)"
+    except Exception:
+        cotacao = None
+    return {"resposta": iris.formatar_ouro(cotacao, fonte, hora, gramas=10),
+            "acao": "ouro_v156", "fonte": "ouro", "aprendeu": False}
+
+
+def _v156_deterministico(texto, contexto=None, spotify_comando=None):
+    """Ordem: trade 91/92 leitura, conta/memoria, arquivos 51-65,
+    clima/ouro Íris, spotify longo. None = fluxo normal."""
+    t = str(texto or "").strip()
+    if not t:
+        return None
+    n = _sem_acento(t)
+    # 91/92 status trade deterministico (painel), nunca ack/LLM
+    if _pergunta_status_trade(t) or re.search(
+            r"como (ta|esta) o trade|por ?que nao entrou", n):
+        try:
+            r = dict(_trade_acao(t))
+            r["final"] = True
+            return r
+        except Exception:
+            return {"resposta": ("Nao conferi o painel agora, Danilo; "
+                                 "nao vou inventar saldo nem motivo. "
+                                 "So leitura: nada aberto, fechado ou "
+                                 "alterado."),
+                    "acao": "trade_erro_v156", "fonte": "trade",
+                    "aprendeu": False, "final": True}
+    # Hefesto memoria/conta/fila (66-80, 84, 87, 88, 93, 99, 100)
+    mod = _v156_import("zeus_rota_v156")
+    if mod is not None:
+        try:
+            r = mod.responder_v156(t, contexto, agora=_agora_sp())
+        except Exception:
+            r = None
+        if r:
+            return r
+    # Mnemosine arquivos 51-65 (arquivo embutido + leitura de volta)
+    arq = _v156_import("zeus_rota_arquivos_51_65")
+    if arq is not None:
+        try:
+            import tempfile as _tf
+            r = arq.responder_51_65(t, contexto,
+                                    diretorio_saida=_tf.gettempdir())
+        except Exception:
+            r = None
+        if r:
+            resp = str(r.get("resposta") or "")
+            arquivo = r.get("arquivo") or {}
+            if arquivo.get("conteudo"):
+                resp += ("\n\nArquivo %s pronto pra abrir:\n%s"
+                         % (arquivo.get("nome", "arquivo"),
+                            str(arquivo["conteudo"])[:3000]))
+            return {"resposta": resp, "acao": "arquivo_51_65_v156",
+                    "fonte": "mnemosine", "aprendeu": False,
+                    "dados": {"item": r.get("item"),
+                              "arquivo_nome": arquivo.get("nome"),
+                              "leitura_de_volta_ok":
+                                  arquivo.get("leitura_de_volta_ok")}}
+    # Íris clima 85/86 e ouro 89 (rede curta com teto)
+    if any(w in n for w in ("clima", "guarda-chuva", "guarda chuva",
+                            "vai chover", "previsao")):
+        try:
+            r = _v156_clima(t)
+        except Exception:
+            r = None
+        if r:
+            return r
+    try:
+        r = _v156_ouro(t)
+    except Exception:
+        r = None
+    if r:
+        return r
+    # Íris spotify longo 81-83: condicao vira flag, termo limpo;
+    # confirmar fila antes de tocar quando pedido.
+    iris = _v156_import("zeus_v156_iris")
+    if iris is not None and spotify_comando is not None:
+        try:
+            plano = iris.parse_spotify_longo(t)
+        except Exception:
+            plano = None
+        if plano and plano.get("confirmar_fila"):
+            fila = plano.get("fila") or plano.get("segmentos") or []
+            nomes = []
+            for seg in fila if isinstance(fila, list) else []:
+                if isinstance(seg, dict):
+                    nomes.append(str(seg.get("termo") or seg.get("tipo")
+                                     or seg))
+                else:
+                    nomes.append(str(seg))
+            return {"resposta": ("Fila montada, Danilo: %s. Confirma "
+                                 "que eu toco nessa ordem; se nao achar "
+                                 "o artista certo, aviso em vez de tocar "
+                                 "outro parecido."
+                                 % (" -> ".join(nomes) if nomes
+                                    else "artista pedido, depois curtidas")),
+                    "acao": "spotify_confirmar_fila_v156",
+                    "fonte": "iris", "aprendeu": False}
+    return None
+
+
+def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
+                           interaction_id=None, owner="", conversa_id="",
+                           prazo=None):
+    """v156: rota direta com ack+pedido (mesma maquina do /conversa
+    rapido). Causa raiz maratona: direta sincrona > teto do cliente
+    (45s) -> abort -> retry cadeia inteira -> 'servidor nao
+    respondeu'. Agora: deterministico/rapido sai final; longo vira
+    pedido com dedupe por turno+texto, poll entrega sem duplicar."""
+    prazo = float(os.getenv("ZEUS_DIRETA_PRAZO_S", "") or 8.0) \
+        if prazo is None else float(prazo)
+    existente = _pedido_existente(owner, conversa_id, texto)
+    if existente is not None:
+        pid_ex, estado_ex, res_ex = existente
+        if estado_ex == "completo" and res_ex:
+            r = dict(res_ex); r["final"] = True; r["pedido"] = pid_ex
+            return r
+        return {"resposta": FRASE_ACK, "acao": "aguardando",
+                "fonte": "ack", "final": False, "pedido": pid_ex,
+                "texto_hash": _chave_conversa(texto)[0]}
+    pid = _pedido_novo(owner=owner, conversa_id=conversa_id, texto=texto)
+    caixa = {}
+
+    def _rodar():
+        try:
+            caixa["r"] = _rota_direta_v153(
+                texto, contexto, spotify_comando,
+                interaction_id=interaction_id)
+        except Exception as e:
+            print("[zeus-app v156] direta falhou: %s" % str(e)[:200],
+                  flush=True)
+            caixa["r"] = {"resposta": ("Parei numa etapa aqui, Danilo. "
+                                       "Pode pedir de novo que eu retomo "
+                                       "sem inventar."),
+                          "acao": "erro_conversa", "fonte": "erro"}
+        _pedido_concluir(pid, caixa.get("r"), texto=texto)
+
+    th = threading.Thread(target=_rodar, daemon=True,
+                          name="zeus-direta-v156")
+    th.start()
+    th.join(prazo)
+    if not th.is_alive() and caixa.get("r"):
+        r = dict(caixa["r"])
+        r["final"] = True
+        r["pedido"] = pid
+        r["turno"] = conversa_id
+        r["texto_hash"] = _chave_conversa(texto)[0]
+        return r
+    return {"resposta": FRASE_ACK, "acao": "aguardando", "fonte": "ack",
+            "final": False, "pedido": pid,
+            "texto_hash": _chave_conversa(texto)[0]}
+
+
 def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id=None):
     """Rota direta v149: codigo/pesquisa sem cair em wrapper velho,
     cache, ficha ou LLM generico. Log prova qual codigo respondeu."""
@@ -6899,6 +7161,14 @@ def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id
         VERSAO_SERVIDOR_V153, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
         len(str(texto or ""))), flush=True)
     r = None
+    # v156 deterministico ANTES do codigo: 51 planilha gastos caia no
+    # arquetipo item21; padroes 51-100 especificos nao capturam 21-50
+    # (regressao 44/45/49 no teste v156).
+    try:
+        r = _v156_deterministico(texto, contexto, spotify_comando)
+    except Exception as _e156:
+        print("[zeus-app v156] deterministico erro=%r" % (_e156,), flush=True)
+        r = None
     try:
         try:
             from agentes.zeus_rota_codigo import intencao_codigo as _ic, responder_codigo as _rc, arquetipo_conhecido as _arq
@@ -6906,7 +7176,7 @@ def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id
             from zeus_rota_codigo import intencao_codigo as _ic, responder_codigo as _rc, arquetipo_conhecido as _arq
         # v154 fail-closed: arquetipo forte (retry/moeda/log) roda
         # sandbox forcado mesmo se intencao_codigo falhar no host.
-        if _ic(texto) or _arq(texto):
+        if r is None and (_ic(texto) or _arq(texto)):
             r = _rc(texto, forcar=True)
             if not r or r.get("acao") != "codigo_sandbox":
                 r = {"resposta": "Entendi o pedido de codigo, Danilo, mas nao consegui gerar e rodar a prova aqui agora. Nao vou trocar por busca nem inventar saida.",
@@ -7203,9 +7473,13 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                     pass  # barge-in: Danilo interrompeu, nao e erro
                 return
             if self.path == "/conversa-direta":
-                resp = _rota_direta_v153(dados.get("texto", ""),
-                                         self._contexto(dados), _spotify_req,
-                                         interaction_id=iid)
+                _dono_d = ("streamlit-v35" if self._auth_streamlit()
+                           else _sessao_servidor(
+                               self.headers.get("X-Zeus-Token")))
+                resp = _rota_direta_com_prazo(
+                    dados.get("texto", ""), self._contexto(dados),
+                    _spotify_req, interaction_id=iid, owner=_dono_d or "",
+                    conversa_id=self.headers.get("X-Zeus-Conversa", ""))
                 if isinstance(resp, dict) and "interaction_id" not in resp:
                     resp = dict(resp); resp["interaction_id"] = iid
                 return self._json(resp)
