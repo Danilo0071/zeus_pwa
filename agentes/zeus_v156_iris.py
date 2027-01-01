@@ -33,6 +33,7 @@ _ALIASES = [
     (r"\bgustavo\s+lima\b", "gusttavo lima"),
     (r"\balan\s+geladinho\b", "alan e aladim"),
     (r"\b(?:jean|gian)\s+(?:e\s+)?(?:geovani|giovani|giovanna)\b", "gian & giovani"),
+    (r"\bgian\b(?=\s+antig)", "gian & giovani"),
 ]
 # Clausulas de condicao/confirmacao: viram flag e SAEM do termo.
 _CONDICOES = [
@@ -46,7 +47,7 @@ _CONDICOES = [
     # conversa Danilo: "nao toca nada, so confirma a ordem X depois Y"
     # nao tocava nem confirmava: vira confirmar antes, sai do termo.
     (r"^\s*(?:nao toca nada|sem tocar(?: nada)?|nao toca ainda)"
-     r"[, ]*(?:so )?(?:me )?confirma (?:a )?ordem\s*(?:de|:)?\s*",
+     r"[, ]*(?:so )?(?:me )?confirma (?:a )?(?:ordem\s*)?(?:de|:)?\s*",
      "confirmar_antes_tocar"),
     (r",?\s*(?:so )?confirma (?:a )?ordem[^,.]*", "confirmar_fila"),
 ]
@@ -85,6 +86,15 @@ def limpar_termo_spotify(termo):
     t = re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", t).strip()
     t = re.sub(r"\s+(?:pra mim|para mim|por favor)\s*$", "", t).strip()
     return t
+
+
+def _limpar_antiga(t):
+    """'raca negra das antigas'/'as antigas do raca negra'/'so musica
+    antiga de sertanejo': antiga e filtro, nunca parte do termo."""
+    t = re.sub(r"^(?:as|os)\s+antig[ao]s?\s+(?:de|do|da|dos|das)\s+", "", t)
+    t = re.sub(r"\s+(?:das|dos|de)\s+antig[ao]s?$", "", t)
+    t = re.sub(r"\s*\bantigas?\b|\s*\bantigos\b", "", t)
+    return re.sub(r"\s+", " ", t).strip(" .,!?")
 
 
 def parse_spotify_longo(texto):
@@ -148,7 +158,7 @@ def parse_spotify_longo(texto):
                                  "rotulo": "pagode antigo", "quantidade": 10})
         else:
             antiga_c = bool(re.search(r"\bantigas?\b|\bantigos\b", cauda))
-            cauda = re.sub(r"\s*\bantigas?\b|\s*\bantigos\b", "", cauda)
+            cauda = _limpar_antiga(cauda)
             qtd_c, termo_c = 5, limpar_termo_spotify(cauda)
             mu = re.match(r"^(?:uma?|1)\s+(?:musica\s+)?(?:do|da|de)\s+(.+)$", termo_c)
             if mu:
@@ -179,7 +189,7 @@ def parse_spotify_longo(texto):
                    r"nada de versao ao vivo com participacao|"
                    r"umas? \w+ faixas?)", " ", resto)
     resto = re.sub(r"\s+", " ", resto).strip(" .,!?")
-    resto = re.sub(r"\s*\bantigas?\b|\s*\bantigos\b", "", resto)
+    resto = _limpar_antiga(resto)
     resto = re.sub(r"\s+", " ", resto).strip(" .,!?")
     resto = limpar_termo_spotify(resto)
 
@@ -207,6 +217,10 @@ def parse_spotify_longo(texto):
     elif resto in ("gian & giovani", "alan e aladim"):
         # 83 sem quantidade explicita na cabeca: cinco melhores antigas.
         trecho = {"tipo": "melhores", "termo": resto, "quantidade": 5}
+    elif re.match(r"^(?:so\s+)?musicas?\s+(?:de\s+)?(.+)$", resto) and so_original:
+        _g = re.match(r"^(?:so\s+)?musicas?\s+(?:de\s+)?(.+)$", resto).group(1).strip()
+        trecho = {"tipo": "genero", "termo": _g + " antigo",
+                  "rotulo": _g + " antigo", "quantidade": 10}
     elif resto:
         trecho = {"tipo": "artista", "termo": resto,
                   "quantidade": 5 if so_original else 5}

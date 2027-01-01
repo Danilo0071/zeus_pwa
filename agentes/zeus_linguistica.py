@@ -47,7 +47,7 @@ _DOMINIOS = [
 
 _CONTINUACAO = [
     ("explicar_simples", r"\b(nao entendi( direito)?|me explica|explica (isso )?(melhor|de novo|mais simples)|fala mais simples|nao ficou claro|como assim)\b"),
-    ("repetir", r"\b(me fala de novo|fala de novo|repete( ai)?|repetir|diz de novo)\b"),
+    ("repetir", r"\b(me fala de novo|fala de novo|fala (?:isso|aquilo) de novo|repete( ai| isso)?|repetir|diz de novo|me diz de novo)\b"),
     ("reler", r"\b(releia|reler|le( ai)? de novo|leia de novo|o que voce falou)\b"),
     ("resumir", r"\b(resume( isso)?|resumo disso|em resumo)\b"),
     # seguir nao e repetir: vai ao LLM COM contexto (resposta_continuacao
@@ -349,3 +349,76 @@ def resposta_continuacao(texto, contexto=None):
     simples = " ".join(frases[:5])
     return {"resposta": "Explicando mais simples, Danilo: " + simples,
             "acao": "continuacao_explicar", "fonte": "linguistica"}
+
+# --- conversa4 (v187 1/1/4): lista/memoria/continuação do cotidiano ---
+def _itens_lista(texto):
+    n = _n(texto)
+    m = re.search(r"\blista(?: de compras| do mercado| agora| anotada[^:]*)?\s*[:\-]\s*(?:com\s+)?(.+)", n) or re.search(r"\blista(?: de compras| do mercado)?\s+(?:com\s+)(.+)", n)
+    if not m:
+        return []
+    trecho = re.split(r"[.;]|\bdepois\b|\bagora\b", m.group(1))[0]
+    itens = [i.strip(" ,") for i in re.split(r",|\be\b", trecho)]
+    return [i for i in itens if 1 < len(i) < 40 and i not in ("de novo", "ai", "anotada", "agora", "e", "vazia") and not i.startswith(("anotada", "agora"))]
+
+def resposta_lista_contexto(texto, contexto=None):
+    """Lista dita na conversa: criar/adicionar/tirar/repetir/continua
+    deterministicamente do historico, sem LLM perder item."""
+    n = _n(texto)
+    if "lista" not in n and not re.search(r"\b(adiciona|acrescenta|tira|remove)\b.+\b(nela|nisso)\b", n):
+        return None
+    itens = []
+    for item in _historico(contexto):
+        achados = _itens_lista(item["texto"])
+        if achados:
+            itens = achados
+        # adicoes/remocoes anteriores ja aplicadas na conversa
+        ma = re.search(r"\b(?:adiciona|acrescenta|coloca|poe)\s+(?:o |a )?(.+?)\s+(?:na|a) lista\b", _n(item["texto"]))
+        if ma and ma.group(1).strip() not in itens:
+            itens.append(ma.group(1).strip())
+        mr = re.search(r"\b(?:tira|remove|retira)\s+(?:o |a )?(.+?)\s+(?:da|na) lista\b", _n(item["texto"]))
+        if mr and mr.group(1).strip() in itens:
+            itens.remove(mr.group(1).strip())
+    novos = _itens_lista(texto)
+    if novos and re.search(r"\b(faz|cria|monta|anota|lista)\b", n) and not re.search(r"\b(adiciona|tira|remove|de novo|tinha|continua)\b", n):
+        itens = novos
+        return {"resposta": "Lista anotada, Danilo: " + ", ".join(itens) + ".",
+                "acao": "lista_contexto", "fonte": "linguistica"}
+    ma = re.search(r"\b(?:adiciona|acrescenta|coloca|poe|continua(?: a lista)? com)\s+(?:o |a )?(.+?)(?:\s+(?:na|a) lista)?[.;]?$", n)
+    if ma and re.search(r"\b(adiciona|acrescenta|coloca|poe|continua)\b", n):
+        for novo in [i.strip() for i in re.split(r",|\be\b", ma.group(1)) if i.strip()]:
+            novo = re.sub(r"\s+(na|a) lista$", "", novo)
+            if novo and novo not in itens:
+                itens.append(novo)
+        if itens:
+            return {"resposta": "Adicionado, Danilo. Lista agora: " + ", ".join(itens) + ".",
+                    "acao": "lista_contexto", "fonte": "linguistica"}
+    mr = re.search(r"\b(?:tira|remove|retira)\s+(?:o |a )?(.+?)(?:\s+(?:da|na) lista)?[.;]?$", n)
+    if mr:
+        alvo = re.sub(r"\s+(da|na) lista$", "", mr.group(1).strip())
+        if alvo in itens:
+            itens.remove(alvo)
+            return {"resposta": "Tirei %s, Danilo. Lista agora: %s." % (alvo, ", ".join(itens) or "vazia"),
+                    "acao": "lista_contexto", "fonte": "linguistica"}
+        return {"resposta": "Nao achei %s na lista desta conversa, Danilo; lista segue: %s."
+                % (alvo, ", ".join(itens) or "vazia"),
+                "acao": "lista_contexto", "fonte": "linguistica"}
+    if re.search(r"\b(de novo|tinha|quais|o que|repete|me fala|continua)\b", n):
+        if itens:
+            return {"resposta": "A lista e: " + ", ".join(itens) + ", Danilo.",
+                    "acao": "lista_contexto", "fonte": "linguistica"}
+        return {"resposta": "Nao tenho lista nesta conversa ainda, Danilo; me fala os itens que eu anoto sem inventar.",
+                "acao": "lista_contexto", "fonte": "linguistica"}
+    return None
+
+def resposta_memoria_geral(texto, contexto=None):
+    """'o que eu te falei/pedi?' responde da ultima fala dele aqui."""
+    n = _n(texto)
+    if not re.search(r"\b(o que eu (?:te )?(?:falei|pedi|disse)|qual foi (?:o|a) (?:meu|minha) (?:pedido|regra|lista)|lembra (?:do|da|de) que eu)\b", n):
+        return None
+    for item in reversed(_historico(contexto)):
+        if item["de"] == "danilo" and len(item["texto"]) > 8:
+            return {"resposta": "Voce me falou: \"%s\", Danilo. E isso que vale nesta conversa."
+                    % item["texto"][:280],
+                    "acao": "memoria_contexto", "fonte": "linguistica"}
+    return {"resposta": "Nesta conversa voce ainda nao me falou isso, Danilo; nao vou puxar memoria antiga de outro assunto.",
+            "acao": "memoria_contexto", "fonte": "linguistica"}

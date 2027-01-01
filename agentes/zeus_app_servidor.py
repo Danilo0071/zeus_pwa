@@ -5363,7 +5363,7 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
             if interaction_id:
                 _cont["interaction_id"] = interaction_id
             return _cont
-        for _fn in ("resposta_memoria_contexto", "resposta_correcao_contexto"):
+        for _fn in ("resposta_lista_contexto", "resposta_memoria_contexto", "resposta_memoria_geral", "resposta_correcao_contexto"):
             _r = getattr(_zl, _fn, lambda *_a: None)(t, contexto)
             if _r is not None:
                 if interaction_id:
@@ -8937,7 +8937,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     n = _sem_acento(t)
     _zl = _linguistica()
     if _zl is not None:
-        for _fn in ("resposta_memoria_contexto", "resposta_correcao_contexto"):
+        for _fn in ("resposta_lista_contexto", "resposta_memoria_contexto", "resposta_memoria_geral", "resposta_correcao_contexto"):
             _r = getattr(_zl, _fn, lambda *_a: None)(t, contexto)
             if _r is not None:
                 return _r
@@ -9324,18 +9324,61 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
             "texto_hash": _chave_conversa(texto)[0]})
 
 
+def _resposta_foto_anexada(texto, contexto=None):
+    """Foto anexada pelo + chega em contexto.foto {mime, base64}
+    (cliente reduz p/ <=1024px jpeg). Antes so o NOME ia e o Zeus
+    fingia/negava ver. Gemini visao le os pixels; sem chave/falha =
+    honesto, nunca inventa o que tem na foto."""
+    foto = (contexto or {}).get("foto") if isinstance(contexto, dict) else None
+    if not isinstance(foto, dict) or not foto.get("base64"):
+        return None
+    b64 = str(foto["base64"])
+    if len(b64) > 2_800_000:
+        return {"resposta": "A foto chegou grande demais aqui, Danilo; anexa de novo pelo + que eu reduzo e olho.",
+                "acao": "foto_grande", "fonte": "foto_anexada"}
+    chave = _chave_do_provedor_app("gemini")
+    if not chave:
+        return {"resposta": "Recebi a foto anexada, Danilo, mas minha visao nao esta ligada no servidor agora; nao vou fingir que vi. Me descreve o que quer nela que eu ajudo.",
+                "acao": "foto_sem_visao", "fonte": "foto_anexada"}
+    modelo = _modelo_do_provedor_app("gemini", "midia")
+    corpo = {"contents": [{"parts": [
+        {"text": "Voce e o Zeus, assistente do Danilo, em pt-BR natural. "
+                 "Pedido dele sobre a foto anexada: " + str(texto or "Melhore esta foto") +
+                 ". Descreva o que ve de relevante e responda o pedido; "
+                 "se ele pediu melhorar, diga o que melhoraria (nitidez, luz, "
+                 "reflexo, cores) sem fingir que ja editou a imagem."},
+        {"inline_data": {"mime_type": str(foto.get("mime") or "image/jpeg"),
+                         "data": b64}}]}],
+        "generationConfig": {"maxOutputTokens": 500, "temperature": 0.4}}
+    try:
+        d = _http_json("https://generativelanguage.googleapis.com/v1beta/models/"
+                       + modelo + ":generateContent", corpo,
+                       {"x-goog-api-key": chave}, timeout=25)
+        cand = (d.get("candidates") or [{}])[0]
+        parts = ((cand.get("content") or {}).get("parts") or [])
+        resp = "".join(str(x.get("text") or "") for x in parts).strip()
+    except Exception as e:
+        return {"resposta": "Recebi a foto, Danilo, mas a visao falhou agora (%s); nao vou inventar o que tem nela. Pede de novo em seguida."
+                % _erro_http(e), "acao": "foto_erro", "fonte": "foto_anexada"}
+    if not resp:
+        return {"resposta": "Recebi a foto, Danilo, mas a visao voltou vazia; nao vou inventar. Pede de novo.",
+                "acao": "foto_erro", "fonte": "foto_anexada"}
+    return {"resposta": resp, "acao": "foto_anexada", "fonte": "gemini_visao"}
+
+
 def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id=None):
     """Rota direta v149: codigo/pesquisa sem cair em wrapper velho,
     cache, ficha ou LLM generico. Log prova qual codigo respondeu."""
     print("[zeus-app v153] rota direta marcador=%s sha=%s pid=%s chars=%d" % (
         VERSAO_SERVIDOR_V153, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
         len(str(texto or ""))), flush=True)
-    r = None
+    r = _resposta_foto_anexada(texto, contexto)
     # v156 deterministico ANTES do codigo: 51 planilha gastos caia no
     # arquetipo item21; padroes 51-100 especificos nao capturam 21-50
     # (regressao 44/45/49 no teste v156).
     try:
-        r = _v156_deterministico(texto, contexto, spotify_comando)
+        if r is None:
+            r = _v156_deterministico(texto, contexto, spotify_comando)
     except Exception as _e156:
         print("[zeus-app v156] deterministico erro=%r" % (_e156,), flush=True)
         r = None
