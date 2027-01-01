@@ -66,7 +66,7 @@ if not _legado_fast:
             _tok_fast="st1.%d.%s"%(_exp_fast,_hm_fast.new(_seg_fast.encode(),("zeus-streamlit-conversa|%d"%_exp_fast).encode(),_hl_fast.sha256).hexdigest())
             break
     if _tok_fast:
-        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=158&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
+        st.markdown("<a href='https://danilo0071.github.io/zeus_pwa/zeus-v35.html?streamlit=1&v=159&cb="+str(int(time.time()))+"#t="+_tok_fast+"' target='_top' style='display:block;text-align:center;background:#1f6feb;color:#fff;font-size:20px;font-weight:700;padding:16px;border-radius:14px;text-decoration:none;margin:10px'>\U0001f399 Abrir o Zeus falando</a>",unsafe_allow_html=True)
     _ped_fast=_comp_fast(resposta=st.session_state.get("zeus_v35_resposta"),conversa_token=_tok_fast,default=None,key="zeus_v35")
     if isinstance(_ped_fast,dict) and _ped_fast.get("id") and _ped_fast.get("texto") and _ped_fast.get("id")!=st.session_state.get("zeus_v35_ultimo_id"):
         st.session_state["zeus_v35_ultimo_id"]=_ped_fast["id"]
@@ -11308,6 +11308,27 @@ def _zf_spotify_resolver_plano_v158(arg):
                     top = sp.artist_top_tracks(exato["id"], country="BR")
                     faixas = [f for f in (top.get("tracks") or []) if f.get("uri")]
                     limite = qtd * 4 if trecho.get("filtro") else qtd
+                    if trecho.get("filtro"):
+                        # v159 Iris (82): top tracks sozinho pode nao
+                        # fechar 5 originais; completa com albuns de
+                        # estudio do artista, sem tocar nada.
+                        vistos = {f.get("uri") for f in faixas}
+                        try:
+                            albuns = sp.artist_albums(
+                                exato["id"], album_type="album",
+                                country="BR", limit=10)
+                            for alb in (albuns.get("items") or []):
+                                if len(faixas) >= limite:
+                                    break
+                                trs = sp.album_tracks(alb["id"], limit=20)
+                                for f in (trs.get("items") or []):
+                                    if f.get("uri") and f["uri"] not in vistos:
+                                        f = dict(f)
+                                        f["album"] = alb
+                                        faixas.append(f)
+                                        vistos.add(f["uri"])
+                        except Exception:
+                            pass
                     item["faixas"] = [_zf_spotify_faixa_v158(f)
                                       for f in faixas[:limite]]
             else:  # genero/playlist textual: busca faixas, nao toca
@@ -12706,7 +12727,7 @@ if not _legado_v35:
     if _token_v35:
         st.markdown(
             "<a href='https://danilo0071.github.io/zeus_pwa/"
-            "zeus-v35.html?streamlit=1&v=158&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
+            "zeus-v35.html?streamlit=1&v=159&cb="+str(int(_time_v35.time()))+"#t=" + _token_v35 + "' "
             "target='_top' style='display:block;text-align:center;"
             "background:#1f6feb;color:#fff;font-size:20px;"
             "font-weight:700;padding:16px;border-radius:14px;"

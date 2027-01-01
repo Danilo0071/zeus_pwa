@@ -1778,7 +1778,7 @@
         fecharCorrida();
         if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state)st.request_state=d.request_state;
-        if(d&&d.final&&d.resposta){if(String(d.versao_servidor||'').indexOf('v158')<0){telemetria('poll_servidor_velho_v158',String(d.versao_servidor||'sem_marcador').slice(0,60));sair('request_closed');return;}if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)||(textoHash&&d.texto_hash&&d.texto_hash!==textoHash)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);return;}entregar(d);return;}
+        if(d&&d.final&&d.resposta){if(String(d.versao_servidor||'').indexOf('v159')<0){telemetria('poll_servidor_velho_v159',String(d.versao_servidor||'sem_marcador').slice(0,60));sair('request_closed');return;}if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)||(textoHash&&d.texto_hash&&d.texto_hash!==textoHash)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);return;}entregar(d);return;}
         st.ultimoFalha=d?'':'';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
         esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);
@@ -1852,11 +1852,11 @@
         clarificacao:clarificacaoServidor||null,
         ultimas:historicoCurto},contextoExtra||{})})})
       .then(function(r){if(timer)clearTimeout(timer);
-        if(r.status===429){telemetria('conversa_429_v158');return {erro429:true};}
+        if(r.status===429){telemetria('conversa_429_v159');return {erro429:true};}
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true};}
-        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(j.final!==false&&window.__zeusVersaoServidor.indexOf('v158')<0){telemetria('servidor_velho_v158',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
+        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(j.final!==false&&window.__zeusVersaoServidor.indexOf('v159')<0){telemetria('servidor_velho_v159',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
@@ -2275,12 +2275,12 @@
       function finalizarConversa(){if(_finalizou)return;_finalizou=true;try{clearTimeout(_watchdog);}catch(e){} _conversaOcupada=false;
         status('te esperando');
         var prox=_filaConversa.shift();if(prox)setTimeout(function(){rotear(prox);},50);}
-      var _watchdog=setTimeout(function(){if(!_finalizou){telemetria('conversa_watchdog_v158');finalizarConversa();}},200000); /* v158 > teto POST+poll+retry: watchdog nao solta fila com poll vivo (resposta atrasada na pergunta seguinte) */
+      var _watchdog=setTimeout(function(){if(!_finalizou){telemetria('conversa_watchdog_v159');finalizarConversa();}},200000); /* v158 > teto POST+poll+retry: watchdog nao solta fila com poll vivo (resposta atrasada na pergunta seguinte) */
       /* v104 primeiro som rapido: pede com prazo curto. Atalho local
          volta final=true na hora; cadeia longa devolve final=false +
          pedido, o cliente fala "Ja te respondo" e entrega a resposta
          completa quando chega. Falha/timeout = texto honesto, nada mudo. */
-      function entregar(r){if(_finalizou){telemetria('entrega_atrasada_descartada_v158');return;}
+      function entregar(r){if(_finalizou){telemetria('entrega_atrasada_descartada_v159');return;}
         /* Iris v134 busca local: servidor pediu localizacao. Pede GPS
            tempo real (permissao do aparelho, maximumAge:0), coords so
            nesta requisicao; negou/indisponivel = pergunta a cidade. */
@@ -2326,7 +2326,7 @@
         else falarJarvis(respNatural);
         status('te esperando'); finalizarConversa();
       }
-      function desistir(motivo){if(_finalizou){telemetria('desistir_atrasado_descartado_v158');return;}
+      function desistir(motivo){if(_finalizou){telemetria('desistir_atrasado_descartado_v159');return;}
         limparRespondidaSe(texto);
         var m=motivo||{};
         if(m.poll_outcome==='reparear')return; /* repareamento ja falou */
@@ -2374,7 +2374,7 @@
           registrarErro('responder sua fala',r.erro403?'token vencido':'sem token','pagina direta sem ligacao valida','abrir pelo Streamlit barra azul',false);
           registrarTroca('zeus',erroTok);
           bolha('zeus',erroTok); falarJarvis(erroTok); status('te esperando'); finalizarConversa();
-        }else if(r&&r.erro429&&_tentativaConversa<3){_tentativaConversa++;telemetria('conversa_retry_429_v158',String(_tentativaConversa));setTimeout(tentarConversa,2000*_tentativaConversa);}else if(!_tentativaConversa){
+        }else if(r&&r.erro429&&_tentativaConversa<3){_tentativaConversa++;telemetria('conversa_retry_429_v159',String(_tentativaConversa));setTimeout(tentarConversa,2000*_tentativaConversa);}else if(!_tentativaConversa){
           /* Danilo 21:16: pergunta diferente falada nao pode morrer
              na primeira falha de rede/teto: repete 1x (local e livre). */
           /* Danilo 30/12 21:01: clima/ferramenta local nao vira bolha
@@ -2521,7 +2521,7 @@
       body:blob})
       .then(function(r){if(to)clearTimeout(to);
         if(r.status===429){window.__zeusFixSttErro='429 limite (silencioso)';return {texto:''};}
-        if(r.status===429){telemetria('conversa_429_v158');return {erro429:true};}
+        if(r.status===429){telemetria('conversa_429_v159');return {erro429:true};}
         if(r.status===403){window.__zeusFixSttErro='403 token invalido';reparearUmaVez();return null;}
         if(!r.ok)return r.json().catch(function(){return null;}).then(function(d){
           window.__zeusFixSttErro='stt '+r.status+' '+String((d&&d.detalhe)||'').slice(0,90);
