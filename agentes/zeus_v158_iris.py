@@ -952,7 +952,9 @@ def filtrar_originais_v158(faixas, artista):
         if sem_acento(f.get("album_type") or "") == "compilation":
             continue
         boas.append(f)
-    return boas
+    # antiga = da epoca: ano mais velho primeiro, popularidade desempata
+    return sorted(boas, key=lambda f: (str(f.get("release_date") or "9999"),
+                                       -int(f.get("popularity") or 0)))
 
 
 def _nome_faixa(f):

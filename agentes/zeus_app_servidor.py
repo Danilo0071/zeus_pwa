@@ -5363,6 +5363,19 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
             if interaction_id:
                 _cont["interaction_id"] = interaction_id
             return _cont
+        for _fn in ("resposta_memoria_contexto", "resposta_correcao_contexto"):
+            _r = getattr(_zl, _fn, lambda *_a: None)(t, contexto)
+            if _r is not None:
+                if interaction_id:
+                    _r["interaction_id"] = interaction_id
+                return _r
+        _dec = _zl.decompor(t, contexto)
+        if _dec.get("continuacao") == "seguir" or _dec.get("correcao") \
+                or _dec.get("recuperar"):
+            # continuacao/correcao/recuperar e conversa com contexto:
+            # clima/calculadora/busca nao capturam (v186 repetia
+            # previsao e puxava memoria antiga).
+            return None
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
         return _conc
@@ -7101,6 +7114,7 @@ def prova_servidor_v154():
                  "zeus_v164_iris.py": _sha16_modulo("zeus_v164_iris"),
                  "zeus_v165_iris.py": _sha16_modulo("zeus_v165_iris"),
                  "zeus_v167_iris.py": _sha16_modulo("zeus_v167_iris"),
+                 "zeus_linguistica.py": _sha16_modulo("zeus_linguistica"),
                  "zeus_rota_v157_mnemosine.py": _sha16_modulo("zeus_rota_v157_mnemosine"),
                  "zeus_rota_v158_mnemosine.py": _sha16_modulo("zeus_rota_v158_mnemosine"),
                  "zeus_rota_v159_mnemosine.py": _sha16_modulo("zeus_rota_v159_mnemosine"),
@@ -8921,6 +8935,16 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if not t:
         return None
     n = _sem_acento(t)
+    _zl = _linguistica()
+    if _zl is not None:
+        for _fn in ("resposta_memoria_contexto", "resposta_correcao_contexto"):
+            _r = getattr(_zl, _fn, lambda *_a: None)(t, contexto)
+            if _r is not None:
+                return _r
+        _dec = _zl.decompor(t, contexto)
+        if _dec.get("continuacao") == "seguir" and not re.search(
+                r"\b(toca|tocar|spotify|musica|curtidas)\b", n):
+            return None  # LLM com bloco+historico, nao rota velha
     _local = _rota_cotidiano_local(t, contexto)
     if _local:
         return _local

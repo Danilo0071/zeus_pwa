@@ -77,14 +77,17 @@ def _historico(contexto):
     saida = []
     for item in itens:
         if isinstance(item, dict):
-            de = str(item.get("de") or item.get("papel") or item.get("role")
-                     or item.get("autor") or "").lower()
+            # cliente manda {quem, texto}: sem "quem" toda fala virava
+            # Danilo e a resposta anterior do Zeus nunca era achada
+            # (continuação/memória 0 vivo v186).
+            de = str(item.get("de") or item.get("quem") or item.get("papel")
+                     or item.get("role") or item.get("autor") or "").lower()
             texto = str(item.get("texto") or item.get("content")
                         or item.get("resposta") or item.get("mensagem") or "").strip()
         else:
             de, texto = "", str(item or "").strip()
         if texto:
-            saida.append({"de": "zeus" if de in ("zeus", "assistant", "bot", "model") else "danilo",
+            saida.append({"de": "zeus" if de in ("zeus", "assistant", "bot", "model", "ia") else "danilo",
                           "texto": texto})
     return saida
 
@@ -250,8 +253,77 @@ def bloco_prompt(texto, contexto=None):
         linhas.append("- PAGAR/APAGAR ambiguo: pergunta qual verbo e o que; nao executa nenhum")
     if "foto" in d["intencoes"]:
         linhas.append("- FOTO: se a foto nao veio anexada na conversa, pede anexar pelo botao + ao lado de Mensagem; nunca finge que viu a foto")
+    # historico recente DENTRO do bloco: o contexto JSON do prompt e
+    # truncado e a regra/correcao dita minutos atras se perdia.
+    hist = _historico(contexto)[-6:]
+    if hist:
+        linhas.append("- historico recente desta conversa (vale acima de memoria antiga):")
+        for item in hist:
+            linhas.append("  %s: %s" % (item["de"], item["texto"][:280]))
     linhas.append("- responde o pedido inteiro, todas as intencoes, na ordem; nao para na primeira palavra-chave")
     return "\n".join(linhas)
+
+_DIAS = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
+
+def resposta_memoria_contexto(texto, contexto=None):
+    """'segundo caso da regra era excecao por qual motivo?' responde
+    da regra dita NESTA conversa, nunca de memoria antiga."""
+    n = _n(texto)
+    m = re.search(r"\b(primeiro|segundo|terceiro|quarto) caso\b", n)
+    if not m or "exce" not in n:
+        return None
+    idx = {"primeiro": 0, "segundo": 1, "terceiro": 2, "quarto": 3}[m.group(1)]
+    for item in reversed(_historico(contexto)):
+        if item["de"] != "danilo":
+            continue
+        mm = re.search(r"\b(?:exceto|menos|salvo)\b\s+(.+)", _n(item["texto"]))
+        if not mm:
+            continue
+        trecho = re.split(r"[.;]|\bmesmo\b|\bainda que\b", mm.group(1))[0]
+        casos = [c.strip(" ,") for c in re.split(r",|\be\b|\bou\b", trecho)
+                 if len(c.strip()) > 2]
+        if idx < len(casos):
+            return {"resposta": "O %s caso era excecao porque e %s, Danilo, "
+                    "como voce falou na regra desta conversa."
+                    % (m.group(1), casos[idx]),
+                    "acao": "memoria_contexto", "fonte": "linguistica"}
+        return {"resposta": "Na regra que voce falou aqui so achei %d "
+                "excecao(oes), Danilo; nao vou inventar o %s caso."
+                % (len(casos), m.group(1)),
+                "acao": "memoria_contexto", "fonte": "linguistica"}
+    return {"resposta": "Nao achei regra com excecao nesta conversa, "
+            "Danilo; me fala a regra de novo que eu guardo sem inventar.",
+            "acao": "memoria_contexto", "fonte": "linguistica"}
+
+def resposta_correcao_contexto(texto, contexto=None):
+    """Correcao de dia ('quinta, nao terca' / 'nao, e quinta') confirma
+    o valor novo e o antigo normal, sem virar vocabulario solto."""
+    n = _n(texto)
+    novo = antigo = ""
+    m = re.search(r"\b(%s)[, ]+nao (%s)\b" % ("|".join(_DIAS), "|".join(_DIAS)), n)
+    if m:
+        novo, antigo = m.group(1), m.group(2)
+    else:
+        m = re.search(r"\bnao[, ]+(?:e|vai ser|fica) (%s)\b" % "|".join(_DIAS), n)
+        if m:
+            novo = m.group(1)
+            for item in reversed(_historico(contexto)):
+                txt = _n(item["texto"])
+                # dia do fato corrigido ("terca saio mais tarde"), nao
+                # o primeiro dia da faixa "segunda a sexta"
+                m2 = re.search(r"\b(%s)\s+(?:saio|chego|trabalho|acordo|volto)\b[^.;]{0,25}mais tarde" % "|".join(_DIAS), txt)
+                if m2 and m2.group(1) != novo:
+                    antigo = m2.group(1); break
+                dias = [d for d in _DIAS if d in txt and d != novo]
+                if len(dias) == 1:
+                    antigo = dias[0]; break
+    if not novo:
+        return None
+    resp = "Corrigido, Danilo: fica %s" % novo
+    if antigo:
+        resp += ", nao %s; %s volta ao normal" % (antigo, antigo)
+    return {"resposta": resp + ".", "acao": "correcao_contexto",
+            "fonte": "linguistica"}
 
 def resposta_continuacao(texto, contexto=None):
     """explica/repete/releia: mesma resposta anterior, sem LLM trocar."""

@@ -233,16 +233,24 @@ def filtrar_originais(faixas, artista):
     boas = []
     for f in faixas or []:
         titulo = sem_acento(f.get("titulo") or f.get("name") or "")
-        artistas = [sem_acento(a) for a in (f.get("artistas") or [])]
+        album = f.get("album") or ""
+        album = sem_acento(album.get("name") if isinstance(album, dict) else album)
+        artistas = [sem_acento(a.get("name") if isinstance(a, dict) else a)
+                    for a in (f.get("artistas") or f.get("artists") or [])]
         if artistas and alvo not in artistas:
             continue
         if len(artistas) > 1:
             continue  # participacao
         if re.search(r"\b(ao vivo|live|feat\.?|part\.?|participacao|"
-                     r"acustico ao vivo|show)\b", titulo):
+                     r"remix|karaoke|cover|tributo|acustico|show)\b",
+                     titulo + " " + album):
+            continue
+        if sem_acento(f.get("album_type") or "") == "compilation":
             continue
         boas.append(f)
-    return boas
+    # antiga = da epoca: ano de lancamento mais velho primeiro
+    return sorted(boas, key=lambda f: (str(f.get("release_date") or "9999"),
+                                       -int(f.get("popularity") or 0)))
 
 
 def resposta_sem_aparelho(plano, fila_nomes=None):
