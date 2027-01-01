@@ -8556,7 +8556,42 @@ def _chave_pendente_v162(contexto=None):
     return str(ctx.get("dono") or ctx.get("sessao") or "padrao")
 
 
+def _pendente_v162_arquivo():
+    import tempfile
+    return os.path.join(tempfile.gettempdir(),
+                        "zeus_spotify_fila_pendente.json")
+
+
+def _pendente_v162_salvar():
+    # conversa16 (v199 loop): pendente so em memoria morria no
+    # restart do zeuz_bot (publicar reinicia) e o "toca" nao achava
+    # a fila nomeada guardada. Persiste em disco do host.
+    try:
+        with open(_pendente_v162_arquivo(), "w", encoding="utf-8") as f:
+            json.dump(_SPOTIFY_FILA_PENDENTE_V162, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _pendente_v162_carregar():
+    if _SPOTIFY_FILA_PENDENTE_V162:
+        return
+    try:
+        with open(_pendente_v162_arquivo(), encoding="utf-8") as f:
+            dados = json.load(f)
+        if isinstance(dados, dict):
+            _SPOTIFY_FILA_PENDENTE_V162.update(dados)
+    except Exception:
+        pass
+
+
+def _pendente_v162_guardar(chave, pendente):
+    _SPOTIFY_FILA_PENDENTE_V162[chave] = pendente
+    _pendente_v162_salvar()
+
+
 def _pendente_v162_obter(chave):
+    _pendente_v162_carregar()
     pendente = _SPOTIFY_FILA_PENDENTE_V162.get(chave)
     if pendente:
         return pendente
@@ -8599,6 +8634,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                        _SPOTIFY_FILA_PENDENTE_V162.items()
                        if v is pendente]:
                 _SPOTIFY_FILA_PENDENTE_V162.pop(_k, None)
+            _pendente_v162_salvar()
         resp = iris160.resposta_execucao_v162(
             pendente["validacao"], bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -8650,8 +8686,11 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         _nomes = " depois ".join(
             str(_tr.get("rotulo") or _tr.get("termo") or "")
             for _tr in (plano.get("trechos") or []))
-        _sem_aparelho = (isinstance(resolucao, dict)
-                         and resolucao.get("aparelho_ativo") is False)
+        # conversa16: aparelho nao confirmado (campo ausente/None
+        # ou resolver com erro) tambem guarda nomeada + TV dita;
+        # executar no escuro fingia tocando sem aparelho.
+        _sem_aparelho = not (isinstance(resolucao, dict)
+                             and resolucao.get("aparelho_ativo") is True)
         if _sem_aparelho:
             # Danilo 01/01: Spotify nao ligado na TV = detectar sem
             # aparelho ativo, GUARDAR a fila pendente e dizer isso;
@@ -8665,6 +8704,23 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             # acrescenta o estado da TV/aparelho no fim.
             _base = (validacao.get("resposta") or "").strip()
             _cab = "Fila guardada e confirmada, Danilo: %s." % _nomes
+            # conversa16: trecho de artista vazio apagava as faixas
+            # nomeadas dos outros trechos (curtidas) da resposta e
+            # das URIs guardadas = fila nomeada parcial/perdida.
+            _nomeadas_res = []
+            for _tr in ((resolucao or {}).get("trechos") or []):
+                for _fx in (_tr.get("faixas") or []):
+                    if isinstance(_fx, dict) and _fx.get("uri"):
+                        _nomeadas_res.append(_fx)
+            if _nomeadas_res and not validacao.get("uris"):
+                validacao["uris"] = [_fx["uri"] for _fx in _nomeadas_res]
+                _linhas = ["%d) %s" % (_i + 1, _fx.get("titulo")
+                                       or _fx.get("nome") or "faixa")
+                           for _i, _fx in enumerate(_nomeadas_res)]
+                _base = (_base + "\n" if _base else "") + "\n".join(_linhas)
+                _cab = ("Fila guardada, Danilo: %s. Parcial honesto: "
+                        "%d faixa(s) nomeada(s) guardada(s) na ordem."
+                        % (_nomes, len(_nomeadas_res)))
             if _base and "Nao consegui resolver" not in _base:
                 validacao["resposta"] = _cab + "\n" + _base
             else:
@@ -8675,10 +8731,10 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "(a TV nao esta ligada nele), entao nao toquei "
                     "nada. Liga o Spotify na TV ou no celular e me "
                     "fala 'toca' que executo essa mesma ordem.")
-            _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+            _pendente_v162_guardar(sessao, {
                 "validacao": validacao,
                 "uris": validacao.get("uris") or [],
-                "texto": t, "plano": plano}
+                "texto": t, "plano": plano})
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
@@ -8699,9 +8755,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                      "nada nem troquei por parecido. Me fala 'toca' "
                      "em seguida que tento essa mesma ordem."
                      % _nomes)
-            _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+            _pendente_v162_guardar(sessao, {
                 "validacao": validacao, "uris": [],
-                "texto": t, "plano": plano}
+                "texto": t, "plano": plano})
             return {"resposta": _resp,
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
@@ -8713,9 +8769,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                                     "essa mesma ordem.")}
         if validacao["pendente"]:
             if validacao["uris"] and validacao.get("executavel"):
-                _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+                _pendente_v162_guardar(sessao, {
                     "validacao": validacao, "uris": validacao["uris"],
-                    "texto": t, "plano": plano}
+                    "texto": t, "plano": plano})
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
@@ -8749,9 +8805,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             except Exception:
                 execucao = {}
         if not (execucao or {}).get("tocou"):
-            _SPOTIFY_FILA_PENDENTE_V162[sessao] = {
+            _pendente_v162_guardar(sessao, {
                 "validacao": validacao, "uris": validacao["uris"],
-                "texto": t, "plano": plano}
+                "texto": t, "plano": plano})
         resp = iris160.resposta_execucao_v162(
             validacao, bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -9629,6 +9685,19 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
                                        "Pode pedir de novo que eu retomo "
                                        "sem inventar."),
                           "acao": "erro_conversa", "fonte": "erro"}
+        _r_lista = caixa.get("r")
+        if isinstance(_r_lista, dict) and \
+                _r_lista.get("acao") == "lista_contexto":
+            _pend = _pendente_v162_obter(str(owner or "streamlit-v35"))
+            if _pend:
+                _r_lista = dict(_r_lista)
+                _r_lista["resposta"] = (
+                    str(_r_lista.get("resposta") or "")
+                    + "\nFila do Spotify segue guardada nomeada; "
+                      "nenhum aparelho ativo agora (TV nao ligada "
+                      "nele). Liga o Spotify na TV e me fala 'toca' "
+                      "que executo essa mesma ordem.")
+                caixa["r"] = _r_lista
         _pedido_concluir(pid, caixa.get("r"), texto=texto)
 
     th = threading.Thread(target=_rodar, daemon=True,
