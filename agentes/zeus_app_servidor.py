@@ -6861,7 +6861,7 @@ def _rodadas_loop():
 # v149 prova servidor vivo: marcador unico + hash do arquivo carregado.
 # Se vivo responder sem este marcador, processo e velho (restart/deploy
 # nao pegou), nao adianta retestar frase. Sem trade/IPA.
-VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v165-completa-memoria-iris"
+VERSAO_SERVIDOR_V154 = "2027-01-01-hefesto-v166-rollback-v162-ganhos"
 VERSAO_SERVIDOR_V153 = VERSAO_SERVIDOR_V154  # alias compat cliente v153
 try:
     _ARQUIVO_SERVIDOR_SHA = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]
@@ -8429,64 +8429,52 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if not t:
         return None
     n = _sem_acento(t)
-    # v165 Hefesto: maquina de estado UNICA de memoria 66-80/99/
-    # 100 no TOPO. Ensino exato reseta o slot; follow-up so vai
-    # pro pendente; referencia explicita so pro slot citado;
-    # pedido novo (clima85/86, hora88, codigo, spotify, pesquisa)
-    # expira o pendente e retorna None pra ferramenta certa.
-    # A pilha antiga de memoria nao roda mais abaixo.
-    _mem165 = _v156_import("zeus_memoria_v165")
-    if _mem165 is not None:
+    # v166 ROLLBACK: base exata v162 (melhor vivo 27/12/6).
+    # v163/164/165 regrediram memoria/pesquisa; nenhuma rota de
+    # memoria nova. Topo = Hefesto v162 antes do gate, como v162.
+    _hef162 = _v156_import("zeus_rota_v162_hefesto")
+    if _hef162 is not None:
         try:
-            _r165 = _mem165.responder_v165(t, contexto,
+            _r162 = _hef162.responder_v162(t, contexto,
                                            agora=_agora_sp())
         except Exception:
-            _r165 = None
-        if _r165:
-            return _r165
-    # Iris v164 ferramentas explicitas ANTES de relogio/clima
-    # generico e memoria: 85 guarda-chuva, 86 comparativo, 88
-    # hora/Natal, 89 ouro, Spotify 81-84 fila nomeada. Pesquisa
-    # segue na ordem normal abaixo; memoria/follow-up = None.
+            _r162 = None
+        if _r162:
+            return _r162
+    # v166 ganhos provados vivos, SO estes: 5 salario (v165),
+    # 85/86 clima + 88 hora (v164), 89 ouro fresco (v165).
+    # Spotify/pesquisa geral seguem na cadeia v162 abaixo.
     try:
         _iris165 = _v156_import("zeus_v165_iris")
-        if _iris165 is not None and (
-                _iris165.classificar_v165(t) in
-                ("clima", "hora", "ouro", "spotify") or
-                (re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n)
-                 and _SPOTIFY_FILA_PENDENTE_V165)):
+        if _iris165 is not None and _iris165.classificar_v165(t) in (
+                "salario", "clima", "hora", "ouro"):
             _r165i = _rota_iris_v165(t, contexto, spotify_comando)
             if _r165i:
                 return _r165i
     except Exception:
         pass
-    try:
-        _iris164 = _v156_import("zeus_v164_iris")
-        if _iris164 is not None and (
-                _iris164.classificar_v164(t) in
-                ("clima", "hora", "ouro", "spotify") or
-                (re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n)
-                 and _SPOTIFY_FILA_PENDENTE_V164)):
-            _r164i = _rota_iris_v164(t, contexto, spotify_comando)
-            if _r164i:
-                return _r164i
-    except Exception:
-        pass
-    try:
-        _iris163 = _v156_import("zeus_v163_iris")
-        if _iris163 is not None and (
-                _iris163.classificar_v163(t) in
-                ("clima", "hora", "ouro", "spotify") or
-                (re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n)
-                 and _SPOTIFY_FILA_PENDENTE_V163)):
-            _r163i = _rota_iris_v163(t, contexto, spotify_comando)
-            if _r163i:
-                return _r163i
-    except Exception:
-        pass
     _gate159 = _gate_v160(t, contexto)
     if _gate159.get("tipo") == "codigo":
         return _codigo_v159(t)
+    # Mnemosine v161 + Hefesto v161 (ordem v162): follow-up dado
+    # solto 69-72/76/78/79 antes de Iris/Demeter; None segue.
+    _mn161 = _v156_import("zeus_rota_v161_mnemosine")
+    if _mn161 is not None:
+        try:
+            _r161m = _mn161.responder_v161(t, contexto,
+                                           agora=_agora_sp())
+        except Exception:
+            _r161m = None
+        if _r161m:
+            return _r161m
+    _hef161 = _v156_import("zeus_rota_v161_hefesto")
+    if _hef161 is not None:
+        try:
+            _r161 = _hef161.responder_v161(t, contexto, agora=_agora_sp())
+        except Exception:
+            _r161 = None
+        if _r161:
+            return _r161
     # v160 59: cidade respondida na pendencia (Ouro Preto nao e ouro)
     if _gate159.get("tipo") == "pendencia" and _gate159.get("item") == 59:
         _sessao160 = _estado_v160(contexto)["sessao"]
@@ -8508,6 +8496,36 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
             if _resp160:
                 return {"resposta": _resp160, "acao": "pesquisa_v160",
                         "fonte": "iris", "aprendeu": False, "item": 59}
+    # v162 ensino/aplicar memoria 66/73/75/78/79 antes da Demeter:
+    # 66 nao e emergencia 99; ensino sempre grava.
+    if _gate159.get("tipo") in ("ensino", "pendencia", "aplicar") \
+            and _gate159.get("item") in (66, 73, 75, 78, 79):
+        for _nome160, _fn160 in (
+                ("zeus_rota_v159_mnemosine", "responder_v159"),
+                ("zeus_rota_v158_mnemosine", "responder_v158")):
+            _mod160 = _v156_import(_nome160)
+            if _mod160 is None:
+                continue
+            try:
+                _r160 = getattr(_mod160, _fn160)(t, contexto,
+                                                 agora=_agora_sp())
+            except Exception:
+                _r160 = None
+            if _r160:
+                return _r160
+    # v162 aplicar/ensino 99: Demeter recupera, espelha p/ 75/100
+    if _gate159.get("tipo") in ("ensino", "aplicar") \
+            and _gate159.get("item") == 99:
+        _dem160 = _v156_import("zeus_rota_demeter_93_99")
+        if _dem160 is not None:
+            try:
+                _r160 = _dem160.responder_93_99(t, contexto,
+                                                agora=_agora_sp())
+            except Exception:
+                _r160 = None
+            if _r160:
+                _espelhar_emergencia_v160(contexto)
+                return _r160
     # 91/92 status trade deterministico (painel), nunca ack/LLM
     if _pergunta_status_trade(t) or re.search(
             r"como (ta|esta) o trade|por ?que nao entrou", n):
@@ -8537,7 +8555,7 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # Iris v160 antes da v159: pesquisa completa/fila nomeada;
     # classificacao estrita, memoria/follow-up retorna None.
     try:
-        _r160i = _rota_iris_v165(t, contexto, spotify_comando) or _rota_iris_v164(t, contexto, spotify_comando) or _rota_iris_v163(t, contexto, spotify_comando) or _rota_iris_v162(t, contexto, spotify_comando) or _rota_iris_v161(t, contexto, spotify_comando) or _rota_iris_v160(t, contexto, spotify_comando)
+        _r160i = _rota_iris_v162(t, contexto, spotify_comando) or _rota_iris_v161(t, contexto, spotify_comando) or _rota_iris_v160(t, contexto, spotify_comando)
     except Exception:
         _r160i = None
     if _r160i:
@@ -8560,6 +8578,21 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # fora de escopo retorna None e o fluxo segue.
     # Mnemosine 301c9593 v159: 67-74,76,78-80,100 so com referencia
     # explicita, antes da v158 (mesmo estado; 66/75/77/99 sao dela).
+    # Mnemosine v160/v159/v158 (pilha v162, mesmo estado, gate
+    # memoria_ok): memoria aplicada 66-80 + 99/100 sem loop.
+    for _nome_mn, _fn_mn in (
+            ("zeus_rota_v160_mnemosine", "responder_v160"),
+            ("zeus_rota_v159_mnemosine", "responder_v159"),
+            ("zeus_rota_v158_mnemosine", "responder_v158")):
+        _mn = _v156_import(_nome_mn)
+        if _mn is not None and _gate159.get("memoria_ok"):
+            try:
+                _rmn = getattr(_mn, _fn_mn)(t, contexto,
+                                            agora=_agora_sp())
+            except Exception:
+                _rmn = None
+            if _rmn:
+                return _rmn
     # Iris v158 campos completos/fila nomeada antes da v157
     try:
         _r158 = None if _gate159.get("tipo") == "item_proprio" else _rota_iris_v158(t, contexto, spotify_comando)
@@ -8607,11 +8640,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
                 _r159 = None
             if _r159 and re.search(r"conta|hora|data", str(_r159.get("acao") or "")):
                 return _r159
-    # v165: Mnemosine v157 SO arquivos 51-65. Memoria 66-80/99/100
-    # e da maquina unica no topo; aqui nao captura mais follow-up.
+    # Mnemosine v157 (v162): arquivos 51-65 + memoria 66-80.
     _mn157 = _v156_import("zeus_rota_v157_mnemosine")
-    if _mn157 is not None and (_mn157.detectar_v157(t) or 0) and \
-            51 <= (_mn157.detectar_v157(t) or 0) <= 65:
+    if _mn157 is not None and _gate159.get("memoria_ok"):
         try:
             import tempfile as _tf157
             _r157 = _mn157.responder_v157(
@@ -8628,7 +8659,16 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
                         "aprendeu": False, "final": True}
         if _r157:
             return _r157
-    # v165: sem rota geral de memoria v156 (conta/hora acima).
+    # Hefesto v156 memoria/conta/fila (pilha v162, memoria_ok)
+    _mod156 = _v156_import("zeus_rota_v156")
+    if _mod156 is not None and _gate159.get("memoria_ok"):
+        try:
+            _r156 = _mod156.responder_v156(t, contexto,
+                                           agora=_agora_sp())
+        except Exception:
+            _r156 = None
+        if _r156:
+            return _r156
     if _iris157 is not None and _iris157.classificar(t) == "clima":
         try:
             _r157 = _v156_clima(t)
