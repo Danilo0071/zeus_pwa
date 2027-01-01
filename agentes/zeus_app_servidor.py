@@ -1418,6 +1418,7 @@ def _segmento_spotify(pedido):
     """Um trecho do plano: N melhores X | musica X | artista X."""
     import re as _re
     pedido=(pedido or "").strip(" .,!?")
+    pedido=_re.sub(r"\bgustavo\s+lima\b","gusttavo lima",pedido)
     pedido=_re.sub(r"\balan\s+geladinho\b","alan e aladim",pedido)
     pedido=_re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$","",pedido)
     # Transcricao falada: Jean e Geovani/Giovanna antiga = Gian & Giovani
@@ -8168,7 +8169,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             pendente["validacao"], bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
         return {"resposta": resp, "acao": "spotify_fila_v162",
-                "fonte": "iris", "aprendeu": False, "falar": False}
+                "fonte": "iris", "aprendeu": False, "falar": True,
+                "stream_frases": True,
+                "falar_texto": resp.split("\n")[-1]}
     tipo = iris160.classificar_v162(t)
     if tipo is None:
         return None
@@ -8216,11 +8219,15 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "validacao": validacao, "uris": validacao["uris"]}
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
-                    "aprendeu": False, "falar": False}
+                    "aprendeu": False, "falar": True,
+                    "stream_frases": True,
+                    "falar_texto": validacao["resposta"].split("\n")[-1]}
         if validacao["erro"] or not validacao["uris"]:
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
-                    "aprendeu": False, "falar": False}
+                    "aprendeu": False, "falar": True,
+                    "stream_frases": True,
+                    "falar_texto": validacao["resposta"].split("\n")[-1]}
         execucao = {}
         if spotify_comando is not None:
             try:
@@ -8237,7 +8244,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             validacao, bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
         return {"resposta": resp, "acao": "spotify_fila_v162",
-                "fonte": "iris", "aprendeu": False, "falar": False}
+                "fonte": "iris", "aprendeu": False, "falar": True,
+                "stream_frases": True,
+                "falar_texto": resp.split("\n")[-1]}
     try:
         resultados = _buscar_v162(t, contexto)
     except Exception:

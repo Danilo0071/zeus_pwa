@@ -30,6 +30,7 @@ _NUM = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4,
 
 # ---------------------------------------------------------------- Spotify
 _ALIASES = [
+    (r"\bgustavo\s+lima\b", "gusttavo lima"),
     (r"\balan\s+geladinho\b", "alan e aladim"),
     (r"\b(?:jean|gian)\s+(?:e\s+)?(?:geovani|giovani|giovanna)\b", "gian & giovani"),
 ]
@@ -98,6 +99,8 @@ def parse_spotify_longo(texto):
     if m:
         cabeca = n[:m.start()].strip(" .,!?")
         cauda = m.group(1).strip(" .,!?")
+        cauda = re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", cauda)
+        cauda = re.sub(r"\s+(?:pra mim|para mim|por favor)\s*$", "", cauda).strip()
         if "curtid" in cauda:
             depois = {"tipo": "curtidas", "termo": "curtidas", "quantidade": 20}
         elif "pagode antigo" in cauda:
@@ -119,6 +122,7 @@ def parse_spotify_longo(texto):
                    r"umas? \w+ faixas?)", " ", resto)
     resto = re.sub(r"\s+", " ", resto).strip(" .,!?")
     resto = re.sub(r"\s+antigas?$", "", resto).strip()
+    resto = re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", resto).strip()
 
     mm = re.match(r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|"
                   r"cinco|seis|sete|oito|nove|dez)\s+melhores\s+"

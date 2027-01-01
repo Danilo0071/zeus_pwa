@@ -931,7 +931,8 @@ def pedido_resolucao_spotify(plano):
 
 def _artista_exato(pedido, encontrado):
     def norm(s):
-        return re.sub(r"\s+", " ", sem_acento(s).replace("&", "e")).strip()
+        n = re.sub(r"\s+", " ", sem_acento(s).replace("&", "e")).strip()
+        return re.sub(r"\bgustavo lima\b", "gusttavo lima", n)
     return bool(pedido) and norm(pedido) == norm(encontrado)
 
 
