@@ -1778,7 +1778,7 @@
         fecharCorrida();
         if(d&&d.reparear){sair('reparear');seguro('pronto-403',function(){reparearUmaVez();});return;}
         if(d&&d.request_state)st.request_state=d.request_state;
-        if(d&&d.final&&d.resposta){if(String(d.versao_servidor||'').indexOf('v163')<0){telemetria('poll_servidor_velho_v163',String(d.versao_servidor||'sem_marcador').slice(0,60));sair('request_closed');return;}if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)||(textoHash&&d.texto_hash&&d.texto_hash!==textoHash)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);return;}entregar(d);return;}
+        if(d&&d.final&&d.resposta){if(String(d.versao_servidor||'').indexOf('v164')<0){telemetria('poll_servidor_velho_v164',String(d.versao_servidor||'sem_marcador').slice(0,60));sair('request_closed');return;}if(d.pedido!==pid||(d.turno&&turno&&d.turno!==turno)||(textoHash&&d.texto_hash&&d.texto_hash!==textoHash)){telemetria('pedido_atrasado_descartado');esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);return;}entregar(d);return;}
         st.ultimoFalha=d?'':'';
         if(d&&(d.request_state==='expired'||d.request_state==='unknown'||d.request_state==='discarded')){sair('request_closed');return;}
         esperarPedido(pid,texto,st,entregar,desistir,turno,textoHash);
@@ -1856,7 +1856,7 @@
         if(r.status===403){window.__zeusFixConversa403=true;
           if(!modoStreamlit())seguro('conversa-403',function(){reparearUmaVez();});
           return {erro403:true};}
-        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(j.final!==false&&window.__zeusVersaoServidor.indexOf('v163')<0){telemetria('servidor_velho_v163',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
+        return r.ok?r.json().then(function(j){if(j&&typeof j==='object'){j._turno=turno;window.__zeusVersaoServidor=String(j.versao_servidor||'');if(j.final!==false&&window.__zeusVersaoServidor.indexOf('v164')<0){telemetria('servidor_velho_v164',window.__zeusVersaoServidor.slice(0,60)||'sem_marcador');return {erroServidorVelho:true,versao_servidor:window.__zeusVersaoServidor};}}return j;}):(telemetria('rota_direta_v153_ausente',String(r.status)),null);})
       .catch(function(){if(timer)clearTimeout(timer);return null;});
     var tetoP=new Promise(function(res){setTimeout(function(){res(null);},teto+700);});
     return Promise.race([busca,tetoP]); /* nunca pendura a conversa */
@@ -2166,7 +2166,9 @@
        generica do servidor/previa. Grok nao localizado: nao inventa. */
     var nRoteia=semAcento(texto);
     var ehCod141=ehCodigo(texto); /* v141 codigo vai direto ao servidor/sandbox */
-    if(!ehCod141&&/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(nRoteia)){
+    /* Iris v164: data local so pergunta pura; 86 clima/moto e 88
+       hora/Natal vao ao servidor (v163 viravam so data). */
+    if(!ehCod141&&/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(nRoteia)&&!/clima|chuva|moto|fim de semana|belo horizonte|que horas|horas sao|natal|compara|temperatura/.test(nRoteia)){
       var respData='Hoje é '+new Date().toLocaleDateString('pt-BR',
         {weekday:'long',day:'numeric',month:'long',year:'numeric'})+', Danilo.';
       bolha('zeus',respData); falarJarvis(respData); status('te esperando'); return;
@@ -2211,8 +2213,13 @@
       var resp='Dá '+fmtCalc(calc)+', Danilo. Conta fechada, sem drama.';
       bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
-    if(!ehCod141&&intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
-    if(!ehCod141&&ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
+    /* Iris v164: Spotify composto (81-84 melhores/curtidas/
+       original/fila/confirmar/depois/generos) vai a conversa pro
+       servidor resolver fila nomeada sem tocar; /comando direto
+       so comando simples (pausa/proxima/volume). */
+    var spotifyComposto164=/melhores|curtidas|original|fila|confirma|depois|flash dance|rock nacional|sertanejo antigo|pagode antigo|alan e aladim|raca negra|gian e giovani|jean e geovani|treinar/.test(nRoteia);
+    if(!ehCod141&&!spotifyComposto164&&intencaoSentido(texto).tipo==='musica'&&!ehSpotify(texto)){telemetria('intent_musica_sentido');comandoSpotify(texto);return;}
+    if(!ehCod141&&!spotifyComposto164&&ehSpotify(texto)){telemetria('intent_spotify');comandoSpotify(texto);return;} spotifySilencioAte=0;window.__zeusSpotifySilencioAte=0;
     /* v23: resposta em texto SEM fala (pickVoice nulo -> clipe 404 ->
        silencio). Vigia a bolha nova do Zeus e fala via Jarvis se a
        previa nao falar; dedupe do tocarTts evita voz dobrada. */
