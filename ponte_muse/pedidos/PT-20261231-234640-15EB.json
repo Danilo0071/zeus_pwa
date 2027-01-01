@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20261231-234640-15EB",
+  "criado_em": "2026-12-31T23:46:40-03:00",
+  "criado_ts": 1798771600.978683,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada STRKUSDT #17 1798771600",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, STRKUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0767 vol 1.34x funding +0.0050% RRliq 2.21x (vaga trocada de UNIUSDT)",
+  "dados": {
+    "simbolo": "STRKUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.0767,
+    "qtd": 3092.2,
+    "margem_usdt": 118.5859,
+    "score": -3,
+    "limiar": null,
+    "stop_pct": 1.89,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0767 vol 1.34x funding +0.0050% RRliq 2.21x (vaga trocada de UNIUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798771600,
+    "seq": 17
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
