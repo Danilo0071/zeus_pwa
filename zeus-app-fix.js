@@ -392,7 +392,25 @@
           chat.appendChild(img);chat.scrollTop=chat.scrollHeight;}
       }catch(_){}
       if(input)input.value='';
-      rotear(legenda+' [foto anexada na conversa: '+f.name+']');
+      /* conversa4: bytes de verdade (antes so o nome ia e o Zeus
+         nao via a foto). Reduz p/ <=1024px jpeg e manda no
+         contexto da proxima conversa-direta. */
+      var enviarFoto=function(b64,mime){
+        window.__zeusFotoPendente={nome:f.name,mime:mime||'image/jpeg',base64:b64};
+        rotear(legenda+' [foto anexada na conversa: '+f.name+']');};
+      try{
+        var img=new Image(), url2=URL.createObjectURL(f);
+        img.onload=function(){
+          try{var esc=Math.min(1,1024/Math.max(img.width,img.height));
+            var cv=document.createElement('canvas');
+            cv.width=Math.round(img.width*esc); cv.height=Math.round(img.height*esc);
+            cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+            enviarFoto(cv.toDataURL('image/jpeg',0.82).split(',')[1],'image/jpeg');
+          }catch(_){enviarFoto('','');}
+          URL.revokeObjectURL(url2);};
+        img.onerror=function(){enviarFoto('','');};
+        img.src=url2;
+      }catch(_){enviarFoto('','');}
       arq.value='';
     });
   });
@@ -1922,6 +1940,7 @@
     var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},teto):null;
     var turno=turnoFixo||novoTurnoId(); /* retry reusa o turno: servidor dedupe por turno, sem 2o pedido atrasado */
     telemetria('rota_direta_chamada_v153',ehCodigo(texto)?'codigo':'conversa');
+    var _fotoUsada=window.__zeusFotoPendente; window.__zeusFotoPendente=null;
     var busca=fetch(url()+'/conversa-direta',{method:'POST',
       headers:{'Content-Type':'application/json','X-Zeus-Token':token(),
         'X-Zeus-Interaction-Id':iid,'X-Zeus-Rapido':'1',
@@ -1930,6 +1949,7 @@
       body:JSON.stringify({texto:texto,interaction_id:iid,contexto:Object.assign({
         topico:(Date.now()-ultimoTopicoTs<180000)?ultimoTopico:'',
         clarificacao:clarificacaoServidor||null,
+        foto:(_fotoUsada&&_fotoUsada.base64)?_fotoUsada:null,
         ultimas:historicoCurto},contextoExtra||{})})})
       .then(function(r){if(timer)clearTimeout(timer);
         if(r.status===429){telemetria('conversa_429_v159');return {erro429:true};}
