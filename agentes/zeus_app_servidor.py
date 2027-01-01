@@ -6739,7 +6739,12 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     if atalho is not None:
         atalho["final"] = True
         return atalho
-    existente = None if _pesq_longo else _pedido_existente(owner, conversa_id, texto)
+    # conversa11: pedido de ferramenta/lista nao repete resposta
+    # antiga (recusa/parcial com estado velho); executa de novo.
+    _dono_ferr = bool(_plano_spotify_composto(texto)) or bool(
+        re.search(r"\b(toca|tocar|spotify|curtidas|lista)\b",
+                  _sem_acento(texto or "")))
+    existente = None if (_pesq_longo or _dono_ferr) else _pedido_existente(owner, conversa_id, texto)
     if existente is not None:
         _pid_ex, _estado_ex, _res_ex = existente
         if _estado_ex == "completo" and _res_ex:
@@ -10049,7 +10054,11 @@ def _entender_proc_impl(*args, **kwargs):
         except Exception:
             _ic136 = lambda t: False
     try:
-        cache = None if (_ic136(texto) or _pedido_pesquisa_longo(texto)) else _proc_buscar(texto)  # v146 original nao reaproveita ficha velha
+        _dono_ferr_c = bool(_plano_spotify_composto(texto)) or bool(
+            re.search(r"\b(toca|tocar|spotify|curtidas|lista)\b",
+                      _sem_acento(texto or "")))
+        cache = None if (_ic136(texto) or _pedido_pesquisa_longo(texto)
+                         or _dono_ferr_c) else _proc_buscar(texto)  # v146/conversa11: cache nunca antes da ferramenta
     except Exception:
         cache = None
     if cache:

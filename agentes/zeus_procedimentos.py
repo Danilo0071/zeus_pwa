@@ -127,6 +127,13 @@ _ERRO = (
     "tenta de novo", "pede de novo", "fontes nao responderam",
     "nao vou inventar", "ainda pensando", "muita coisa ao mesmo tempo",
     "deu erro ao pensar",
+    # conversa11: recusa/sem-ferramenta do LLM nunca vira ficha
+    # (v191-v194: "nao tenho como controlar seu player" aprendeu e
+    # o cache repetia a recusa antes da ferramenta Spotify).
+    "nao tenho como controlar", "nao tenho ferramenta",
+    "nao consigo controlar", "nao consigo tocar",
+    "nao tenho acesso ao spotify", "abre o spotify",
+    "abra o spotify", "aperta play", "aperte play",
 )
 _FONTES_VIVAS = set(
     "clima tempo cotacao preco noticia noticias saldo posicao placar "
@@ -173,6 +180,20 @@ def _conceitual(texto):
     return any(k in n for k in (
         "o que e", "o que sao", "como funciona", "diferenca entre",
         "significa", "conceito de", "para que serve", "o que significa"))
+
+
+def _pedido_ferramenta(texto):
+    """Acao executavel (musica/lista): dono e a ferramenta/estado,
+    nunca ficha/cache de resposta (estado muda: aparelho, lista).
+    Conceito sobre o tema ("o que e o Spotify") segue cacheavel."""
+    if _conceitual(texto):
+        return False
+    n = _sem_acento(texto)
+    return bool(re.search(
+        r"\b(toca|tocar|coloca|poe|bota|solta|pausa|pausar|"
+        r"continua|continuar|proxima|anterior|curtidas|spotify|"
+        r"lista|anota|anotar)\b", n)
+        or "o que falta" in n)
 
 
 def _volatil(texto):
@@ -566,7 +587,8 @@ def _recusavel(texto, resp, fonte):
             or '"intencao"' in resp or '"tool"' in resp
             or '"args"' in resp or any(e in n for e in _ERRO)
             or str(fonte or "").lower() in _FONTES_VIVAS
-            or _volatil(texto) or not _seguro(texto)
+            or _volatil(texto) or _pedido_ferramenta(texto)
+            or not _seguro(texto)
             or not _seguro(resp) or not _nucleo(texto))
 
 
@@ -658,8 +680,9 @@ def _adaptar(ficha, texto):
 def buscar(texto, limiar=0.75):
     inicio = time.monotonic()
     alvo = _nucleo(texto)
-    if not alvo or not _seguro(texto) or _volatil(texto):
-        return None
+    if not alvo or not _seguro(texto) or _volatil(texto) \
+            or _pedido_ferramenta(texto):
+        return None  # conversa11: ferramenta antes do cache
     ent_pedido = entidades(texto)
     numeros_pedido = set(re.findall(r"\d+(?:[.,]\d+)?", str(texto or "")))
     agora = int(time.time())
@@ -687,6 +710,17 @@ def buscar(texto, limiar=0.75):
         for ficha in candidatas:
             _normalizar(ficha)
             if ficha.get("status") != "ativa":
+                continue
+            _resp_f = _sem_acento(ficha.get("resposta_base")
+                                  or ficha.get("resposta") or "")
+            if any(e in _resp_f for e in _ERRO):
+                # conversa11: ficha envenenada rebaixa sozinha,
+                # sem apagar memoria boa nem responder a recusa.
+                ficha["status"] = "rebaixada"
+                ficha.setdefault("metricas", {})["erros"] = \
+                    int(ficha["metricas"].get("erros") or 0) + 1
+                _METRICAS["fichas_rebaixadas"] += 1
+                _salvar()
                 continue
             if int((ficha.get("volatilidade") or {}).get("expira_em")
                    or 0) < agora:
