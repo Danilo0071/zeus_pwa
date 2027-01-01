@@ -2185,9 +2185,9 @@
   window.__zeusFixExecutarConector=executarConector;
   var clarificacaoPendente=null;
   var clarificacaoServidor=null; /* v83 pergunta curta do servidor; resposta volta com contexto */
-  function rotear(texto){
+  function rotear(texto,_jaNaFila){
     liberarAudio(); desbloquearPlayer(); /* v52 comando do Danilo libera voz; sem depender de pointerdown capturado */
-    bolha('me',texto);
+    if(!_jaNaFila)bolha('me',texto); /* v190 fila: ja bolhou/registrou ao enfileirar */
     /* v62 Claudio: correcao vira vocabulario pessoal, nao executa o erro */
     var aprendido=ehCodigo(texto)?null:aprenderCorrecao(texto); /* v136 */
     if(aprendido&&/\bnao\b.*\b(eu disse|e|era)\b|\bcorrige\b/i.test(semAcento(texto))){
@@ -2368,7 +2368,7 @@
           window.__zeusTest.respondTo(texto);
       });
     };
-    registrarTroca('danilo',texto);
+    if(!_jaNaFila)registrarTroca('danilo',texto); /* v190 duplicata quebrava replay lista/fila */
     var tipo65=intencaoSentido(texto).tipo;
     var executavel=!ehCodigo(texto)&&(tipo65==='noticia'||tipo65==='busca'||tipo65==='foto');
     if(executavel&&!pareado()){
@@ -2384,7 +2384,7 @@
       var _finalizou=false;
       function finalizarConversa(){if(_finalizou)return;_finalizou=true;try{clearTimeout(_watchdog);}catch(e){} _conversaOcupada=false;
         status('te esperando');
-        var prox=_filaConversa.shift();if(prox)setTimeout(function(){rotear(prox);},50);}
+        var prox=_filaConversa.shift();if(prox)setTimeout(function(){rotear(prox,true);},50);}
       var _watchdog=setTimeout(function(){if(!_finalizou){telemetria('conversa_watchdog_v159');finalizarConversa();}},200000); /* v158 > teto POST+poll+retry: watchdog nao solta fila com poll vivo (resposta atrasada na pergunta seguinte) */
       /* v104 primeiro som rapido: pede com prazo curto. Atalho local
          volta final=true na hora; cadeia longa devolve final=false +

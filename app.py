@@ -11449,17 +11449,29 @@ def _zf_spotify_executar_fila_v158(arg):
         # primeira em aparelho que ignora o resto; toca a primeira
         # e enfileira as outras uma a uma (add_to_queue).
         _zf_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris[:1])
-        enfileiradas = 1
-        try:
-            for _u in uris[1:]:
-                sp.add_to_queue(_u, device_id=ativo)
-                enfileiradas += 1
-        except Exception:
+        # v190: espera a primeira faixa assumir antes de enfileirar
+        # (add_to_queue na corrida era apagado pela troca de contexto)
+        # e cada item tenta 2x sozinho; falha no meio NAO reinicia a
+        # lista inteira (restart tocava so a primeira de novo =
+        # parcial reportado como total).
+        import time as _t190
+        for _ in range(10):
             try:
-                _zf_spotify_tentar(sp.start_playback, device_id=ativo, uris=uris)
-                enfileiradas = len(uris)
+                _pb = sp.current_playback()
+                if ((_pb or {}).get("item") or {}).get("uri") == uris[0]:
+                    break
             except Exception:
                 pass
+            _t190.sleep(0.3)
+        enfileiradas = 1
+        for _u in uris[1:]:
+            for _tent in range(2):
+                try:
+                    sp.add_to_queue(_u, device_id=ativo)
+                    enfileiradas += 1
+                    break
+                except Exception:
+                    _t190.sleep(0.4)
         artista = ""
         try:
             pb = sp.current_playback()
@@ -11467,6 +11479,9 @@ def _zf_spotify_executar_fila_v158(arg):
             if faixa.get("uri") == uris[0]:
                 artista = ", ".join(x.get("name") or ""
                                     for x in (faixa.get("artists") or []))
+                if enfileiradas < len(uris):
+                    artista += " (fila parcial: %d de %d enfileiradas)" % (
+                        enfileiradas, len(uris))
         except Exception:
             pass
         return _json158.dumps({"tocou": True, "artista": artista,
