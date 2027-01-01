@@ -6504,6 +6504,14 @@ _PRAZO_PEDIDO_S = 180.0  # v156 pedido longo nao expira antes do poll
 _PEDIDOS = {}
 _PEDIDOS_GATE = threading.Lock()
 _CONVERSA_SERIAL = threading.Lock()
+# conversa14 (v197 fila pulou ordem, lista/TV parcial): a fila
+# Spotify rodava em thread FORA da serial e sem dono de sequencia:
+# pedido seguinte (lista) executava e respondia ANTES da fila, e o
+# historico dele nao via a resposta fila/TV. Dono unico: sequencia
+# FIFO por owner+conversa; worker so executa na sua vez, e o
+# historico do turno seguinte recebe as respostas ja concluidas.
+_SEQ_POR_CONVERSA = {}
+_SEQ_GATE = threading.Lock()
 
 
 def _podar_pedidos(agora=None):
@@ -6540,14 +6548,94 @@ def _pedido_novo(owner="", conversa_id="", texto=None):
         return existente[0]
     import uuid
     pid = uuid.uuid4().hex[:16]
+    conv = str(conversa_id or "").strip()[:64]
     with _PEDIDOS_GATE:
         _podar_pedidos()
+        seq = None
+        if conv:
+            with _SEQ_GATE:
+                chave = (str(owner or ""), conv)
+                fila_seq = _SEQ_POR_CONVERSA.setdefault(
+                    chave, {"prox": 0, "vez": 0})
+                seq = fila_seq["prox"]; fila_seq["prox"] += 1
         _PEDIDOS[pid] = {"estado": "pendente", "resultado": None,
                          "owner": str(owner or ""),
-                         "conversa_id": str(conversa_id or "").strip()[:64],
+                         "conversa_id": conv,
+                         "texto": str(texto or ""),
+                         "seq": seq,
                          "texto_hash": _chave_conversa(texto)[0] if texto else None,
                          "ts": time.time()}
     return pid
+
+
+def _sequencia_esperar(pid):
+    """Bloqueia o worker ate ser a vez deste pedido na conversa."""
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid) or {}
+        seq, conv = item.get("seq"), item.get("conversa_id") or ""
+        owner = item.get("owner") or ""
+    if seq is None or not conv:
+        return
+    while True:
+        with _SEQ_GATE:
+            vez = (_SEQ_POR_CONVERSA.get((owner, conv)) or {}).get("vez", seq)
+        if vez >= seq:
+            return
+        time.sleep(0.02)
+
+
+def _sequencia_avancar(pid):
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid) or {}
+        seq, conv = item.get("seq"), item.get("conversa_id") or ""
+        owner = item.get("owner") or ""
+    if seq is None or not conv:
+        return
+    with _SEQ_GATE:
+        fila_seq = _SEQ_POR_CONVERSA.get((owner, conv))
+        if fila_seq and fila_seq["vez"] == seq:
+            fila_seq["vez"] += 1
+
+
+def _tem_pendente_anterior(owner="", conversa_id="", texto=None):
+    conv = str(conversa_id or "").strip()[:64]
+    if not conv:
+        return False
+    h = _chave_conversa(texto)[0] if texto else None
+    with _PEDIDOS_GATE:
+        _podar_pedidos()
+        return any(
+            str(i.get("owner") or "") == str(owner or "")
+            and str(i.get("conversa_id") or "") == conv
+            and i.get("estado") == "pendente"
+            and i.get("texto_hash") != h
+            for i in _PEDIDOS.values())
+
+
+def _contexto_com_respostas_anteriores(pid, contexto):
+    """Historico do turno recebe respostas concluidas antes dele
+    (fila/TV) que o snapshot do cliente ainda nao tinha."""
+    with _PEDIDOS_GATE:
+        item = _PEDIDOS.get(pid) or {}
+        seq, conv = item.get("seq"), item.get("conversa_id") or ""
+        owner = item.get("owner") or ""
+        anteriores = [dict(i) for i in _PEDIDOS.values()
+                      if str(i.get("owner") or "") == owner
+                      and str(i.get("conversa_id") or "") == conv
+                      and i.get("estado") == "completo"
+                      and seq is not None
+                      and (i.get("seq") is not None and i["seq"] < seq)]
+    if not anteriores:
+        return contexto
+    ctx = dict(contexto or {})
+    hist = list(ctx.get("historico") or ctx.get("ultimas") or [])
+    textos = {str(h.get("texto") or "") for h in hist if isinstance(h, dict)}
+    for i in sorted(anteriores, key=lambda x: x["seq"]):
+        resp = str((i.get("resultado") or {}).get("resposta") or "")
+        if resp and resp not in textos:
+            hist.append({"de": "zeus", "texto": resp})
+    ctx["historico"] = hist
+    return ctx
 
 
 def _pedido_concluir(pid, resultado, texto=None):
@@ -6562,7 +6650,8 @@ def _pedido_concluir(pid, resultado, texto=None):
             item.update(estado="descartado", ts=time.time())
             return False
         item.update(estado="completo", resultado=resultado, ts=time.time())
-        return True
+    _sequencia_avancar(pid)
+    return True
 
 
 def _pedido_do_dono(pid, owner="", conversa=""):
@@ -6621,7 +6710,8 @@ def pedido_descartar(pid, owner="", conversa=""):
             return False
         if item.get("estado") == "pendente":
             item.update(estado="descartado", ts=time.time())
-        return True
+    _sequencia_avancar(pid)
+    return True
 
 
 def _atalho_v104(texto, contexto=None, spotify_comando=None):
@@ -6672,16 +6762,19 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     (final=False) + pedido; a resposta completa sai em pedido_pronto().
     Falha na thread vira texto honesto, nunca tela muda."""
     prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
+    # conversa14: turno novo com anterior pendente na mesma conversa
+    # nao pula a ordem por atalho sincrono; entra na sequencia.
+    _pular_atalhos = _tem_pendente_anterior(owner, conversa_id, texto)
     _pesq_longo = _pedido_pesquisa_longo(texto)
     # Danilo 30/12 21:01: clima falado caia em "servidor nao respondeu".
     # Clima e ferramenta deterministica (Open-Meteo, cache 10min): roda
     # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
-    _conceitual_direta = None if _pesq_longo else _resposta_conceitual_direta(texto)
+    _conceitual_direta = None if (_pesq_longo or _pular_atalhos) else _resposta_conceitual_direta(texto)
     if _conceitual_direta is not None:
         return _conceitual_direta
     _n_clima = _sem_acento(texto or "")
     _conceitual = _conhecimento_geral(texto) or any(w in _n_clima for w in ("diferenca entre","o que e clima","o que e tempo","significa clima","mesma temperatura"))
-    if not _pesq_longo and not _conceitual and any(w in _n_clima for w in ("clima", "temperatura", "previsao",
+    if not _pesq_longo and not _pular_atalhos and not _conceitual and any(w in _n_clima for w in ("clima", "temperatura", "previsao",
                                    "vai chover", "sensacao termica",
                                    "ta calor", "ta quente", "ta frio",
                                    "faz calor", "faz frio", "quantos graus",
@@ -6720,7 +6813,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         return {"resposta": ("Nao conferi o clima agora, Danilo. "
                              "Pede de novo que eu tento outra vez."),
                 "acao": "clima_erro", "fonte": "clima", "final": True}
-    _saude = _saude_geral(texto)
+    _saude = None if _pular_atalhos else _saude_geral(texto)
     if _saude is not None:
         if _saude.get("resposta"):
             return _saude
@@ -6752,8 +6845,10 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
                                  texto=texto)
         _caixa_fila = {}
         def _rodar_fila():
+            _sequencia_esperar(_pid_fila)
+            _ctx_fila = _contexto_com_respostas_anteriores(_pid_fila, contexto)
             try:
-                _caixa_fila["r"] = _fila_spotify_dono_unico(texto, contexto, spotify_comando)
+                _caixa_fila["r"] = _fila_spotify_dono_unico(texto, _ctx_fila, spotify_comando)
             except Exception as _e_fila:
                 _caixa_fila["r"] = {
                     "resposta": ("Nao consegui montar essa fila no "
@@ -6781,7 +6876,7 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             "texto_hash": _chave_conversa(texto)[0]})
     # Atalho local tratava "nao inventa/nao altera" (restricao do
     # pedido longo) como negacao e recusava pesquisar (1,6,8,17,18).
-    atalho = None if _pesq_longo else _atalho_v104(texto, contexto, spotify_comando)
+    atalho = None if (_pesq_longo or _pular_atalhos) else _atalho_v104(texto, contexto, spotify_comando)
     if atalho is not None:
         atalho["final"] = True
         return atalho
@@ -6807,10 +6902,11 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         try:
             # Serial estrito: uma conversa por vez no servidor; a
             # resposta de uma pergunta nunca termina dentro da outra.
+            _sequencia_esperar(pid)
             with _CONVERSA_SERIAL:
                 caixa["r"] = entender_e_executar(
-                    texto, contexto, spotify_comando,
-                    interaction_id=interaction_id)
+                    texto, _contexto_com_respostas_anteriores(pid, contexto),
+                    spotify_comando, interaction_id=interaction_id)
         except Exception as e:
             print("[zeus-app] conversa falhou: %s" % str(e)[:200], flush=True)
             caixa["r"] = {"resposta": ("Parei numa etapa aqui, Danilo: "
@@ -9480,10 +9576,11 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
     caixa = {}
 
     def _rodar():
+        _sequencia_esperar(pid)
         try:
             caixa["r"] = _rota_direta_v153(
-                texto, contexto, spotify_comando,
-                interaction_id=interaction_id)
+                texto, _contexto_com_respostas_anteriores(pid, contexto),
+                spotify_comando, interaction_id=interaction_id)
         except Exception as e:
             print("[zeus-app v156] direta falhou: %s" % str(e)[:200],
                   flush=True)
