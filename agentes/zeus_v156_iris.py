@@ -43,6 +43,12 @@ _CONDICOES = [
     (r",?\s*so toca depois que eu confirmar[^,.]*", "confirmar_antes_tocar"),
     (r",?\s*me diz quais[^,.]*", "listar_faixas"),
     (r",?\s*me mostra a ordem[^,.]*", "listar_faixas"),
+    # conversa Danilo: "nao toca nada, so confirma a ordem X depois Y"
+    # nao tocava nem confirmava: vira confirmar antes, sai do termo.
+    (r"^\s*(?:nao toca nada|sem tocar(?: nada)?|nao toca ainda)"
+     r"[, ]*(?:so )?(?:me )?confirma (?:a )?ordem\s*(?:de|:)?\s*",
+     "confirmar_antes_tocar"),
+    (r",?\s*(?:so )?confirma (?:a )?ordem[^,.]*", "confirmar_fila"),
 ]
 
 
@@ -95,9 +101,11 @@ def parse_spotify_longo(texto):
     n, flags = _limpar_condicoes(n)
     if not n:
         return None
+    # "antiga" do Danilo = original de estudio da epoca (Raca Negra so
+    # originais, Gian & Giovani antiga), nao termo de busca nem ao vivo.
     so_original = bool(re.search(
         r"so (?:musica )?original|versao original|nada de (?:versao )?ao vivo|"
-        r"sem (?:ao vivo|participacao|feat)", n))
+        r"sem (?:ao vivo|participacao|feat)|\bantigas?\b|\bantigos\b", n))
     if so_original:
         flags.add("so_original")
 
@@ -139,28 +147,40 @@ def parse_spotify_longo(texto):
             depois_lista.append({"tipo": "genero", "termo": "pagode antigo",
                                  "rotulo": "pagode antigo", "quantidade": 10})
         else:
+            antiga_c = bool(re.search(r"\bantigas?\b|\bantigos\b", cauda))
+            cauda = re.sub(r"\s*\bantigas?\b|\s*\bantigos\b", "", cauda)
             qtd_c, termo_c = 5, limpar_termo_spotify(cauda)
             mu = re.match(r"^(?:uma?|1)\s+(?:musica\s+)?(?:do|da|de)\s+(.+)$", termo_c)
             if mu:
                 qtd_c, termo_c = 1, mu.group(1).strip()
             if termo_c:
-                depois_lista.append({"tipo": "artista", "termo": termo_c,
-                                     "quantidade": qtd_c})
+                trecho_c = {"tipo": "artista", "termo": termo_c,
+                            "quantidade": qtd_c}
+                if antiga_c:
+                    trecho_c["filtro"] = "original_estudio"
+                depois_lista.append(trecho_c)
     depois = depois_lista[0] if depois_lista else None
 
     # Cabeca: verbo em qualquer posicao inicial comum + resto.
     mv = re.match(r"^(?:eu\s+)?(?:quero\s+(?:ouvir|escutar)|coloca|toca|poe|"
                   r"bota|solta|monta)\s+(?:pra mim\s+|para mim\s+)?(.+)$", cabeca)
     if not mv:
-        return None
-    resto = mv.group(1).strip(" .,!?")
+        # "nao toca nada, so confirma a ordem X depois Y": a condicao
+        # tirou o verbo; cabeca e o primeiro artista da ordem.
+        if flags & {"confirmar_antes_tocar", "confirmar_fila"} and cabeca:
+            resto = cabeca
+        else:
+            return None
+    else:
+        resto = mv.group(1).strip(" .,!?")
     # Remove qualificadores que nao sao termo de busca.
     resto = re.sub(r",?\s*(?:aquela dupla sertaneja|dupla sertaneja|"
                    r"nao confunde com[^,]*|so musica original|"
                    r"nada de versao ao vivo com participacao|"
                    r"umas? \w+ faixas?)", " ", resto)
     resto = re.sub(r"\s+", " ", resto).strip(" .,!?")
-    resto = re.sub(r"\s+antigas?$", "", resto).strip()
+    resto = re.sub(r"\s*\bantigas?\b|\s*\bantigos\b", "", resto)
+    resto = re.sub(r"\s+", " ", resto).strip(" .,!?")
     resto = limpar_termo_spotify(resto)
 
     resto = re.sub(r"\s+ai$", "", resto).strip()

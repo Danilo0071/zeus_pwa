@@ -42,6 +42,7 @@ _DOMINIOS = [
     ("seguranca", r"\b(golpe|codigo de verificacao|investimento que promete|dobrar o dinheiro|sinais de golpe|link (?:suspeito|estranho|de golpe))\b"),
     ("hora", r"\b(que horas|dia da semana|quantos dias faltam|data de hoje)\b"),
     ("conversa", r"\b(explica|entender|o que voce acha|opiniao|conversa|historia)\b"),
+    ("foto", r"\b(foto|imagem|print|retrato|selfie)\b.*\b(melhore|melhorar|anexei|mandei|enviando|nitidez|barriga|boca|reflexo)\b|\b(anexei|mandei|segue) (a |essa |esta )?(foto|imagem)\b"),
 ]
 
 _CONTINUACAO = [
@@ -52,6 +53,9 @@ _CONTINUACAO = [
     # seguir nao e repetir: vai ao LLM COM contexto (resposta_continuacao
     # devolve None), nunca inventa continuacao sem historico.
     ("seguir", r"^\s*(zeus[, ]*)?(continua|e depois|e ai|o que mais|segue|vai la)\b"),
+    # "e se isso acontecer na terca, so a diferenca": continuacao com
+    # contexto, nao pergunta nova nem repetir a previsao anterior.
+    ("seguir", r"^\s*(zeus[, ]*)?(e se|e (na|no|quando|se)|so a diferenca|e nesse caso)\b"),
 ]
 
 def _historico(contexto):
@@ -107,7 +111,8 @@ def decompor(texto, contexto=None):
                 "excecoes": [], "restricoes": [], "referencias": [],
                 "referencias_resolvidas": {}, "negacoes": [], "pulos": [],
                 "regras": [], "topico_contexto": "",
-                "continuacao": "", "correcao": "", "ensinar": False,
+                "continuacao": "", "correcao": "", "pagar_apagar": "",
+                "ensinar": False,
                 "recuperar": False, "pergunta_embutida": "", "longa": False}
     # intencoes na ordem em que aparecem na frase (multi-intencao)
     achadas = []
@@ -166,11 +171,25 @@ def decompor(texto, contexto=None):
     m = re.search(
         r"\b(mudei de ideia|corrijo|correcao|na verdade|espera[, ]|pera[i ]|"
         r"melhor\s*:|troca .{2,50}? por|troca (?:a|o|para)|em vez de|"
-        r"nao e .{2,40},? e|nao .{2,40}, (?:e|quero|toca|busca|faz))\b[^.;]{0,90}", n)
+        r"nao e .{2,40},? e|nao .{2,40}, (?:e|quero|toca|busca|faz)|"
+        r"^nao[, ]+(?:e|vai ser|fica) |corrige[, :]|"
+        r"(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)[, ]+nao "
+        r"(?:segunda|terca|quarta|quinta|sexta|sabado|domingo))\b[^.;]{0,90}", n)
     if m:
         correcao = m.group(0).strip()
     ensinar = bool(regras) or bool(re.search(r"\b(vou te ensinar|te ensino|guarda (?:isso|que|uma|o|a|essa regra)|lembra que|aprende com|aprende um|eu prefiro)\b", n))
-    recuperar = bool(re.search(r"\b(o que (?:faltava|voce guardou)|lembra do|usa o nome|sem eu repetir|com outras palavras|releia o que|le de volta)\b", n))
+    recuperar = bool(re.search(r"\b(o que (?:faltava|voce guardou)|lembra do|usa o nome|sem eu repetir|com outras palavras|releia o que|le de volta|segundo caso|primeiro caso|terceiro caso|qual (?:era|foi) (?:o|a)|o que eu (?:te )?(?:falei|pedi|disse)|eu te falei)\b", n))
+    # pagar != apagar (transcricao confunde): objeto decide; pronome
+    # sozinho clarifica o VERBO, nunca executa nenhum dos dois.
+    pagar_apagar = ""
+    if re.search(r"\b(paga|pagar|pagando|paguei)\b", n) and re.search(
+            r"\b(conta|boleto|pix|alianca|aliancas|cartao|fatura|aluguel|"
+            r"parcela|divida|valor|reais|\d)\b", n):
+        pagar_apagar = "pagar"
+    elif re.search(r"\b(apaga|apagar|deleta|deletar|exclui|excluir)\b", n):
+        pagar_apagar = "apagar_confirmar"
+    elif re.search(r"\b(paga|pagar|apaga|apagar)\b[^.;]{0,20}\b(isso|aquilo|ele|ela)\b", n):
+        pagar_apagar = "ambiguo_clarificar_verbo"
     # pergunta embutida: ultima clausula interrogativa/imperativa
     clausulas = [c.strip() for c in re.split(r"[.;]", t) if c.strip()]
     pergunta = clausulas[-1] if clausulas else t
@@ -181,6 +200,7 @@ def decompor(texto, contexto=None):
             "negacoes": negacoes, "pulos": pulos, "regras": regras,
             "topico_contexto": topico,
             "continuacao": continuacao, "correcao": correcao,
+            "pagar_apagar": pagar_apagar,
             "ensinar": ensinar, "recuperar": recuperar,
             "pergunta_embutida": pergunta[:300],
             "longa": len(n.split()) >= 18,
@@ -221,7 +241,15 @@ def bloco_prompt(texto, contexto=None):
     if d["ensinar"]:
         linhas.append("- ENSINAR: guarda o procedimento/preferencia e le de volta; nao apaga o que ja aprendeu")
     if d["recuperar"]:
-        linhas.append("- RECUPERAR: usa o guardado sem Danilo repetir; se nao foi dito, diz que nao foi dito")
+        linhas.append("- RECUPERAR: responde SO do contexto recente/guardado deste assunto; nao puxa memoria antiga de outro assunto; se nao foi dito nesta conversa, diz que nao foi dito")
+    if d.get("pagar_apagar") == "pagar":
+        linhas.append("- PAGAR: e pagar conta/valor, NUNCA apagar nada")
+    elif d.get("pagar_apagar") == "apagar_confirmar":
+        linhas.append("- APAGAR: confirma o que e antes de apagar; nao e pagar")
+    elif d.get("pagar_apagar") == "ambiguo_clarificar_verbo":
+        linhas.append("- PAGAR/APAGAR ambiguo: pergunta qual verbo e o que; nao executa nenhum")
+    if "foto" in d["intencoes"]:
+        linhas.append("- FOTO: se a foto nao veio anexada na conversa, pede anexar pelo botao + ao lado de Mensagem; nunca finge que viu a foto")
     linhas.append("- responde o pedido inteiro, todas as intencoes, na ordem; nao para na primeira palavra-chave")
     return "\n".join(linhas)
 
