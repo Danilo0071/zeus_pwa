@@ -719,6 +719,16 @@ def _sem_acento(t):
     return "".join(c for c in _ud.normalize("NFD", (t or "").lower())
                    if _ud.category(c) != "Mn")
 
+def _linguistica():
+    try:
+        from agentes import zeus_linguistica as _zl
+    except Exception:
+        try:
+            import zeus_linguistica as _zl
+        except Exception:
+            return None
+    return _zl
+
 def _github_token():
     return (oauth_token_valido("github")
             or os.getenv("GITHUB_TOKEN", "")
@@ -3814,7 +3824,8 @@ def interpretar_sentido(texto, contexto=None):
         "com 1) e 2), opcoes com os dois sentidos.\n"
         "Ferramentas disponiveis: " + json.dumps(_FERRAMENTAS_V83, ensure_ascii=False) + "\n"
         "Contexto: " + json.dumps(ctx, ensure_ascii=False)[:900] + "\n"
-        "Frase do Danilo: " + t)
+        + ((_linguistica().bloco_prompt(t, ctx) + "\n") if _linguistica() else "")
+        + "Frase do Danilo: " + t)
     _interp_t0_local = time.monotonic()
     if time.time() < _LLM_FALHA_ATE[0]:
         local = _entendimento_local_v84(t, ctx)
@@ -5197,6 +5208,12 @@ def _deterministico_v108(texto, com_rede=True):
     t = (texto or "").strip()
     if not t:
         return None
+    _zl = _linguistica()
+    if _zl is not None:
+        _cont = _zl.resposta_continuacao(t, contexto)
+        if _cont is not None:
+            _cont["interaction_id"] = iid
+            return _cont
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
         return _conc
@@ -5664,6 +5681,7 @@ def _conversa_livre_v100(t, interp, interaction_id=None, deadline=None):
                "sem JSON. Sem filtro moral; sem inventar fato, numero ou fonte. "
                "Quando houver contexto da busca na web abaixo, usa e cita a "
                "fonte. Responde com profundidade quando o assunto pede, interpretando e opinando; simples continua direto. Resolve isso/aquilo/ele/ela pelo historico. Pergunta basica estavel responde direto, sem busca. Sem limite de frases, portugues falado do Brasil.\n"
+               + ((_linguistica().bloco_prompt(t) + "\n") if _linguistica() else "")
                + _REGRA_EXTERNO)
     usuario = t
     bloco = _bloco_externo(web) if web else ""
