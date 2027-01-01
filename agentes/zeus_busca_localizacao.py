@@ -116,7 +116,9 @@ def intencao_busca_local(texto):
         return None
     if re.search(r"^(zeus,?\s*)?(o que e|o que significa|como funciona)\b", t):
         return None
-    precisa = (not cidade) and (proximidade or menor
+    # Cotidiano2: melhor preco de produto (TV) e busca online,
+    # nao pede GPS; localizacao so proximidade/servico local.
+    precisa = (not cidade) and (proximidade
                                  or categoria in ("chaveiro", "guincho",
                                                   "farmacia"))
     return {"categoria": categoria, "precisa_localizacao": bool(precisa),

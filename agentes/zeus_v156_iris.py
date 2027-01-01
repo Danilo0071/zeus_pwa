@@ -192,6 +192,13 @@ def parse_spotify_longo(texto):
                   "quantidade": 5 if so_original else 5}
     else:
         return None
+    # Cotidiano2: "melhores resenha dos amigos" e serie/playlist de
+    # varios artistas, nao artista exato; validacao de melhores
+    # filtrava tudo (artista unico) e fila morria 0 vivo.
+    if trecho.get("tipo") == "melhores" and re.search(
+            r"\bresenha\b", trecho.get("termo") or ""):
+        trecho = dict(trecho, tipo="playlist",
+                      rotulo=trecho.get("termo"))
     if so_original:
         trecho["filtro"] = "original_estudio"
     trechos = [trecho] + depois_lista

@@ -5304,11 +5304,16 @@ def _pergunta_status_trade(texto):
     n = _sem_acento(texto or "")
     if _re.search(r"\b(o que e|o que significa|como funciona|explica|diferenca)\b", n):
         return False
+    # Cotidiano2: Vagalume contem "vaga" e aluguel/melhor preco
+    # caia no painel trade. Busca local nunca e status trade.
+    if _re.search(r"\b(aluguel|alugueis|alugar|vagalume|betania|"
+                  r"melhor preco|menor preco|mais barato|mais barata)\b", n):
+        return False
     return bool(_re.search(
         r"(por ?que nao (entrou|entra|ta operando|esta operando)|"
         r"qual (o |meu )?saldo|meu saldo|saldo (hoje|agora|atual)|"
         r"posicoes? abertas?|tem posicao|alguma posicao|"
-        r"posicao armada|plano armado|leque|vagas?|"
+        r"posicao armada|plano armado|\bleque\b|\bvagas?\b|"
         r"quantas trades|resultado das (minhas )?trades|"
         r"como (ta|esta) o trade|como (ta|esta) o dinheiro|"
         r"faltam? (pra|para) meta|meta de hoje|rendendo hoje|"
@@ -8566,6 +8571,65 @@ def _rota_iris_v160(t, contexto=None, spotify_comando=None):
 
 
 
+def _rota_cotidiano_local(t, contexto=None):
+    """Cotidiano2: melhor preco/aluguel ANTES de trade/pesquisa
+    generica. Fonte+link obrigatorios; sem URL = honesto."""
+    try:
+        try:
+            from agentes.zeus_busca_localizacao import (
+                intencao_busca_local as _loc_i,
+                texto_busca_local as _loc_t)
+        except Exception:
+            from zeus_busca_localizacao import (
+                intencao_busca_local as _loc_i,
+                texto_busca_local as _loc_t)
+        loc = _loc_i(t)
+    except Exception:
+        return None
+    if not loc or loc.get("categoria") not in (
+            "melhor_preco", "aluguel", "casa_venda"):
+        return None
+    ctx = contexto if isinstance(contexto, dict) else {}
+    coords = None
+    cl = ctx.get("localizacao")
+    if isinstance(cl, dict):
+        try:
+            coords = (float(cl["lat"]), float(cl["lon"]))
+        except Exception:
+            coords = None
+    cidade = (ctx.get("cidade_local") or "").strip() or None
+    if loc.get("precisa_localizacao") and not coords and not cidade \
+            and not loc.get("cidade"):
+        return {"resposta": ("Pra achar perto de onde voce esta agora, "
+                             "Danilo, me libera sua localizacao ai no "
+                             "aparelho. Uso so nesta busca, nao salvo. "
+                             "Se nao quiser, me fala a cidade que eu "
+                             "busco por ela."),
+                "acao": "pedir_localizacao", "fonte": "busca_local",
+                "aprendeu": False, "final": True}
+    try:
+        r = dict(_pesquisa_agente(_loc_t(t, loc, coords, cidade)) or {})
+    except Exception:
+        r = {}
+    resp = str(r.get("resposta") or "").strip()
+    urls = [u for u in ((r.get("dados") or {}).get("urls") or [])
+            if str(u).startswith("http")]
+    if resp and urls and "http" not in resp:
+        resp += "\n\nFontes:\n" + "\n".join(urls[:3])
+    if not resp or not urls or "http" not in resp:
+        resp = ("Busquei, Danilo, mas nao confirmei resultado com "
+                "fonte e link conferiveis agora. Nao vou inventar "
+                "preco, imovel nem link. Tenta de novo em um minuto.")
+    dados = dict(r.get("dados") or {})
+    dados["busca_local"] = {"categoria": loc["categoria"],
+                            "cidade": cidade or loc.get("cidade"),
+                            "bairros": loc.get("bairros") or [],
+                            "preco_max": loc.get("preco_max")}
+    return {"resposta": resp, "acao": "busca_local",
+            "fonte": "busca_local", "aprendeu": False,
+            "final": True, "dados": dados}
+
+
 def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     """Ordem: trade 91/92 leitura, conta/memoria, arquivos 51-65,
     clima/ouro Íris, spotify longo. None = fluxo normal."""
@@ -8573,6 +8637,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if not t:
         return None
     n = _sem_acento(t)
+    _local = _rota_cotidiano_local(t, contexto)
+    if _local:
+        return _local
     # v166 ROLLBACK: base exata v162 (melhor vivo 27/12/6).
     # v163/164/165 regrediram memoria/pesquisa; nenhuma rota de
     # memoria nova. Topo = Hefesto v162 antes do gate, como v162.
