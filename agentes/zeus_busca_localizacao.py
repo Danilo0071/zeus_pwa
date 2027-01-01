@@ -24,7 +24,7 @@ _CATEGORIAS = {
     "chaveiro": ("chaveiro", "chaveiros"),
     "guincho": ("guincho", "guinchos", "reboque"),
     "joalheria_ouro": ("joalheria", "joalherias", "olheira", "olheiras"),
-    "aluguel": ("aluguel", "alugar", "aluga"),
+    "aluguel": ("aluguel", "alugueis", "alugar", "aluga", "alugando"),
     "casa_venda": ("casa a venda", "casas a venda", "casa pra vender",
                    "comprar casa", "casa para comprar"),
     "farmacia": ("farmacia", "farmacias", "drogaria"),
@@ -34,7 +34,15 @@ _PROXIMIDADE = ("proximo", "proximos", "perto", "perto de mim",
                 "onde eu estiver", "onde eu estou", "onde eu to",
                 "minha localizacao", "aqui perto", "na regiao",
                 "mais perto", "de madrugada")
-_MENOR_PRECO = ("menor preco", "mais barato", "mais barata", "preco menor")
+_MENOR_PRECO = ("menor preco", "melhor preco", "mais barato",
+                "mais barata", "preco menor", "onde ta mais barato",
+                "onde esta mais barato")
+# Bairros que Danilo cita (Ipatinga): bairro nao e cidade.
+_BAIRROS_IPATINGA = {"betania": "Betânia", "vagalume": "Vagalume",
+                     "residencial betania": "Residencial Betânia",
+                     "taubas": "Taúbas", "vila celeste": "Vila Celeste",
+                     "itamaraty": "Itamaraty", "av gerasa": "Av. Gerasa",
+                     "avenida gerasa": "Av. Gerasa"}
 _VERBO_BUSCA = ("busca", "buscar", "procura", "procurar", "acha", "achar",
                 "quero", "preciso", "me mostra", "me diz", "onde tem",
                 "onde fica", "varre", "pesquisa", "pesquisar", "trancado",
@@ -77,9 +85,19 @@ def intencao_busca_local(texto):
     if categoria is None and "ouro" in t and any(
             p in t for p in _MENOR_PRECO + ("preco", "comprar", "vender")):
         categoria = "joalheria_ouro"
+    if categoria is None and any(p in t for p in _MENOR_PRECO):
+        # cotidiano: "melhor preco de TV/geladeira" e busca de preco,
+        # nao calculo nem conversa; produto vai no texto enriquecido.
+        categoria = "melhor_preco"
     if not categoria:
         return None
+    bairros = [nome for chave, nome in _BAIRROS_IPATINGA.items()
+               if chave in t]
     cidade = _cidade_citada(texto, t)
+    if cidade in bairros:
+        cidade = None  # "no Betania" e bairro, nao cidade
+    if bairros and not cidade:
+        cidade = "Ipatinga"  # bairros citados sao de Ipatinga (Danilo)
     proximidade = any(p in t for p in _PROXIMIDADE)
     menor = any(p in t for p in _MENOR_PRECO)
     verbo = any(v in t for v in _VERBO_BUSCA)
@@ -87,7 +105,11 @@ def intencao_busca_local(texto):
     m = re.search(r"ate\s+(?:r\$\s*)?(\d[\d.]*)\s*(mil)?", t)
     if m and categoria in ("casa_venda", "aluguel"):
         valor = int(m.group(1).replace(".", ""))
-        preco_max = valor * 1000 if (m.group(2) or valor < 10000) else valor
+        # aluguel "ate 1500" e R$1.500 (antes virava 1,5 milhao);
+        # so multiplica com "mil" explicito ou casa_venda "ate 180".
+        preco_max = valor * 1000 if (m.group(2) or
+                                     (categoria == "casa_venda"
+                                      and valor < 10000)) else valor
     # pedido local de verdade, nao conceitual nem conversa solta
     if not (proximidade or menor or cidade or preco_max or verbo
             or categoria in ("chaveiro", "guincho")):
@@ -98,7 +120,8 @@ def intencao_busca_local(texto):
                                  or categoria in ("chaveiro", "guincho",
                                                   "farmacia"))
     return {"categoria": categoria, "precisa_localizacao": bool(precisa),
-            "cidade": cidade, "preco_max": preco_max, "menor_preco": menor}
+            "cidade": cidade, "bairros": bairros,
+            "preco_max": preco_max, "menor_preco": menor}
 
 
 def pedido_localizacao_cliente(intencao=None):
@@ -116,8 +139,11 @@ def montar_consultas(intencao, coords=None, cidade_digitada=None):
     onde = cidade_digitada or intencao.get("cidade")
     if coords and not onde:
         onde = "perto de %.5f,%.5f" % (coords[0], coords[1])
-    base = ("%s %s" % (cat, onde or "")).strip()
+    bairros = intencao.get("bairros") or []
+    base = ("%s %s %s" % (cat, " ".join(bairros), onde or "")).strip()
     consultas = [base]
+    for bairro in bairros:
+        consultas.append(("%s %s %s" % (cat, bairro, onde or "")).strip())
     if intencao["categoria"] in ("aluguel", "casa_venda"):
         teto = intencao.get("preco_max")
         consultas += ["%s facebook marketplace publico" % base,
@@ -163,8 +189,15 @@ def texto_busca_local(texto, intencao, coords=None, cidade_digitada=None):
         partes.append("em %s" % onde)
     if coords and not onde:
         partes.append("perto das coordenadas %.5f,%.5f" % (coords[0], coords[1]))
+    if intencao.get("bairros"):
+        partes.append("nos bairros %s" % " e ".join(intencao["bairros"]))
     if intencao.get("preco_max"):
         partes.append("ate R$ %d" % intencao["preco_max"])
+    if intencao["categoria"] == "melhor_preco":
+        partes.append("Compara o mesmo produto em lojas diferentes, "
+                      "mostra o menor preco conferido com link da "
+                      "pagina do produto e diz onde e mais barato; "
+                      "preco so se conferido na fonte.")
     partes.append(
         "Mostra so resultado com fonte e link clicavel da pagina certa; "
         "preco, endereco, telefone e distancia so se conferidos na fonte "

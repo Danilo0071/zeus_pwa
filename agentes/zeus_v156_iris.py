@@ -116,26 +116,37 @@ def parse_spotify_longo(texto):
                     "acao": "montar_fila_confirmar"}
         return None
 
-    # Separa cauda "depois ..." (curtidas / playlist / artista).
-    depois = None
-    m = re.search(r"\b(?:e\s+depois|depois|e\s+em\s+seguida|em\s+seguida|"
-                  r"quando acabar|ao terminar)\b\s*,?\s*(?:que\s+)?(?:volta|voltar|retorna|"
-                  r"continua|coloca|poe|toca|bota|solta)?\s*(?:pras?|para as|nas|numa|em)?\s*(.+)$", n)
-    cabeca = n
-    if m:
-        cabeca = n[:m.start()].strip(" .,!?")
-        cauda = m.group(1).strip(" .,!?")
+    # Separa TODAS as caudas "depois ..." na ordem (cotidiano Danilo
+    # 01/01: "toca X, depois Y, depois volta pras curtidas" perdia o
+    # meio porque a cauda gulosa ia ate o fim e so via curtidas).
+    depois_lista = []
+    partes = re.split(r"\b(?:e\s+depois|depois|e\s+em\s+seguida|"
+                      r"em\s+seguida|quando acabar|ao terminar)\b", n)
+    cabeca = partes[0].strip(" .,!?")
+    for cauda_bruta in partes[1:]:
+        cauda = cauda_bruta.strip(" .,!?")
+        cauda = re.sub(r"^(?:que\s+)?(?:voce\s+)?(?:volta|voltar|retorna|"
+                       r"continua|coloca|poe|toca|bota|solta)\s+"
+                       r"(?:pras?|para as|nas|numa|em)?\s*", "", cauda)
         cauda = re.sub(r"\s+(?:no|do|pelo)\s+spotify\s*$", "", cauda)
-        cauda = re.sub(r"\s+(?:pra mim|para mim|por favor)\s*$", "", cauda).strip()
+        cauda = re.sub(r"\s+(?:pra mim|para mim|por favor|ai)\s*$", "", cauda).strip()
+        if not cauda:
+            continue
         if "curtid" in cauda:
-            depois = {"tipo": "curtidas", "termo": "curtidas", "quantidade": 20}
+            depois_lista.append({"tipo": "curtidas", "termo": "curtidas",
+                                 "quantidade": 20})
         elif "pagode antigo" in cauda:
-            depois = {"tipo": "genero", "termo": "pagode antigo",
-                      "rotulo": "pagode antigo", "quantidade": 10}
-        elif cauda:
-            depois = {"tipo": "artista",
-                      "termo": limpar_termo_spotify(cauda),
-                      "quantidade": 5}
+            depois_lista.append({"tipo": "genero", "termo": "pagode antigo",
+                                 "rotulo": "pagode antigo", "quantidade": 10})
+        else:
+            qtd_c, termo_c = 5, limpar_termo_spotify(cauda)
+            mu = re.match(r"^(?:uma?|1)\s+(?:musica\s+)?(?:do|da|de)\s+(.+)$", termo_c)
+            if mu:
+                qtd_c, termo_c = 1, mu.group(1).strip()
+            if termo_c:
+                depois_lista.append({"tipo": "artista", "termo": termo_c,
+                                     "quantidade": qtd_c})
+    depois = depois_lista[0] if depois_lista else None
 
     # Cabeca: verbo em qualquer posicao inicial comum + resto.
     mv = re.match(r"^(?:eu\s+)?(?:quero\s+(?:ouvir|escutar)|coloca|toca|poe|"
@@ -152,6 +163,16 @@ def parse_spotify_longo(texto):
     resto = re.sub(r"\s+antigas?$", "", resto).strip()
     resto = limpar_termo_spotify(resto)
 
+    resto = re.sub(r"\s+ai$", "", resto).strip()
+    mu = re.match(r"^(?:uma?|1)\s+(?:musica\s+)?(?:do|da|de)\s+(.+)$", resto)
+    if mu and not re.search(r"\bmelhor(?:es)?\b", resto):
+        trecho = {"tipo": "artista", "termo": mu.group(1).strip(),
+                  "quantidade": 1}
+        if so_original:
+            trecho["filtro"] = "original_estudio"
+        return {"trechos": [trecho] + depois_lista,
+                "flags": sorted(flags),
+                "acao": "confirmar_fila" if "confirmar_fila" in flags else "tocar"}
     mm = re.match(r"^(?:as\s+|os\s+)?(\d{1,2}|um|uma|dois|duas|tres|quatro|"
                   r"cinco|seis|sete|oito|nove|dez)\s+melhores\s+"
                   r"(?:de|do|da|dos|das)?\s*(.+)$", resto)
@@ -159,9 +180,9 @@ def parse_spotify_longo(texto):
         qtd = _NUM.get(mm.group(1)) or int(mm.group(1))
         trecho = {"tipo": "melhores", "termo": mm.group(2).strip(),
                   "quantidade": max(1, min(20, qtd))}
-    elif re.match(r"^(?:as\s+)?melhores\s+", resto):
+    elif re.match(r"^(?:as\s+|os\s+)?melhor(?:es)?\s+", resto):
         trecho = {"tipo": "melhores",
-                  "termo": re.sub(r"^(?:as\s+)?melhores\s+(?:de|do|da)?\s*", "", resto),
+                  "termo": re.sub(r"^(?:as\s+|os\s+)?melhor(?:es)?\s+(?:de|do|da|dos|das)?\s*", "", resto),
                   "quantidade": 5}
     elif resto in ("gian & giovani", "alan e aladim"):
         # 83 sem quantidade explicita na cabeca: cinco melhores antigas.
@@ -173,7 +194,7 @@ def parse_spotify_longo(texto):
         return None
     if so_original:
         trecho["filtro"] = "original_estudio"
-    trechos = [trecho] + ([depois] if depois else [])
+    trechos = [trecho] + depois_lista
     return {"trechos": trechos, "flags": sorted(flags),
             "acao": "confirmar_fila" if "confirmar_fila" in flags else "tocar"}
 

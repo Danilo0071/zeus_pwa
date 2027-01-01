@@ -35,9 +35,11 @@ _DOMINIOS = [
     ("arquivo_dados", r"\b(planilha|csv|arquivo de texto|documento|relatorio|lista de compras|contatos|ata de reuniao|e-mail profissional|receita|roteiro de viagem|faq|perguntas e respostas)\b"),
     ("memoria", r"\b(guarda|guardar|lembra|lembrar|aprende|aprender|procedimento|preferencia|apelido|regra de bolso|o que voce guardou|resumo do que)\b"),
     ("busca_web", r"\b(pesquisa|pesquisar|busca|buscar|procura|procurar|compara|comparar|confere|conferir|fonte oficial|internet|navegador|abre a pagina|entra no site|noticias?|materia)\b"),
-    ("calculo", r"\b(calcula|calcular|quanto da|quanto valem|simula|simular|juros|financiamento|orcamento|preco|precos|cotacao)\b"),
+    ("melhor_preco", r"\b(melhor preco|menor preco|mais barato|mais barata|onde (?:ta|esta) mais barato)\b"),
+    ("aluguel_local", r"\b(aluguel|alugueis|alugar|casa terrea|sem escada|betania|vagalume)\b"),
+    ("calculo", r"\b(calcula|calcular|quanto da|quanto valem|simula|simular|juros|financiamento|orcamento|cotacao)\b"),
     ("planejamento", r"\b(plano|planeja|monta|organiza|semana|estudos|treino|emergencia|juntar|guardando todo mes)\b"),
-    ("seguranca", r"\b(golpe|codigo de verificacao|link|investimento que promete|dobrar o dinheiro|sinais de golpe|seguro|seguranca)\b"),
+    ("seguranca", r"\b(golpe|codigo de verificacao|investimento que promete|dobrar o dinheiro|sinais de golpe|link (?:suspeito|estranho|de golpe))\b"),
     ("hora", r"\b(que horas|dia da semana|quantos dias faltam|data de hoje)\b"),
     ("conversa", r"\b(explica|entender|o que voce acha|opiniao|conversa|historia)\b"),
 ]
