@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-114205-117C",
+  "criado_em": "2027-01-01T11:42:05-03:00",
+  "criado_ts": 1798814525.9085813,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida DASHUSDT #2 1798814525",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, DASHUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.15 USDT líquidos (pnl líquido +2.1464, pico +3.7904, buffer entrega 0.1510)",
+  "dados": {
+    "simbolo": "DASHUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.15 USDT líquidos (pnl líquido +2.1464, pico +3.7904, buffer entrega 0.1510)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 2.146413952,
+    "preco_saida": 33.48,
+    "qtd": 9.023,
+    "evento": "saida",
+    "ts": 1798814525,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
