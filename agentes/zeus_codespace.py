@@ -316,6 +316,73 @@ def _executar_ferramenta_no_computador(dados):
             cidade = dados.get("cidade37") or ""
             consulta = ("%s 24 horas %s MG telefone endereco" % (cat, cidade)).strip()
             etapas = []
+            # correcao3 bloco37: urllib primeiro (Bing RSS/DDG/Brave
+            # oficiais de busca, sem captcha do navegador); o
+            # UnboundLocalError era `html` variavel do anuncio31 na
+            # mesma funcao sombreando o modulo html.
+            import urllib.request as _ur37
+            def _get37(url):
+                req=_ur37.Request(url,headers={"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Zeus/37","Accept-Language":"pt-BR"})
+                with _ur37.urlopen(req,timeout=8) as r:
+                    return r.read(600000).decode("utf-8","replace"),r.geturl()
+            def _cand37(titulo,link):
+                link=html.unescape(link or "").strip()
+                if "uddg=" in link: link=urllib.parse.unquote(link.split("uddg=",1)[1].split("&")[0])
+                mu=re.search(r"[?&]u=a1([^&]+)",link)
+                if mu:
+                    try:
+                        import base64 as _b64; b=mu.group(1)
+                        link=_b64.urlsafe_b64decode(b+"="*(-len(b)%4)).decode("utf-8","replace")
+                    except Exception: return
+                titulo=re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",titulo or ""))).strip()
+                if not link.startswith("http") or link in vistos: return
+                if any(x in link for x in ("brave.com","bing.com","duckduckgo.com","google.com","facebook.com","instagram.com","youtube.com","meta.ai")): return
+                alvo=(titulo+" "+link).lower()
+                if cat not in alvo and "chave" not in alvo and "guincho" not in alvo: return
+                vistos.add(link); candidatos.append({"titulo":titulo[:120],"url":link})
+            itens=[]; vistos=set(); candidatos=[]
+            _q37=urllib.parse.quote_plus(consulta)
+            for _nome37,_url37 in (("bing_rss","https://www.bing.com/search?format=rss&q="+_q37),
+                    ("ddg_lite","https://lite.duckduckgo.com/lite/?q="+_q37),
+                    ("brave_http","https://search.brave.com/search?q="+_q37)):
+                if len(candidatos)>=8: break
+                try:
+                    _h37,_=_get37(_url37)
+                    if re.search(r"captcha|verify you are human",_h37,re.I):
+                        etapas.append(_nome37+":captcha_fora"); continue
+                    for _m37 in re.finditer(r"<item>.*?<title>(.*?)</title>.*?<link>(.*?)</link>",_h37,re.S):
+                        _cand37(_m37.group(1),_m37.group(2))
+                    for _m37 in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>',_h37,re.S):
+                        _cand37(_m37.group(2),_m37.group(1))
+                        if len(candidatos)>=8: break
+                    etapas.append("%s:cand%d"%(_nome37,len(candidatos)))
+                except Exception as _e37:
+                    etapas.append("%s:erro_%s"%(_nome37,type(_e37).__name__))
+            for cand in candidatos[:6]:
+                if len(itens)>=3: break
+                try:
+                    html_pag,url_final=_get37(cand["url"])
+                    if re.search(r"captcha|verify you are human",html_pag,re.I):
+                        etapas.append("pagina_captcha_fora"); continue
+                    texto_pag=re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",html_pag)))
+                    if cidade and cidade.lower() not in texto_pag.lower() and cidade.lower() not in url_final.lower():
+                        etapas.append("pagina_sem_cidade"); continue
+                    tel=None; mt=re.search(r"(?:\+?55\s*)?\(?31\)?\s*9?\d{4}[- ]?\d{4}",texto_pag)
+                    if mt: tel=mt.group(0).strip()
+                    end=None; me=re.search(r"((?:Av\.?|Avenida|Rua|R\.)\s+[^,;]{3,60},?\s*(?:n[ºo.]?\s*)?\d{1,6}[^,;]{0,60})",texto_pag)
+                    if me: end=me.group(1).strip()[:120]
+                    horario="24 horas" if re.search(r"24\s*(horas|h)\b",texto_pag,re.I) else None
+                    nome=re.split(r"\s*[|\-–—]\s*",cand["titulo"])[0].strip() or cand["url"]
+                    if cat not in nome.lower() and "chave" not in nome.lower(): nome=(cat.capitalize()+" "+nome)[:120]
+                    itens.append({"nome":nome[:120],"url":url_final,"telefone":tel,"endereco":end,"horario":horario,
+                                  "fonte":re.sub(r"^https?://(www\.)?","",url_final).split("/")[0]})
+                    etapas.append("pagina_http_item%d"%len(itens))
+                except Exception as _e37:
+                    etapas.append("pagina_http_erro_%s"%type(_e37).__name__)
+            if itens:
+                return {"status":"ok","executor":"codespace","itens37":itens[:5],
+                        "etapas":";".join(etapas)[:500],
+                        "resumo":"; ".join(i["nome"] for i in itens)[:500]}
             if not (_porta_aberta(5901) and _porta_aberta(6080)):
                 garantir_desktop()
             if not _porta_aberta(9222):
@@ -324,7 +391,6 @@ def _executar_ferramenta_no_computador(dados):
                     if _porta_aberta(9222): break
                     time.sleep(0.5)
             from playwright.sync_api import sync_playwright
-            itens = []; vistos = set()
             with sync_playwright() as pw:
                 nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
                 ctx = nav.contexts[0] if nav.contexts else nav.new_context()
@@ -334,7 +400,6 @@ def _executar_ferramenta_no_computador(dados):
                     page.set_default_navigation_timeout(10000)
                 except Exception:
                     pass
-                candidatos = []
                 for nome_busca, url_busca in (
                         ("brave", "https://search.brave.com/search?q=" + urllib.parse.quote_plus(consulta)),
                         ("bing", "https://www.bing.com/search?q=" + urllib.parse.quote_plus(consulta) + "&setlang=pt-BR&cc=BR"),
@@ -482,7 +547,7 @@ def _executar_ferramenta_no_computador(dados):
                             return
                         abertos += 1
                         try:
-                            html, url_final = _abrir31(cand["url"])
+                            html31, url_final = _abrir31(cand["url"])
                         except Exception as e:
                             etapas31.append("%s:produto_erro_%s" % (cand["fonte"], type(e).__name__))
                             return
@@ -491,7 +556,7 @@ def _executar_ferramenta_no_computador(dados):
                             etapas31.append("%s:produto_captcha_fora" % cand["fonte"])
                             return
                         achados = [x for x in srv._extrair_anuncios31(
-                            html, url_final, cat, texto) if _ok(x)]
+                            html31, url_final, cat, texto) if _ok(x)]
                         achados = [x for x in achados
                                    if x.get("url", "").split("?")[0] == url_final.split("?")[0]] or achados[:1]
                         for x in achados:
@@ -504,7 +569,7 @@ def _executar_ferramenta_no_computador(dados):
                         if _restante31(_deadline31) < 16.0:
                             etapas31.append("orcamento31_parada_busca"); break
                         try:
-                            html, url_final = _abrir31(pag["url"])
+                            html31, url_final = _abrir31(pag["url"])
                         except Exception as e:
                             etapas31.append("%s:busca_erro_%s" % (pag["fonte"], type(e).__name__))
                             continue
@@ -513,10 +578,10 @@ def _executar_ferramenta_no_computador(dados):
                             etapas31.append("%s:captcha_fora" % pag["fonte"])
                             continue  # nao contorna, nao resolve captcha
                         achados = [x for x in srv._extrair_anuncios31(
-                            html, url_final, cat, texto) if _ok(x)]
+                            html31, url_final, cat, texto) if _ok(x)]
                         for x in achados:
                             anuncios.append(dict(x, _provedor="codespace_navegador31"))
-                        cand = srv._candidatos_anuncio31(html, url_final, texto, cat)
+                        cand = srv._candidatos_anuncio31(html31, url_final, texto, cat)
                         novos = []
                         for x in cand:
                             if x["url"] not in vistos_cand:

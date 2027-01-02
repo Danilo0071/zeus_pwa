@@ -4358,7 +4358,9 @@ def _diag31_texto():
     if not d and not _loc:
         return ("Prova da busca, Danilo: nenhuma busca de anuncio "
                 "rodou ainda neste processo. Pede aluguel ou "
-                "roteador e depois manda /prova de novo.")
+                "roteador e depois manda /prova de novo.\n"
+                "- local37: categoria=- cidade=- fonte=- n=0 "
+                "executor=%s erros={} etapas=sem_registro_neste_host" % _executor31())
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4385,7 +4387,7 @@ def _diag31_texto():
         g.get("compra"), g.get("completo"),
         ",".join(g.get("faltando") or []) or "nada"))
     _loc=(_loc37_diag_ler() if "_loc37_diag_ler" in globals() else dict(globals().get("_LOC37_DIAG") or {}))
-    if _loc:
+    if True:
         linhas.append("- local37: categoria=%s cidade=%s fonte=%s n=%s executor=%s erros=%s etapas=%s" % (
             _loc.get("categoria"),_loc.get("cidade"),_loc.get("fonte"),
             _loc.get("n"),_loc.get("executor"),_loc.get("erros") or {},_loc.get("etapas") or ""))
@@ -6844,7 +6846,11 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
         erros={}
         for nome,host in (("overpass","https://overpass-api.de/api/interpreter"),("overpass_kumi","https://overpass.kumi.systems/api/interpreter")):
             try:
-                d=_http_get_json(host+"?data="+_q37(q),timeout=10)
+                import urllib.request as _ur37o, urllib.parse as _up37o
+                _req37=_ur37o.Request(host,data=_up37o.urlencode({"data":q}).encode(),
+                    headers={"User-Agent":"Zeus/37","Accept":"application/json"})
+                with _ur37o.urlopen(_req37,timeout=10) as _r37:
+                    d=json.loads(_r37.read().decode("utf-8","replace"))
                 if isinstance(d,dict) and "elements" in d:
                     d["_fonte"]=nome; d["_latlon"]=[lat,lon]; d["_erros"]=erros; return d
                 erros[nome]="sem_elements"
@@ -6894,6 +6900,7 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
                     "dados":{"local37":dict(inf,cache_idade_s=idade)}}
         except Exception: pass
     if not itens and payload_fn is None:
+        _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=0,categoria=cat,cidade=cidade,executor="codespace",etapas="despachando_codespace")
         _itens37,_et37=_codespace_local37(texto,cat,cidade,latlon)
         dados.setdefault("_erros",{})["executor_local37"]=_et37
         for x in _itens37:
@@ -9019,7 +9026,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao2_despacho_codespace_diag_persistido", "diag": _loc37_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao3_daemon_urllib_html_diag_sempre", "diag": _loc37_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
