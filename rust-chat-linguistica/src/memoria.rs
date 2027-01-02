@@ -66,8 +66,12 @@ pub fn buscar_ficha(pedido:&J)->String{
    }else{
      // parafrase forte pela situacao guardada dispensa cobertura total
      let sit=inter_sit as f64/alvo.len().max(1) as f64;
-     if !((cobertura>=0.8&&precisao>=0.5&&extras<=1)||(sit>=0.8&&inter>=1)){continue}
-     (cobertura*0.7+precisao*0.3).max(sit*0.9)
+     // bloco10 sintoma: nucleo completo presente (entidade+
+     // sintomas) aceita parafrase longa com extras de moldura;
+     // entidade/numero novo ja barraram acima.
+     let nucleo_completo=cobertura>=0.99&&inter>=2;
+     if !((cobertura>=0.8&&precisao>=0.5&&extras<=1)||(sit>=0.8&&inter>=1)||nucleo_completo){continue}
+     (cobertura*0.7+precisao*0.3).max(sit*0.9).max(if nucleo_completo{0.85}else{0.0})
    };
    // decay leve por idade/confianca: ficha provada vence empate
    let nota=nota*(0.85+0.15*confianca)+ (acertos.min(5.0)*0.002);

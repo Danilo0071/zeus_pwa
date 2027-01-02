@@ -8,6 +8,7 @@ mod contexto;
 mod dono;
 mod lista;
 mod memoria;
+mod rota;
 mod json;
 
 

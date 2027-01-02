@@ -753,6 +753,7 @@ pub fn atender(pedido: &J) -> String {
                 .unwrap_or_else(|| "null".into())
         }
         "memoria_fichas" => crate::memoria::buscar_ficha(pedido),
+        "rota_ordem" => crate::rota::ordem(&texto),
         "estado" => "null".into(),
         _ => "null".into(),
     };
