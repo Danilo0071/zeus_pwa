@@ -819,7 +819,7 @@ def _http_cru(pedido_io, timeout=10):
         pedido_io["url"],
         data=_corpo.encode("utf-8") if _corpo else None,
         method=pedido_io.get("metodo") or "GET",
-        headers={"User-Agent": "Zeus/83",
+        headers={"User-Agent": "ZeusChat/1.0 (app pessoal)",
                  "Accept": "application/json, application/rss+xml, "
                            "application/xml, text/xml"})
     with _ur.urlopen(_req, timeout=timeout) as _r:
@@ -838,7 +838,7 @@ def _buscar_precisa_cru(resultado_rust, payload=None):
     def _busca(_p):
         try:
             return _p["chave"], _http_cru(
-                _p, timeout=10 if _p in _overpass else 6), ""
+                _p, timeout=8 if _p in _overpass else 6), ""
         except Exception as _e:
             return _p["chave"], None, "http%s_%s" % (
                 getattr(_e, "code", ""), type(_e).__name__)
@@ -3829,7 +3829,7 @@ def _agora_sp():
 
 def _http_get_json(url, timeout=8):
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "Zeus/83"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ZeusChat/1.0 (app pessoal)"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
@@ -4995,8 +4995,10 @@ def _paginas_diretas31(texto, loc, cidade=None):
         q=urllib.parse.quote_plus(produto); slug=urllib.parse.quote(produto.replace(" ","-"))
         # correcao7: loja com JSON-LD de oferta primeiro;
         # comparador (zoom/buscape 403 no host) por ultimo.
-        return [{"fonte":"terabyteshop.com.br","url":"https://www.terabyteshop.com.br/busca?termo="+q},
-                {"fonte":"kabum.com.br","url":"https://www.kabum.com.br/busca/"+slug},
+        # correcao2: KaBuM primeiro (JSON-LD 200 ~2s); Terabyte
+        # 403/Jina 403 comia o orcamento antes da fonte boa.
+        return [{"fonte":"kabum.com.br","url":"https://www.kabum.com.br/busca/"+slug},
+                {"fonte":"terabyteshop.com.br","url":"https://www.terabyteshop.com.br/busca?termo="+q},
                 {"fonte":"pichau.com.br","url":"https://www.pichau.com.br/search?q="+q},
                 {"fonte":"magazineluiza.com.br","url":"https://www.magazineluiza.com.br/busca/"+slug+"/"},
                 {"fonte":"amazon.com.br","url":"https://www.amazon.com.br/s?k="+q},
@@ -5013,40 +5015,6 @@ def _fmt_preco31(v):
     inteiro,cent=txt.split(",")
     inteiro=re.sub(r"(\d)(?=(\d{3})+$)",r"\1.",inteiro)
     return v,"R$ "+inteiro+(","+cent if cent!="00" else "")
-def _jsonld_anuncios31(pagina,url_base):
-    # correcao7: schema.org Product/Offer que a propria loja
-    # publica p/ buscador (preco+url+estoque juntos). Sem
-    # contornar bloqueio: pagina recusou = nao entra aqui.
-    import html as _html, urllib.parse
-    out=[]; vistos=set()
-    def _anda(no):
-        if isinstance(no,dict):
-            tipo=str(no.get("@type") or "")
-            ofertas=no.get("offers")
-            if ofertas and (no.get("name") or tipo in ("Product","Offer")):
-                for of in (ofertas if isinstance(ofertas,list) else [ofertas]):
-                    if not isinstance(of,dict): continue
-                    if str(of.get("@type") or "")=="AggregateOffer": continue
-                    if re.search(r"OutOfStock|SoldOut|Discontinued",str(of.get("availability") or "")): continue
-                    preco=_fmt_preco31(of.get("price") or of.get("lowPrice"))
-                    url=str(of.get("url") or no.get("url") or "")
-                    if url.startswith("/"): url=urllib.parse.urljoin(url_base,url)
-                    if not preco or not _link_direto31(url) or url in vistos: continue
-                    vistos.add(url)
-                    host=re.sub(r"^https?://(www\.)?","",url).split("/")[0]
-                    nome=re.sub(r"\s+"," ",_html.unescape(str(no.get("name") or "anuncio "+host))).strip()
-                    out.append({"titulo":nome[:110],"url":url,
-                        "trecho":"Preco %s. %s"%(preco[1],nome[:200]),
-                        "fonte":host,"_preco":preco[0],"_preco_conferido":True,
-                        "_preco_fonte31":"jsonld_oferta"})
-            for v in no.values(): _anda(v)
-        elif isinstance(no,list):
-            for v in no: _anda(v)
-    for m in re.finditer(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>',pagina or "",re.S|re.I):
-        try: _anda(json.loads(_html.unescape(m.group(1)).strip()))
-        except Exception: continue
-        if len(out)>=6: break
-    return out[:6]
 def _api_publica31(texto,loc=None):
     """correcao7: API oficial Mercado Livre (sites/MLB/search)
     so com token gratuito do ambiente (app registrada, sem
@@ -5088,113 +5056,30 @@ def _api_publica31(texto,loc=None):
             "_provedor":"mercadolivre_api"})
     _diag31_chamada("mercadolivre_api",len(out),None,None)
     return out
-def _relevante_anuncio31(titulo,url,texto=None,categoria=None):
-    # correcao12: busca de loja traz adaptador/cabo/access point e
-    # kit com varias unidades; isso nao e roteador wifi 6 residencial.
-    n=_sem_acento(texto or ""); alvo=_sem_acento(str(titulo or "")+" "+str(url or ""))
-    if "roteador" in n or categoria=="melhor_preco" and "roteador" in alvo:
-        if "roteador" not in alvo: return False
-        if re.search(r"adaptador|cabo|antena|access point|injetor|fonte poe|suporte|case|bolsa",alvo): return False
-        if re.search(r"\b([2-9]|1[0-9])\s+(roteadores|unidades)\b|kit com [2-9]",alvo): return False
-        return bool(re.search(r"wi-?fi ?6|wifi6|802\.11ax|ax(1500|1800|3000|5400|6000)",alvo))
-    return True
+
+# correcao2: extracao/relevancia/candidatos NO RUST (rede.rs
+# extrair_pagina31/candidatos31/relevante31); corpos Python
+# excluidos. Wrappers finos p/ daemon codespace importar igual;
+# binario fora = []/False honesto, sem parser Python escondido.
+def _pagina_rust31(modo,pagina,url_base,categoria,texto):
+    _r=_formatar_rede_rust("anuncio31",texto or "",
+        {"modo":modo,"pagina":(pagina or "")[:600000],
+         "url_base":url_base or "","categoria":categoria or ""})
+    return list((_r or {}).get("anuncios") or [])
+def _extrair_anuncios31(pagina,url_base,categoria=None,texto=None):
+    return _pagina_rust31("extrair_pagina",pagina,url_base,categoria,texto)
 def _candidatos_anuncio31(pagina,url_base,texto=None,categoria=None):
-    # correcao12: pagina de busca da loja muitas vezes nao traz
-    # preco no HTML inicial; o anuncio esta na pagina do produto.
-    # Daqui saem so links diretos relevantes p/ o daemon abrir.
-    import html as _html, urllib.parse
-    out=[]; vistos=set(); bruto=pagina or ""
-    pares=[(m.group(1),m.group(2)) for m in re.finditer(r'href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',bruto,re.S|re.I)]
-    pares+=[(m.group(2),m.group(1)) for m in re.finditer(r'\[([^\]]{3,160})\]\((https?://[^)\s]+)\)',bruto)]
-    pares+=[(m.group(1).replace("\\/","/"),"") for m in re.finditer(r'"(?:url|link|href)"\s*:\s*"(https?:[^"]+)"',bruto)]
-    pares+=[(m.group(1),"") for m in re.finditer(r'"(/(?:imovel|produto|anuncio)/[^"]+)"',bruto)]
-    for link_bruto,tit_bruto in pares:
-        link=_html.unescape(str(link_bruto)).strip()
-        if link.startswith("/"): link=urllib.parse.urljoin(url_base,link)
-        link=link.split("#")[0]
-        if link in vistos or not _link_direto31(link): continue
-        titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",str(tit_bruto)))).strip()
-        if not _relevante_anuncio31(titulo,link,texto,categoria): continue
-        vistos.add(link)
-        host=re.sub(r"^https?://(www\.)?","",link).split("/")[0]
-        out.append({"titulo":titulo[:140],"url":link,"fonte":host})
-        if len(out)>=12: break
-    return out
+    return _pagina_rust31("candidatos",pagina,url_base,categoria,texto)
+def _relevante_anuncio31(titulo,url,texto=None,categoria=None):
+    _r=_formatar_rede_rust("anuncio31",texto or "",
+        {"modo":"relevante","titulo":titulo or "","url":url or "",
+         "categoria":categoria or ""})
+    return bool((_r or {}).get("relevante"))
+def _jsonld_anuncios31(pagina,url_base):
+    return _extrair_anuncios31(pagina,url_base)
 def _meta_anuncios31(pagina,url_base):
-    # correcao12: meta product:price:amount que a loja publica
-    # p/ compartilhamento, junto da URL canonica da pagina.
-    import html as _html, urllib.parse
-    bruto=pagina or ""; preco=None; canon=None; titulo=""
-    for m in re.finditer(r'<meta[^>]+>',bruto,re.I):
-        tag=m.group(0)
-        nome=re.search(r'(?:property|name)=["\']([^"\']+)["\']',tag,re.I)
-        conteudo=re.search(r'content=["\']([^"\']*)["\']',tag,re.I)
-        if not nome or not conteudo: continue
-        nome=nome.group(1).lower(); valor=_html.unescape(conteudo.group(1)).strip()
-        if nome in ("product:price:amount","og:price:amount"): preco=_fmt_preco31(valor.replace(",","."))
-        elif nome=="og:url": canon=valor
-        elif nome=="og:title": titulo=valor
-    url=canon if canon and _link_direto31(canon) else url_base
-    if not preco or not _link_direto31(url): return []
-    host=re.sub(r"^https?://(www\.)?","",url).split("/")[0]
-    return [{"titulo":(titulo or "anuncio "+host)[:110],"url":url,
-             "trecho":"Preco %s. %s"%(preco[1],titulo[:200]),"fonte":host,
-             "_preco":preco[0],"_preco_conferido":True,"_preco_fonte31":"meta_preco"}]
-def _extrair_anuncios31(pagina, url_base, categoria=None, texto=None):
-    # anuncio direto da pagina da fonte: link direto + preco do
-    # slug ou R$ perto do link; busca/listagem/noticia fora.
-    import html as _html, urllib.parse
-    out=[x for x in _jsonld_anuncios31(pagina,url_base)
-         if _relevante_anuncio31(x.get("titulo"),x.get("url"),texto,categoria)]
-    if not out:
-        out=[x for x in _meta_anuncios31(pagina,url_base)
-             if _relevante_anuncio31(x.get("titulo"),x.get("url"),texto,categoria)]
-    # correcao12: pagina do produto esgotado nao vira anuncio so
-    # porque o preco velho continua no HTML.
-    if _link_direto31(url_base) and re.search(
-            r"produto indisponivel|ops! ja que esgotou|todos vendidos|avise-me quando chegar",
-            _sem_acento(re.sub(r"<[^>]+>"," ",pagina or "")[:12000])):
-        return []
-    vistos={x["url"] for x in out}
-    bruto=pagina or ""
-    # correcao4: Jina devolve markdown [titulo](url), nao href=;
-    # portal JS guarda url em JSON. Os tres formatos entram.
-    _links=[(m.start(),m.end(),m.group(1),m.group(2)) for m in
-            re.finditer(r'href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',bruto,re.S|re.I)]
-    _links+=[(m.start(),m.end(),m.group(2),m.group(1)) for m in
-             re.finditer(r'\[([^\]]{3,140})\]\((https?://[^)\s]+)\)',bruto)]
-    _links+=[(m.start(),m.end(),m.group(1).replace("\\/","/"),"") for m in
-             re.finditer(r'"(?:url|link|href)"\s*:\s*"(https?:[^"]+)"',bruto)]
-    # correcao6: portal JS guarda anuncio escapado/relativo no
-    # JSON da pagina e href sem aspas; sem isso fonte direta
-    # respondia 200 e extraia 0 (diag sem_anuncio_preco).
-    _links+=[(m.start(),m.end(),m.group(1).replace("\\/","/"),"") for m in
-             re.finditer(r'(https?:\\/\\/[^"\'\s<>]+)',bruto)]
-    _links+=[(m.start(),m.end(),m.group(1),"") for m in
-             re.finditer(r'"(/(?:imovel|produto|anuncio)/[^"]+)"',bruto)]
-    _links+=[(m.start(),m.end(),m.group(1),"") for m in
-             re.finditer(r"href=([^\s>\"']+)",bruto,re.I)]
-    for _ini,_fim,_link_bruto,_tit_bruto in sorted(_links):
-        link=_html.unescape(str(_link_bruto)).strip()
-        if link.startswith("/"):
-            link=urllib.parse.urljoin(url_base,link)
-        if not link.startswith("http") or link in vistos: continue
-        if not _link_direto31(link): continue
-        titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",str(_tit_bruto)))).strip()
-        if not _relevante_anuncio31(titulo,link,texto,categoria): continue
-        janela=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",bruto[max(0,_ini-700):_fim+700]))).strip()
-        preco,txt=_preco_completo31(janela)
-        if not preco:
-            preco=_preco_url31(link); txt=("R$ %.0f"%preco) if preco else None
-        if not preco: continue
-        vistos.add(link)
-        host=re.sub(r"^https?://(www\.)?","",link).split("/")[0]
-        out.append({"titulo":(titulo or "anuncio "+host)[:110],"url":link,
-                    "trecho":("Preco %s. "%txt)+janela[:300],
-                    "fonte":host,"_preco":preco,"_preco_conferido":True,
-                    "_preco_fonte31":"fonte_direta"})
-        if len(out)>=6: break
-    return out
+    return _extrair_anuncios31(pagina,url_base)
+
 def _fonte_direta_resultados(texto, loc, cidade=None):
     """correcao6: sequencial com parada cedo (>=2 anuncios).
     Antes: 10 paginas paralelas, cada uma direto+Jina = ate 20
@@ -5203,6 +5088,7 @@ def _fonte_direta_resultados(texto, loc, cidade=None):
     no maximo 1x e so se o direto recusar (403/429).
     https://jina.ai/reader (limite keyless oficial)"""
     paginas=_paginas_diretas31(texto,loc,cidade)
+    if (loc or {}).get("categoria")=="melhor_preco": paginas=paginas[:4]  # correcao2 orcamento
     if not paginas:
         return [], {"fonte_direta":"sem_pagina_categoria"}
     saida,contagem,jina_usado=[],{},False
@@ -5210,7 +5096,7 @@ def _fonte_direta_resultados(texto, loc, cidade=None):
         if len(saida)>=2: break
         url=pagina["url"]; erro=None; itens=[]
         try:
-            bruto=_reserva_fetch(url,timeout=6)
+            bruto=_reserva_fetch(url,timeout=5)
             itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"),texto)
             if not itens: erro="sem_anuncio_preco"
         except Exception as e:
@@ -5295,9 +5181,24 @@ def _ttl_anuncio31(texto):
 def _anuncio_conferido31(x):
     u=str((x or {}).get("url") or "")
     return bool(_link_direto31(u) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(u)))
+def _cache31_path():
+    return os.getenv("ZEUS_ANUNCIO31_CACHE",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "zeus_anuncio31_cache.json"))
 def _cache_anuncio31_get(texto):
     import copy
     chave=_chave_anuncio31(texto)
+    # correcao2: cache em memoria sumia no restart (repeticao
+    # refazia job/busca e falhava); arquivo atomico ao lado do
+    # servidor, so anuncios conferidos+validade, sem segredo.
+    with _CACHE_EVIDENCIA_LOCK:
+        if chave not in _CACHE_ANUNCIO31:
+            try:
+                with open(_cache31_path(),encoding="utf-8") as _f:
+                    _d=json.load(_f)
+                for _k,_v in (_d or {}).items():
+                    _CACHE_ANUNCIO31[tuple(json.loads(_k))]=_v
+            except Exception: pass
     with _CACHE_EVIDENCIA_LOCK:
         item=_CACHE_ANUNCIO31.get(chave)
         if not item: return None
@@ -5319,6 +5220,13 @@ def _cache_anuncio31_put(texto,anuncios):
         _CACHE_ANUNCIO31[chave]=_item14
         if chave[0]=="aluguel" and len(chave[2])>1:
             for _b in chave[2]: _CACHE_ANUNCIO31[(chave[0],chave[1],(_b,),chave[3])]=_item14
+        try:
+            _tmp=_cache31_path()+".tmp%d"%os.getpid()
+            with open(_tmp,"w",encoding="utf-8") as _f:
+                json.dump({json.dumps(list(_k),default=list):_v
+                           for _k,_v in _CACHE_ANUNCIO31.items()},_f)
+            os.replace(_tmp,_cache31_path())
+        except Exception: pass
     return bons[:6]
 def _ler_resultado_job31(job):
     try:
@@ -5507,25 +5415,13 @@ def _buscar_rank(texto):
         # vez -> 1 Tavily (chave/keyless) -> 1 Exa. Provedor que
         # responde anuncio encerra; 401/432/429 sai de cena.
         provedores.append("gratis31")
-        # correcao8: executor trocado primeiro (computador do
-        # Zeus); local so completa se ele nao trouxer 2 anuncios.
-        try: todos+=_codespace_anuncios31(texto)
-        except Exception as _e: _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None)
-        # correcao9: job no computador tentado consome o orcamento;
-        # empilhar onda local 403 depois estourava o chat (aluguel
-        # timeout correcao8). Sem job (modulo/sem_job/desligado) a
-        # rota local sequencial continua valendo.
-        _job31=any(x.get("provedor")=="codespace_anuncio31" and (x.get("n") or str(x.get("erro") or "").startswith("job_")) for x in _ANUNCIO31_CHAMADAS)
-        if _job31 and _cp31()<2:
-            # correcao restos: job pendente/sem anuncio nao pula
-            # local (2x sem preco/link); sequencial parada cedo
-            _diag31_chamada("local_apos_codespace",0,"completa_sem_anuncio_job",_dom_anuncio)
-        if _cp31()<2:
-         try: todos+=_api_publica31(texto)
-         except Exception as _e: _diag31_chamada("mercadolivre_api",0,_erro_http(_e),None)
+        # correcao2: LOCAL PRIMEIRO (fonte direta KaBuM JSON-LD
+        # ~2s provado); job codespace 25s antes estourava o
+        # orcamento e so sobrava link de busca (2x vivo). Job so
+        # se local <2 anuncios, espera curta 15s, reaproveitavel.
         _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
         try:
-            _dir,_cont=([],{}) if _cp31()>=2 else _fonte_direta_resultados(texto,{"categoria":_cat,
+            _dir,_cont=_fonte_direta_resultados(texto,{"categoria":_cat,
                 "cidade":"ipatinga" if "ipatinga" in n else None,
                 "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
             todos+=_dir
@@ -5533,14 +5429,20 @@ def _buscar_rank(texto):
         except Exception as _e:
             _diag31_chamada("fonte_direta",0,_erro_http(_e),_dom_anuncio)
         if _cp31()<2:
+         try: todos+=_api_publica31(texto)
+         except Exception as _e: _diag31_chamada("mercadolivre_api",0,_erro_http(_e),None)
+        if _cp31()<2:
+            try: todos+=_codespace_anuncios31(texto,espera_s=15)
+            except Exception as _e: _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None)
+        if _cp31()<2:
             _base="roteador wifi 6" if "roteador" in n else None
             _qs=[]
             for _d in _dom_anuncio[:2]:
                 for _q in qs[:2]:
                     _qs.append("site:%s %s"%(_d,_base or _q))
-            for _q in _qs[:3]:
+            for _q in _qs[:1]:  # correcao2 orcamento
                 if _cp31()>=2: break
-                for _nome,_fn in (("bing_rss",_bing_rss_resultados),("ddg_lite",_ddg_lite_resultados),("mojeek",_mojeek_resultados),("jina_busca",_jina_busca_resultados)):
+                for _nome,_fn in (("bing_rss",_bing_rss_resultados),("ddg_lite",_ddg_lite_resultados)):
                     try:
                         _itens=_fn(_q,5) or []
                         for _r in _itens: _r.setdefault("_provedor",_nome)
@@ -6633,7 +6535,11 @@ _LOC37_CACHE={}
 # (tempfile+os.replace, docs.python.org/3/library/os.html),
 # sem segredo: so categoria/cidade/fonte/contagens/erros/job.
 def _loc37_estado_path():
-    return os.getenv("ZEUS_LOCAL37_ESTADO","/tmp/zeus_local37_estado.json")
+    # correcao2: /tmp sumia no restart -> cache/job chaveiro
+    # perdidos e fonte nao respondeu de novo; ao lado do servidor.
+    return os.getenv("ZEUS_LOCAL37_ESTADO",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "zeus_local37_estado.json"))
 def _loc37_estado_ler():
     try:
         with open(_loc37_estado_path(),encoding="utf-8") as _f:
@@ -6705,7 +6611,7 @@ def _codespace_local37(texto,cat,cidade,latlon):
             from zeus_ponte_muse import adaptador_github as _ag
         gh=_ag()
         if not gh: return [],"sem_adaptador"
-        try: espera=float(os.getenv("ZEUS_LOCAL37_ESPERA_S","50") or 50)
+        try: espera=float(os.getenv("ZEUS_LOCAL37_ESPERA_S","25") or 25)
         except Exception: espera=50.0
         fim=time.monotonic()+max(5.0,min(55.0,espera))
         while True:
@@ -6769,6 +6675,27 @@ def _local37(texto, contexto=None, payload_fn=None, com_rede=True):
                                cache=_cache, preparacao=_prep)
         # sem itens do OSM: executor codespace é IO; itens crus
         # voltam p/ o Rust formatar (distância geo/Nominatim idem)
+        if _r and _r.get("acao") == "local37_sem_fonte" \
+                and not (_cache and _r.get("resposta")
+                         and "cache de" in _r["resposta"]):
+            # correcao2 reserva web local: Tavily/Exa crus (IO),
+            # Rust filtra cidade+categoria e extrai telefone.
+            try:
+                _q37="%s %s telefone endereco 24 horas" % (
+                    _cat, _cidade or "")
+                _web37=(_tavily_resultados(_q37,5) or [])+\
+                    (_exa_resultados(_q37,5) or [])
+            except Exception:
+                _web37=[]
+            if _web37:
+                _r2=_formatar_rede_rust("local37",texto,
+                    {"resultados_web":_web37,
+                     "_latlon":(_r.get("preparacao") or {}).get("latlon")
+                     or _preparacao.get("coords")},
+                    contexto,cache=_cache)
+                if _r2 and _r2.get("acao")=="local37" \
+                        and _r2.get("resposta"):
+                    _r=_r2
         if _r and _r.get("acao") == "local37_sem_fonte" \
                 and not (_cache and _r.get("resposta")
                          and "cache de" in _r["resposta"]):

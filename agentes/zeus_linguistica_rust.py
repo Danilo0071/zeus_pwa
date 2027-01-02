@@ -638,12 +638,15 @@ def formatar_rede_rust(dono, texto, payload, contexto=None,
             os.getenv("ZEUS_REDE_RUST", "1").strip() == "0":
         return None
     t0 = time.monotonic()
+    _modo = (payload or {}).get("modo") if isinstance(payload, dict) else ""
     res = _pedido_rust({"op": "formatar_rede", "dono": dono,
                         "texto": texto or "", "tipo": tipo or "",
                         "contexto": _contexto_enxuto(contexto),
                         "anterior": (anterior or "")[:4000],
                         "agora": agora_iso or "",
-                        "payload": payload, "cache": cache})
+                        "payload": payload, "cache": cache},
+                       timeout_s=6.0 if _modo in
+                       ("extrair_pagina", "candidatos") else 2.5)
     _DIAG_REDE.update(
         ms=int((time.monotonic() - t0) * 1000),
         formatacoes=_DIAG_REDE["formatacoes"] + 1)
