@@ -44,7 +44,11 @@ pub fn buscar_ficha(pedido:&J)->String{
    if core.is_empty(){continue}
    let obrig:HashSet<String>=arr_str(f.get("entidades")).iter().flat_map(|s|tokens(s)).collect();
    if !obrig.is_subset(&alvo.union(&ent_pedido).cloned().collect()){continue}
-   if ent_pedido.iter().any(|e|!obrig.contains(e)&&!core.contains(e)){continue}
+   // bloco16: vocativo e contexto do sintoma nao sao entidade
+   // nova (internet com roteador no nucleo; zeus/danilo sempre).
+   if ent_pedido.iter().any(|e|!obrig.contains(e)&&!core.contains(e)
+     &&e!="zeus"&&e!="danilo"
+     &&!(e=="internet"&&core.contains("roteador"))){continue}
    let nums_ficha:HashSet<String>=arr_str(f.get("numeros")).into_iter().collect();
    if nums_pedido.iter().any(|n|!nums_ficha.contains(n)){continue}
    // exemplos/parafrases guardados contam como situacao conhecida
@@ -93,5 +97,9 @@ mod tests{
   let r=buscar_ficha(&p); assert!(r.contains("\"ficha_id\":\"f1\""),"{}",r);
   let p2=parse(r#"{"texto":"o que e o pix e o dolar","entidades":["pix","dolar"],"numeros":[],"agora":100,"fichas":[{"id":"f1","conceitos":["pix"],"entidades":["pix"],"status":"ativa","confianca":1,"expira_em":9999999999,"tipo":"conhecimento_curto"}]}"#).unwrap();
   assert_eq!(buscar_ficha(&p2),"null");
+ }
+ #[test] fn sintoma_longo_vocativo_internet(){
+  let p=parse(r#"{"texto":"Zeus, a internet cai toda noite e o roteador reinicia sozinho, vi uma noticia comparando aparelhos, o que confiro primeiro?","entidades":["internet","roteador","zeus"],"numeros":[],"agora":100,"fichas":[{"id":"canonica-roteador-cai-reinicia","conceitos":["cai","reinicia","roteador"],"entidades":["roteador"],"exemplos":[],"parafrases":[],"status":"ativa","confianca":1,"expira_em":9999999999,"tipo":"procedimento_conceitual","numeros":[]}]}"#).unwrap();
+  let r=buscar_ficha(&p); assert!(r.contains("canonica-roteador"),"{}",r);
  }
 }
