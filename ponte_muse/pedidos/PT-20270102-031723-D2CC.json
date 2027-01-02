@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270102-031723-D2CC",
+  "criado_em": "2027-01-02T03:17:23-03:00",
+  "criado_ts": 1798870643.926982,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada ZENUSDT #2 1798870643",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, ZENUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.471 vol 1.43x funding -0.0036% RRliq 2.27x (vaga trocada de DASHUSDT)",
+  "dados": {
+    "simbolo": "ZENUSDT",
+    "lado": "SELL",
+    "preco_entrada": 3.471,
+    "qtd": 82.1,
+    "margem_usdt": 142.4845,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 3.06,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.471 vol 1.43x funding -0.0036% RRliq 2.27x (vaga trocada de DASHUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798870643,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
