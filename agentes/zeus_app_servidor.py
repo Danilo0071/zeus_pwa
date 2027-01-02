@@ -6542,6 +6542,77 @@ def _calculadora35(texto,contexto=None):
     if not valor.is_finite() or abs(valor)>Decimal("1000000000000000"): return None
     return {"resposta":f"Da {_fmt35(valor)}, Danilo. Conta fechada.","acao":"calculadora35","fonte":"calculadora35","aprendeu":False,"dados":{"calculadora35":{"expressao":expr,"resultado":str(valor)}}}
 
+def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
+    """Bloco36 cotacao dolar/ouro dono unico rota viva, sem modulo
+    externo duplicado v156/v164/v165. Dolar: BCB PTAX oficial
+    Olinda OData CotacaoDolarPeriodo, ultimo boletim com data/hora
+    rotulada (fim de semana/feriado nao inventa hoje) -
+    https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/swagger-ui3
+    Ouro: XAU/USD + USD/BRL, grama = onca troy/31,1034768 g
+    (NIST Handbook 44 App. C, 480 grains x 64,79891 mg)."""
+    import re as _re36
+    from decimal import Decimal as _D36, InvalidOperation as _Inv36
+    n=_sem_acento(texto or "")
+    if _re36.search(r"\b(significa|conceito|historia|ouro preto|joalheria|alianca|comprar|loja|saldo|trade|posicao|leque)\b",n): return None
+    quer_dolar=bool(_re36.search(r"\b(dolar|usd)\b",n)) and bool(_re36.search(r"\b(cotacao|preco|quanto|vale|ta|esta|hoje|agora)\b",n))
+    quer_ouro=bool(_re36.search(r"\bouro\b",n)) and bool(_re36.search(r"\b(cotacao|preco|quanto|vale|grama|gramas|hoje|agora)\b",n))
+    if not (quer_dolar or quer_ouro): return None
+    if not com_rede and payload_fn is None: return None
+    def _dec(v):
+        try:
+            d=_D36(str(v)); return d if d>0 else None
+        except Exception: return None
+    def _fmt(v,casas=2):
+        q=_D36(1).scaleb(-casas); v=v.quantize(q)
+        inteiro,_,frac=f"{v:.{casas}f}".partition(".")
+        sinal="-" if inteiro.startswith("-") else ""; inteiro=inteiro.lstrip("-")
+        grupos=[]
+        while len(inteiro)>3: grupos.insert(0,inteiro[-3:]); inteiro=inteiro[:-3]
+        grupos.insert(0,inteiro)
+        return sinal+".".join(grupos)+((","+frac) if casas else "")
+    def _payload():
+        if payload_fn is not None: return payload_fn() or {}
+        from datetime import timedelta as _td36
+        fim=(agora or _agora_sp()); ini=fim-_td36(days=7)
+        url=("https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/"
+             "CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)"
+             "?@dataInicial='%s'&@dataFinalCotacao='%s'&$top=10&$orderby=dataHoraCotacao%%20desc&$format=json"
+             %(ini.strftime("%m-%d-%Y"),fim.strftime("%m-%d-%Y")))
+        dados={}
+        for chave,u in (("bcb",url),("awesome","https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL"),("gold","https://api.gold-api.com/price/XAU")):
+            try: dados[chave]=_http_get_json(u,timeout=6) or {}
+            except Exception: dados[chave]={}
+        return dados
+    try: dados=_payload()
+    except Exception: dados={}
+    partes=[]; info={}
+    if quer_dolar:
+        vals=(dados.get("bcb") or {}).get("value") or []
+        b=vals[0] if vals else {}
+        compra=_dec(b.get("cotacaoCompra")); venda=_dec(b.get("cotacaoVenda"))
+        if compra and venda:
+            quando=str(b.get("dataHoraCotacao") or "")[:16].replace("T"," ")
+            tipo=str(b.get("tipoBoletim") or "PTAX")
+            partes.append("Dolar PTAX Banco Central: compra R$ %s, venda R$ %s, boletim %s de %s, Danilo. Fonte: BCB PTAX."%(_fmt(compra,4),_fmt(venda,4),tipo,quando))
+            info["dolar"]={"compra":str(compra),"venda":str(venda),"quando":quando,"fonte":"BCB PTAX"}
+        else:
+            usd=_dec(((dados.get("awesome") or {}).get("USDBRL") or {}).get("bid"))
+            if usd:
+                quando=str(((dados.get("awesome") or {}).get("USDBRL") or {}).get("create_date") or "")
+                partes.append("Dolar reserva AwesomeAPI: R$ %s, carimbo %s, Danilo. BCB PTAX nao respondeu agora, nao vou chamar de oficial."%(_fmt(usd,4),quando))
+                info["dolar"]={"venda":str(usd),"quando":quando,"fonte":"AwesomeAPI reserva"}
+    if quer_ouro:
+        xau=_dec(((dados.get("awesome") or {}).get("XAUUSD") or {}).get("bid")) or _dec((dados.get("gold") or {}).get("price"))
+        usd=_dec(((dados.get("awesome") or {}).get("USDBRL") or {}).get("bid"))
+        if xau and usd:
+            grama=xau*usd/_D36("31.1034768")
+            partes.append("Ouro: US$ %s a onca troy, dolar R$ %s, da R$ %s a grama e R$ %s em 10 gramas, Danilo. Fonte: XAU/USD e USD/BRL AwesomeAPI/gold-api, conversao 31,1034768 g/onca troy."%(_fmt(xau),_fmt(usd,4),_fmt(grama),_fmt(grama*10)))
+            info["ouro"]={"xau_usd":str(xau),"usd_brl":str(usd),"grama_brl":str(grama.quantize(_D36("0.01")))}
+    if not partes:
+        return {"resposta":"Nao conferi a cotacao agora, Danilo: a fonte nao respondeu e nao vou inventar numero. Quer que eu tente de novo?","acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":{"erro":"fonte_sem_resposta"}}}
+    return {"resposta":" ".join(partes),"acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":info}}
+
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -6591,6 +6662,9 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _calc35=_calculadora35(t, contexto)  # bloco35 antes externo
     if _calc35 is not None:
         _calc35=dict(_calc35); _calc35["interpretacao"]={"intencao":"calculadora","fonte_entendimento":"calculadora35_antes_externo"}; return _calc35
+    _cot36=_cotacao36(t, contexto, com_rede=com_rede)  # bloco36 antes externo
+    if _cot36 is not None:
+        _cot36=dict(_cot36); _cot36["interpretacao"]={"intencao":"cotacao","fonte_entendimento":"cotacao36_antes_externo"}; return _cot36
     if not com_rede:
         return None
     n = _sem_acento(t)
@@ -8609,7 +8683,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_cotacao_dolar_bcb_ptax_ouro_troy_nist"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -11952,6 +12026,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _calc35v=_calculadora35(t, contexto)  # bloco35 calculadora rota viva
     if _calc35v is not None:
         return _calc35v
+    _cot36v=_cotacao36(t, contexto)  # bloco36 cotacao dolar/ouro rota viva
+    if _cot36v is not None:
+        return _cot36v
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
