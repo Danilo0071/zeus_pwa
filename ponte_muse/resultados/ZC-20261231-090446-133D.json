@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20261231-090446-133D",
+  "tipo": "tarefa_navegador",
+  "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: Zeus, entra num site de notícias, acha a matéria principal de economia de hoje, lê até o fim e me resume em cinco linhas quem fez o quê e qual número importa; depois me diz o nome do site e a hora da matéria para eu saber se é notícia velha.",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T07:41:13.479921+00:00",
+  "status": "erro",
+  "resumo": "pedido sem plano executável"
+}
