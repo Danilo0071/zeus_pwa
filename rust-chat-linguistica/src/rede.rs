@@ -13,6 +13,38 @@ use crate::norm;
 
 fn txt(v: Option<&J>) -> String { v.map(|x| x.texto()).unwrap_or_default() }
 fn tem(t: &str, pats: &[&str]) -> bool { pats.iter().any(|p| t.contains(p)) }
+// correcao3: minusculas so ASCII preservam bytes/indices UTF-8;
+// to_lowercase Unicode mudava comprimento e o fatiamento da
+// pagina do host podia cair fora de fronteira (panic=sem anuncio).
+fn ascii_baixo(t: &str) -> String {
+    t.bytes().map(|b| b.to_ascii_lowercase() as char).collect()
+}
+// correcao3: preco numerico em JSON embutido (__NEXT_DATA__/estado
+// da loja no host, sem JSON-LD nem "R$"): "price":299.9 perto do link.
+fn preco_json31(janela: &str) -> Option<(f64, String)> {
+    let baixo = ascii_baixo(janela);
+    for chave in ["\"price\"", "\"preco\"", "\"valor\"",
+                  "\\\"price\\\"", "\"saleprice\"",
+                  "\"price_pix\"", "\"preco_pix\""] {
+        let mut desde = 0;
+        while let Some(rel) = baixo[desde..].find(chave) {
+            let ini = desde + rel + chave.len();
+            let resto = &janela[ini.min(janela.len())..];
+            let resto = resto.trim_start_matches(
+                [' ', ':', '\\', '"', '\'']);
+            let num: String = resto.chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.'
+                    || *c == ',').collect();
+            if let Ok(v) = num.replace(',', ".").parse::<f64>() {
+                if (10.0..=100000.0).contains(&v) {
+                    return Some((v, format!("R$ {}", fmt_moeda(v, 2))));
+                }
+            }
+            desde = ini;
+        }
+    }
+    None
+}
 fn palavra(t: &str, p: &str) -> bool {
     t.split(|c: char| !c.is_alphanumeric()).any(|w| w == p)
 }
@@ -630,7 +662,7 @@ pub fn extrair_pagina31(pagina: &str, url_base: &str,
     let mut out: Vec<J> = Vec::new();
     let mut vistos: Vec<String> = Vec::new();
     // JSON-LD Product/Offer
-    let baixo = pagina.to_lowercase();
+    let baixo = ascii_baixo(pagina);
     let mut desde = 0;
     while let Some(rel) = baixo[desde..].find("application/ld+json") {
         let pos = desde + rel;
@@ -703,9 +735,12 @@ pub fn extrair_pagina31(pagina: &str, url_base: &str,
         let z = (fim + 700).min(chars.len());
         let janela = limpa_tags(
             &chars[a..z].iter().collect::<String>());
-        let achado = preco_completo31(&janela).or_else(||
-            preco_url31(&link).map(|v| (v, format!("R$ {}",
-                fmt_moeda(v, 0)))));
+        let bruto_janela: String =
+            chars[a..z].iter().collect();
+        let achado = preco_completo31(&janela)
+            .or_else(|| preco_json31(&bruto_janela))
+            .or_else(|| preco_url31(&link).map(|v| (v,
+                format!("R$ {}", fmt_moeda(v, 0)))));
         let Some((preco, preco_txt)) = achado else { continue };
         vistos.push(link.clone());
         out.push(anuncio_item(
@@ -1466,7 +1501,9 @@ fn formatar_local37(pedido: &J) -> Saida {
     if payload.get("elements").is_none()
         && payload.get("itens37").is_none()
         && payload.get("overpass").is_none()
-        && payload.get("overpass_kumi").is_none() {
+        && payload.get("overpass_kumi").is_none()
+        && payload.get("overpass_z").is_none()
+        && payload.get("overpass_lz4").is_none() {
         if let Some(geo) = payload.get("geo") {
             let geo = payload_json(Some(geo));
             let res = geo.get("results").and_then(|v| v.as_arr())
@@ -1574,7 +1611,7 @@ fn formatar_local37(pedido: &J) -> Saida {
     }
     // elements Overpass crus (texto HTTPS parseado aqui)
     let mut fonte_payload = txt(payload.get("_fonte"));
-    for chave in ["overpass", "overpass_kumi"] {
+    for chave in ["overpass_kumi", "overpass_z", "overpass", "overpass_lz4"] {
         if payload.get("elements").is_some() { break; }
         if let Some(bruto) = payload.get(chave) {
             let d = payload_json(Some(bruto));
@@ -1635,6 +1672,7 @@ fn formatar_local37(pedido: &J) -> Saida {
         if let Some(arr) = payload.get("resultados_web")
             .and_then(|v| v.as_arr()) {
             let cidade_n = norm(cidade.as_deref().unwrap_or(""));
+            let mut vistos_web: Vec<String> = Vec::new();
             for r in arr {
                 let titulo = txt(r.get("titulo"));
                 let trecho = txt(r.get("trecho"));
@@ -1645,9 +1683,11 @@ fn formatar_local37(pedido: &J) -> Saida {
                     || (!cidade_n.is_empty()
                         && !alvo.contains(&cidade_n)) { continue; }
                 if tem(&alvo, &["mercado livre", "lista.mercadolivre",
-                                "chaveiro de bolsa", "acessorio"]) {
+                                "chaveiro de bolsa", "acessorio"])
+                    || vistos_web.contains(&url) {
                     continue;
                 }
+                vistos_web.push(url.clone());
                 let tel = telefone_de(&format!("{} {}", titulo, trecho));
                 itens.push(item_local(
                     limpa_tags(&titulo).chars().take(120).collect(),
@@ -1790,12 +1830,21 @@ fn pedidos_overpass(cat: &str, lat: f64, lon: f64) -> Vec<J> {
     let q = format!("[out:json][timeout:10];({});out center tags 15;",
                     filtro);
     let corpo = format!("data={}", url_encode(&q));
+    // correcao3: host vivo deu http_URLError no principal
+    // (bloqueio de rede/cloud) e kumi elements=[]; mirrors
+    // oficiais z/lz4 entram na sequencia, kumi primeiro.
     vec![
+        pedido_io("overpass_kumi",
+            "https://overpass.kumi.systems/api/interpreter".into(),
+            "POST", &corpo),
+        pedido_io("overpass_z",
+            "https://z.overpass-api.de/api/interpreter".into(),
+            "POST", &corpo),
         pedido_io("overpass",
             "https://overpass-api.de/api/interpreter".into(),
             "POST", &corpo),
-        pedido_io("overpass_kumi",
-            "https://overpass.kumi.systems/api/interpreter".into(),
+        pedido_io("overpass_lz4",
+            "https://lz4.overpass-api.de/api/interpreter".into(),
             "POST", &corpo),
     ]
 }
@@ -2352,6 +2401,27 @@ mod tests {
         assert!(r.contains("98339-9889"), "{}", r);
         assert!(!r.contains("Itatiba"), "{}", r);
         assert!(r.contains("reserva_web_local"), "{}", r);
+    }
+    #[test] fn correcao3_preco_json_embutido_e_mirrors() {
+        // variante host: sem JSON-LD/R$, preco numerico em JSON
+        // embutido perto do link /produto/ (dados tipo host vivo)
+        let pagina = "<html><body><script id=\"__NEXT_DATA__\">\
+            {\"props\":{\"items\":[{\"name\":\"Roteador Wi-Fi 6 AX3000\",\
+            \"url\":\"/produto/522723/roteador-wifi-6-ax3000\",\
+            \"price\":234.09}]}}</script>\
+            <a href=\"/produto/522723/roteador-wifi-6-ax3000\">\
+            Roteador Wi-Fi 6 AX3000</a></body></html>";
+        let itens = extrair_pagina31(pagina,
+            "https://www.kabum.com.br/busca/roteador-wifi-6",
+            "melhor_preco", "roteador wifi 6");
+        assert_eq!(itens.len(), 1, "{:?}", itens.len());
+        assert!(txt(itens[0].get("trecho")).contains("R$ 234,09"));
+        assert!(txt(itens[0].get("url")).contains("/produto/522723/"));
+        let pedidos = pedidos_overpass("chaveiro", -19.47, -42.53);
+        assert_eq!(pedidos.len(), 4);
+        assert_eq!(txt(pedidos[0].get("chave")), "overpass_kumi");
+        assert!(txt(pedidos[1].get("url")).contains("z.overpass-api.de"));
+        assert!(txt(pedidos[3].get("url")).contains("lz4.overpass-api.de"));
     }
     #[test] fn clima_payload_fixture() {
         let r = formatar_rede(&pedido("clima33",
