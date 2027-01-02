@@ -8527,7 +8527,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_clima_data_certa_open_meteo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao_depois_data_formato_open_meteo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8602,20 +8602,45 @@ def _v156_import(modulo):
 _CIDADES33=("ipatinga","timoteo","coronel fabriciano","santana do paraiso",
  "belo horizonte","sao paulo","rio de janeiro","ouro preto","governador valadares")
 def _clima33(texto,contexto=None,payload_fn=None,agora=None):
-    n=_sem_acento(texto or "")
+    # Correcao bloco33 (falha viva): "depois de amanha" follow-up
+    # caia no fallback sem data/formato decimal. Dono unico tambem
+    # nas variantes curtas e com a ultima resposta guardada como
+    # contexto, sempre mesmo formato rotulo (dia, dd/mm) + fonte.
+    n=_sem_acento(texto or "").strip()
+    n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
     ctx=contexto if isinstance(contexto,dict) else {}
-    hist=" ".join(str(x.get("texto") or x.get("resposta") or "") for x in
-        (ctx.get("ultimas") or ctx.get("historico") or []) if isinstance(x,dict))
-    hn=_sem_acento(hist)
-    segue=bool(re.search(r"^\s*(e\s+)?(amanha|depois de amanha|hoje)\s*\??\s*$",n)
-        and re.search(r"clima|tempo|chuva|temperatura|previsao",hn))
+    hist=" ".join(str(x.get("texto") or x.get("resposta") or
+        x.get("content") or x.get("conteudo") or x.get("mensagem") or "")
+        for x in (ctx.get("ultimas") or ctx.get("historico") or
+        ctx.get("mensagens") or ctx.get("conversa") or [])
+        if isinstance(x,dict))
+    _ult33=str((globals().get("_ULTIMA_RESPOSTA32") or {}).get("texto") or "")
+    hn=_sem_acento(hist+" "+_ult33)
+    _ctx_clima=bool(re.search(
+        r"clima|tempo|chuva|chover|temperatura|previsao|open-meteo|"
+        r"minima|maxima|graus",hn))
+    _curto=re.fullmatch(
+        r"(e\s+)?(depois de amanha|amanha|hoje|depois|no dia seguinte)"
+        r"(\s*,?\s*(como (fica|vai estar|ta|esta)|quantos graus|"
+        r"vai chover|chove|faz sol|e ai))?\s*\??",n)
+    segue=bool(_curto and _ctx_clima)
     if not segue and not re.search(
-        r"\b(clima|previsao do tempo|tempo (hoje|amanha|agora)|vai chover|"
-        r"chance de chuva|temperatura|quantos graus|fazer sol|guarda[- ]chuva)\b",n):
+        r"\b(clima|previsao( do tempo)?|tempo (hoje|amanha|agora|depois)|"
+        r"vai chover|chance de chuva|temperatura|quantos graus|"
+        r"fazer sol|guarda[- ]chuva)\b",n):
         return None
     if re.search(r"tempo (de )?(resposta|carregamento|espera)|clima organizacional|clima de (tensao|medo)",n):
         return None
-    off=2 if "depois de amanha" in n else 1 if "amanha" in n else 0
+    if "depois de amanha" in n:
+        off=2
+    elif segue and _curto.group(2) in ("depois","no dia seguinte"):
+        # "e depois?" apos falar de amanha = depois de amanha (+2);
+        # apos hoje, dia seguinte = amanha (+1).
+        off=2 if "amanha" in hn else 1
+    elif "amanha" in n:
+        off=1
+    else:
+        off=0
     rotulo=("hoje","amanha","depois de amanha")[off]
     cidade=None
     for c in _CIDADES33:
