@@ -1,0 +1,163 @@
+{
+  "job_id": "PT-20270102-021737-A145",
+  "criado_em": "2027-01-02T02:17:37-03:00",
+  "criado_ts": 1798867057.4155986,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada HEMIUSDT SELL score-3 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia SHORT / SELL (score -3 de 4; limiar SELL 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 -0.95% | 1 cruz./24h | ATR 0.943% | vol x1.32): RSI15m=43.6, ATR15m=0.943%, momentum 2h=0.0%, tendência 1h=baixa, funding=-0.001257% (custo ~0.000%/h contra SELL = 0.00 USDT/h = 0.00 R/h no tamanho normal).\nPlano: stop 1.89%, alvo 3.77% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme SELL SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance HEMIUSDT: preço=0.0021200 | var24h=-0.469% | máx24h=0.0026000 | mín24h=0.0020800 | vol24h=376124081318 | Mark=0.00212365 | FundingRate=-0.0011%\n📈 Vigia HEMI: spread alargando (sem direção) — padrão spread alargando; RSI15m 37.8; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-1.29%, 1 cruz./24h); suporte 0.0021 (+0.82%); resistência 0.0026 (+24.49%). Score técnico -4/4.Leque atual: HEMIUSDT + ZECUSDT + DASHUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): ZECUSDT SHORT (-3/4, RSI 21.4, ATR 0.914%) | DASHUSDT SHORT (-3/4, RSI 28.3, ATR 0.477%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +4.8803 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 1.23x funding -0.0193% RRliq 3.32x (vaga trocada de STRKUSDT)); SELL +2.2612 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 32.61 vol 1.17x funding +0.0081% RRliq 2.09x); SELL +3.4725 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04103 vol 1.20x funding +0.0050% RRliq 2.97x (vaga trocada de UNIUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))\nPreço atual do HEMIUSDT: 0.00212 | Saldo Demo: 4711.48 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"SELL\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "HEMIUSDT",
+    "lado": "SELL",
+    "score": -3,
+    "score_ajustado": -3,
+    "componentes": {
+      "ema15m": -1,
+      "ema1h": -1,
+      "rsi": -1,
+      "mom2h": 0
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": -0.9524,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 0.943,
+    "limiar_vol_x": 1.32,
+    "rsi": 43.6,
+    "atr_pct": 0.943,
+    "mom_2h_pct": 0.0,
+    "tendencia_1h": "baixa",
+    "funding_pct": -0.001257,
+    "ema200_1h": 0.0021,
+    "cruz_ema200": 1,
+    "vol_ratio": 1.32,
+    "stop_pct": 1.886,
+    "tp_alvo_pct": 3.772,
+    "custo_rt_pct": 0.10125700000000001,
+    "preco": 0.00212,
+    "saldo_usdt": 4711.48343531,
+    "capital_disp": 4711.48343531,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "HEMIUSDT",
+      "ZECUSDT",
+      "DASHUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "HEMIUSDT",
+          "motivo": "HEMI SELL score-2 zona0,0020958-0,0021042 vol1,03 RRliq2,6 stop1,45 tp4,13",
+          "decidido_ts": 1798866169,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ZECUSDT",
+          "motivo": "ZEC SELL score-4 zona960,38538-964,23462 vol0,85 RRliq2,12 stop1,98 tp4,5",
+          "decidido_ts": 1798863720,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "DASHUSDT",
+          "motivo": "DASH SELL score-3 zona31,62662-31,75338 vol1,9 RRliq3,38 stop1,2 tp4,5",
+          "decidido_ts": 1798864812,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "HEMIUSDT",
+        "ZECUSDT",
+        "DASHUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia HEMI: spread alargando (sem direção) — padrão spread alargando; RSI15m 37.8; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-1.29%, 1 cruz./24h); suporte 0.0021 (+0.82%); resistência 0.0026 (+24.49%). Score técnico -4/4.",
+    "vigia_opiniao": {
+      "ts": "2027-01-02T02:04:52-03:00",
+      "ts_epoch": 1798866292,
+      "simbolo": "HEMIUSDT",
+      "padrao": "spread_alargando",
+      "vela": null,
+      "direcao": null,
+      "timeframes": {
+        "15m": {
+          "rsi": 37.8,
+          "ema9": 0.0021,
+          "ema21": 0.0021,
+          "tendencia": "baixa"
+        },
+        "1h": {
+          "ema9": 0.0022,
+          "ema21": 0.0022,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 0.0022,
+          "ema21": 0.0021,
+          "tendencia": "lateral"
+        }
+      },
+      "score_tecnico": -4,
+      "componentes": {
+        "ema15m": -1,
+        "ema1h": -1,
+        "rsi": -1,
+        "mom2h": -1
+      },
+      "suporte": 0.0021,
+      "resistencia": 0.0026,
+      "dist_suporte_pct": 0.82,
+      "dist_resistencia_pct": 24.49,
+      "ema200_1h": 0.0021,
+      "ema200_dist_pct": -1.29,
+      "cruz_ema200_24h": 1,
+      "regime": "abaixo_ema200",
+      "vol_ratio": 1.49,
+      "funding_pct": 0.0006,
+      "spread_pct": 0.0941,
+      "atr_15m_pct": 0.949,
+      "resumo": "padrão spread alargando; RSI15m 37.8; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-1.29%, 1 cruz./24h); suporte 0.0021 (+0.82%); resistência 0.0026 (+24.49%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "SELL",
+      "reutilizado": true,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): ZECUSDT SHORT (-3/4, RSI 21.4, ATR 0.914%) | DASHUSDT SHORT (-3/4, RSI 28.3, ATR 0.477%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +4.8803 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 1.23x funding -0.0193% RRliq 3.32x (vaga trocada de STRKUSDT)); SELL +2.2612 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 32.61 vol 1.17x funding +0.0081% RRliq 2.09x); SELL +3.4725 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04103 vol 1.20x funding +0.0050% RRliq 2.97x (vaga trocada de UNIUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))",
+    "dados_mercado": "Binance HEMIUSDT: preço=0.0021200 | var24h=-0.469% | máx24h=0.0026000 | mín24h=0.0020800 | vol24h=376124081318 | Mark=0.00212365 | FundingRate=-0.0011%"
+  },
+  "chave_decisao": "entrada:HEMIUSDT:SELL:score-3:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
