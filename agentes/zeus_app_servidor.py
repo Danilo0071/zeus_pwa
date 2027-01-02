@@ -6507,7 +6507,7 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
             from zeus_calculadora_relogio import interceptar as _calc
         except Exception:
             _calc = None
-    if _calc is not None:
+    if _calc is not None and not _horario_funcionamento34(t):
         try:
             resp = _calc(t)
         except Exception:
@@ -8089,6 +8089,8 @@ def _calculadora_acao(texto):
             from zeus_calculadora_relogio import interceptar as _zcalc
         except Exception:
             return None
+    if _horario_funcionamento34(texto):
+        return None
     try:
         r = _zcalc(texto)
     except Exception:
@@ -8549,7 +8551,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_relogio_data_zoneinfo_sao_paulo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao_cliente_cache_data_servidor_farmacia"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8718,6 +8720,11 @@ def _clima33(texto,contexto=None,payload_fn=None,agora=None):
 # devolve instante aware no fuso pedido, sem depender do relogio
 # local do host (bot-hosting pode estar em UTC).
 # https://docs.python.org/release/3.14.3/library/zoneinfo.html#zoneinfo.reset_tzpath
+def _horario_funcionamento34(texto):
+    # correcao bloco34: "que horas abre a farmacia" e horario de
+    # funcionamento (busca local), nunca relogio/Natal do externo.
+    n=_sem_acento(texto or "")
+    return bool(re.search(r"\b(que horas (abre|fecha|comeca|termina)|horario de (funcionamento|atendimento|abertura|fechamento)|hora extra|data de (vencimento|validade|nascimento|entrega))\b",n))
 def _relogio34(texto,contexto=None,agora=None):
     n=_sem_acento(texto or "").strip()
     n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
