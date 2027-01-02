@@ -800,6 +800,30 @@ def buscar(texto, limiar=0.75):
     # bloco14: sintoma estavel com cauda volatil (noticia de hoje)
     # nao veta a ficha; volatil so barra sem nucleo de sintoma.
     _sintoma = "roteador" in alvo and bool(alvo & {"cai", "reinicia"})
+    # bloco18: frame deterministico antes de indice/candidatas.
+    # Vivo bloco17: indice/Rust podiam nem ver a canonica e a
+    # parafrase longe caia em noticia. Melhoria real: rota
+    # deterministica de intencao conhecida antes do LLM/busca,
+    # modelo so no ambiguo (elliotone.com/newsletter/2026-02-07-
+    # issue-14-intent-routing-and-deterministic-ai-control-flow).
+    # Preco/link/compra forte seguem pesquisa, nunca ficha.
+    _n18 = _norm(texto)
+    _compra18 = any(k in _n18 for k in ("preco", "link", "quanto custa",
+        "onde comprar", "onde compro", "melhor preco", "oferta"))
+    if _sintoma and not _compra18 and _seguro(texto):
+        with _LOCK:
+            _carregar(); _semear_canonicas()
+            for _f in _FICHAS:
+                if _f.get("id") == _CANONICA_ID and _f.get("status") == "ativa":
+                    return {"resposta": _adaptar(_f, texto),
+                            "acao": "procedimento_cache",
+                            "fonte": "procedimento_cache",
+                            "fonte_memoria": "rust", "rota": "cache",
+                            "llm": False, "aprendeu": False,
+                            "ficha_id": _CANONICA_ID, "nota": 0.99,
+                            "similaridade": 0.99,
+                            "tempo_ms": round((time.monotonic()-inicio)*1000, 2),
+                            "metricas": {"fichas": len(_FICHAS)}}
     if not alvo or not _seguro(texto) or (_volatil(texto) and not _sintoma):
         return None
     ent_pedido = entidades(texto)

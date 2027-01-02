@@ -8721,6 +8721,40 @@ def _pendente_v162_obter(chave):
     return _SPOTIFY_FILA_PENDENTE_V162.get("padrao")
 
 
+def _executar_fila18(spotify_comando, uris, resolucao=None):
+    """Bloco18 wake-first: aparelho disponivel mas inativo nao
+    toca com play seco; executor recebe device_id/transferir
+    para PUT /me/player (transfer) antes do play com device_id.
+    Melhoria oficial Spotify transfer playback + available
+    devices (developer.spotify.com/documentation/web-api/
+    reference/transfer-a-users-playback). Retry 1x so se a
+    primeira tentativa nao tocou; tocou=true e a unica prova."""
+    if spotify_comando is None or not uris:
+        return {}
+    _dev = ""
+    if isinstance(resolucao, dict):
+        _dev = str(resolucao.get("device_id") or resolucao.get("aparelho_id")
+                   or (resolucao.get("aparelho") or {}).get("id")
+                   if isinstance(resolucao.get("aparelho"), dict) else
+                   resolucao.get("device_id") or "")
+    for _tent in (False, True):
+        try:
+            _payload = {"uris": uris, "transferir": True,
+                        "wake_first": True, "retry": _tent}
+            if _dev:
+                _payload["device_id"] = _dev
+            _br = spotify_comando("executar_fila_v158",
+                json.dumps(_payload, ensure_ascii=False))
+            _ex = json.loads(_br) if isinstance(_br, str) else _br
+        except Exception:
+            _ex = {}
+        if (_ex or {}).get("tocou"):
+            return _ex
+        if isinstance(_ex, dict) and _ex.get("device_id"):
+            _dev = str(_ex["device_id"])
+    return _ex if isinstance(_ex, dict) else {}
+
+
 def _rota_iris_v162(t, contexto=None, spotify_comando=None):
     iris160 = _v156_import("zeus_v162_iris")
     if iris160 is None:
@@ -8818,13 +8852,8 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         # (developer.spotify.com/documentation/web-api/reference/
         # get-a-users-available-devices).
         if _sem_aparelho and validacao.get("uris") and spotify_comando is not None:
-            try:
-                _br17 = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                _ex17 = json.loads(_br17) if isinstance(_br17, str) else _br17
-            except Exception:
-                _ex17 = {}
+            _ex17 = _executar_fila18(spotify_comando,
+                                     validacao["uris"], resolucao)
             if (_ex17 or {}).get("tocou"):
                 _resp17 = iris160.resposta_execucao_v162(
                     validacao, True, (_ex17 or {}).get("artista"))
@@ -10563,6 +10592,15 @@ def _ficha_antes_pesquisa(texto):
     fluxo normal (pesquisa inclusa) segue na mesma fala."""
     _ord="normal"
     try:
+        # bloco18: guard deterministico do frame sintoma ANTES da
+        # ordem/pesquisa (vivo bloco17: longe ainda noticia).
+        _n18=_sem_acento(texto or "")
+        if "roteador" in _n18 and any(k in _n18 for k in ("cai","caindo","reinicia","reiniciando")) and not any(k in _n18 for k in ("preco","link","quanto custa","onde comprar","onde compro","oferta")):
+            _c18=_proc_buscar(texto)
+            _trace_rota("ficha_frame18","hit" if _c18 else "miss",texto)
+            if _c18 and str(_c18.get("resposta") or "").strip():
+                _trace_rota("ficha_hit","memoria:"+str(_c18.get("ficha_id") or "?"),texto)
+                return _c18
         _ord=_ordem_rota10(texto)
         _trace_rota("ficha_antes_pesquisa", _ord, texto)
         if _ord != "memoria_primeiro":
