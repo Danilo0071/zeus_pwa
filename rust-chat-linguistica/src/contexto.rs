@@ -818,6 +818,17 @@ pub fn atender(pedido: &J) -> String {
             resultado, estado_json(&est))
 }
 
+// bloco33 paridade: offset clima hoje=0 amanha=1 depois=2; None fora.
+pub fn clima_offset33(texto: &str) -> Option<i64> {
+    let t = crate::norm(texto);
+    if !(t.contains("clima") || t.contains("chuva") || t.contains("temperatura")
+        || t.contains("previsao do tempo") || t.contains("quantos graus")) {
+        return None;
+    }
+    if t.contains("depois de amanha") { Some(2) }
+    else if t.contains("amanha") { Some(1) } else { Some(0) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -930,5 +941,13 @@ mod tests {
             "comprar ração pro cachorro e pagar a conta de luz que já paguei",
             &itens);
         assert_eq!(f, vec!["pagar a conta de luz".to_string()]);
+    }
+
+    #[test]
+    fn clima33_offset_data_certa() {
+        assert_eq!(clima_offset33("vai chover amanhã em Ipatinga?"), Some(1));
+        assert_eq!(clima_offset33("clima depois de amanha"), Some(2));
+        assert_eq!(clima_offset33("temperatura hoje"), Some(0));
+        assert_eq!(clima_offset33("me explica fotossintese"), None);
     }
 }
