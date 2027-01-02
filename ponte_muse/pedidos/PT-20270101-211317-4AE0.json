@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-211317-4AE0",
+  "criado_em": "2027-01-01T21:13:17-03:00",
+  "criado_ts": 1798848797.9545438,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada CCUSDT #3 1798848797",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, CCUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "CCUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 3.8237152225440005,
+    "stop_usdt": 3.365078,
+    "r_usdt": 3.365078,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 3.823715,
+    "evento": "escada",
+    "ts": 1798848797,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
