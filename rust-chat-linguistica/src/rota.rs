@@ -38,7 +38,11 @@ pub fn ordem(texto: &str) -> String {
             "r$", "site oficial", "noticia de hoje", "noticias de hoje",
             "ultimas noticias", "manchete", "o que aconteceu",
             "compara preco", "comparar preco", "compara os precos",
-            "qual o melhor", "qual melhor", "onde fica a loja"]);
+            "onde fica a loja"]);
+    // bloco12: comparacao generica nao e volatil forte; sintoma
+    // com "qual o melhor/compara" consulta ficha primeiro.
+    let comparacao = has(&t, &["qual o melhor", "qual melhor",
+        "compara com", "comparando com", "comparacao"]);
     let volatil_fraco = palavra(&t, &["hoje", "agora", "fonte",
         "fontes", "noticia", "noticias", "comprar", "compra",
         "loja", "lojas", "entrega", "vaga", "vagas"]);
@@ -51,6 +55,9 @@ pub fn ordem(texto: &str) -> String {
         "reiniciando", "reinicia sozinho", "desligando", "travando",
         "nao liga", "nao funciona", "parou de funcionar", "sem sinal",
         "encostando", "maquininha", "madrugada", "sintoma",
+        "internet cai", "wifi cai", "wi-fi cai", "sinal some",
+        "sinal cai", "nao passou", "nao aprovou", "acabou o remedio",
+        "sem internet", "fica sem sinal", "desconectando",
         "o que faco", "o que eu faco", "como resolvo", "como resolver",
         "primeiro teste", "primeira coisa", "o que verificar",
         "o que confiro", "o que testar"])
@@ -61,6 +68,7 @@ pub fn ordem(texto: &str) -> String {
     if volatil_forte {
         return "{\"ordem\":\"pesquisa_primeiro\",\"motivo\":\"volatil_forte\"}".into();
     }
+    let _ = comparacao; // comparacao sozinha nao captura sintoma
     // sintoma vence noticia/compara/compra fracos e verbo solto;
     // miss da ficha segue fluxo normal (noticia/pesquisa inclusas).
     if sintoma || conceito {
