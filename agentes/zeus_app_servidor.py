@@ -4364,7 +4364,8 @@ def _diag31_texto():
                 + (globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
-                + "\n" + (globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host"))
+                + "\n" + (globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
+                + "\n" + (globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host"))
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4399,6 +4400,7 @@ def _diag31_texto():
     linhas.append(globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
+    linhas.append(globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -7552,6 +7554,126 @@ def _feriados41(texto,contexto=None,agora=None):
         return _resp("\n".join(linhas),"lista")
     return None
 
+# --- bloco42: porcentagem e juros na rota viva ---
+# Formula valor futuro da Calculadora do Cidadao do BCB
+# (https://www3.bcb.gov.br/CALCIDADAO/publico/exibirMetodologiaValorFuturoCapital.do?method=exibirMetodologiaValorFuturoCapital):
+# Sn=q0*(1+j)^n, j taxa mensal em fracao, n meses. Desconto/
+# aumento/parte em Decimal pt-BR. Chance de chuva, cotacao e
+# trade fora (donos proprios).
+_PCT42_DIAG={}
+def _pct42_estado_path():
+    return os.getenv("ZEUS_PORCENTAGEM42_ESTADO","/tmp/zeus_porcentagem42_estado.json")
+def _pct42_estado_ler():
+    try:
+        with open(_pct42_estado_path(),encoding="utf-8") as _f: d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception: return {}
+def _pct42_diag_linha():
+    mem=dict(globals().get("_PCT42_DIAG") or {})
+    arq=dict(_pct42_estado_ler().get("diag") or {})
+    d=arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+    return "- porcentagem42: tipo=%s fonte=%s etapas=%s" % (
+        d.get("tipo"),d.get("fonte"),
+        d.get("etapas") or "sem_registro_neste_host")
+def _diag42_update(**kw):
+    try:
+        kw["ts"]=time.time(); _PCT42_DIAG.clear(); _PCT42_DIAG.update(kw)
+        d=_pct42_estado_ler(); d["diag"]=dict(_PCT42_DIAG)
+        p=_pct42_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception: pass
+def _num42(tok):
+    from decimal import Decimal
+    t=tok.strip().replace("r$","").strip()
+    if "," in t: t=t.replace(".","").replace(",",".")
+    return Decimal(t)
+def _fmt42(v,casas=2):
+    from decimal import Decimal,ROUND_HALF_UP
+    q=Decimal(1).scaleb(-casas)
+    v=Decimal(v).quantize(q,rounding=ROUND_HALF_UP)
+    txt=("%.*f"%(casas,v)).replace(".",",")
+    if "," in txt: txt=txt.rstrip("0").rstrip(",")
+    return txt or "0"
+def _conceitual_porcentagem42(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if not re.search(r"\b(o que e|o que significa|significado de|diferenca entre|qual a diferenca)\b[^.?!]*\b(juros compostos|juros simples|porcentagem|desconto)\b",n):
+        return None
+    return {"resposta":("Juros compostos sao juros sobre juros, Danilo: "
+      "a cada periodo os juros entram no saldo e rendem tambem, "
+      "pela formula valor final = capital x (1 + taxa) elevado ao "
+      "numero de periodos (metodologia da Calculadora do Cidadao "
+      "do Banco Central). Juros simples rendem so sobre o capital "
+      "inicial, sempre o mesmo valor por periodo. Porcentagem e "
+      "parte de cem: 15% de desconto em R$ 200 tira R$ 30 e o "
+      "preco fica R$ 170."),
+      "acao":"conceitual_porcentagem42","fonte":"bcb_calculadora_cidadao","aprendeu":False}
+def _porcentagem42(texto,contexto=None):
+    from decimal import Decimal
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(fotossintese|chance de chuva|vai chover|cotacao|dolar|ouro|saldo|trade|posicao|feriado|noticia|clima)\b",n):
+        return None
+    if _conceitual_porcentagem42(texto,contexto): return None
+    if not re.search(r"%|\bpor cento\b|\bdesconto\b|\baumento\b|\bjuros\b",n):
+        return None
+    fonte=("Fonte: formula da Calculadora do Cidadao do Banco "
+           "Central (valor final = capital x (1 + taxa)^periodos), "
+           "conta em Decimal.")
+    def _resp(resp,tipo):
+        _diag42_update(tipo=tipo,fonte="bcb_calculadora_cidadao",
+                       etapas="decimal_formula_bcb_valor_futuro")
+        return {"resposta":resp,"acao":"porcentagem42",
+                "fonte":"bcb_calculadora_cidadao","aprendeu":False,
+                "dados":{"tipo":tipo}}
+    NUM=r"(\d+(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)"
+    # juros: capital a X% ao mes/ano por N meses/anos
+    m=re.search(NUM+r"\s*(?:reais|r\$)?\b[^.?!]*?"+NUM+r"\s*(?:%|por cento)\s*(?:ao|a|por)\s*(mes|ano)\b[^.?!]*?\b(?:por|em|durante)\s*"+NUM+r"\s*(meses|mes|anos|ano)\b",n)
+    if m and re.search(r"\b(juros|rende|render|vira|invest|aplica|emprest|deve|divida|quanto)\b",n):
+        cap=_num42(m.group(1)); taxa=_num42(m.group(2))/100
+        per_taxa=m.group(3); prazo=_num42(m.group(4)); per_prazo=m.group(5)
+        periodos=prazo
+        if per_taxa=="mes" and per_prazo.startswith("ano"): periodos=prazo*12
+        if per_taxa=="ano" and per_prazo.startswith("mes"): periodos=prazo/12
+        simples="simples" in n
+        if simples: final=cap*(1+taxa*periodos)
+        else: final=cap*((1+taxa)**int(periodos) if periodos==int(periodos)
+                         else (1+taxa)**periodos)
+        juros=final-cap
+        tipo="juros_simples" if simples else "juros_compostos"
+        return _resp("R$ %s a %s%% ao %s por %s %s vira R$ %s, Danilo "
+          "(juros de R$ %s, %s). %s"%(_fmt42(cap),_fmt42(_num42(m.group(2))),
+          per_taxa,_fmt42(prazo),per_prazo,_fmt42(final),_fmt42(juros),
+          "juros simples, so sobre o capital" if simples else
+          "juros compostos, juros sobre juros",fonte),tipo)
+    # parte: X e quantos % de Y
+    m=re.search(NUM+r"\s*(?:reais)?\s+(?:e|eh|representa)\s+quantos?\s*(?:%|por cento)\s+de\s+"+NUM,n)
+    if m:
+        parte=_num42(m.group(1)); todo=_num42(m.group(2))
+        if todo==0:
+            return _resp("Nao da pra tirar porcentagem de zero, Danilo: "
+              "o todo nao pode ser 0.","parte_zero")
+        return _resp("%s e %s%% de %s, Danilo (%s / %s x 100)."%(
+          _fmt42(parte),_fmt42(parte/todo*100,4),_fmt42(todo),
+          _fmt42(parte),_fmt42(todo)),"parte")
+    # desconto / aumento: X% em valor | valor com X% | valor com aumento de X%
+    m=re.search(NUM+r"\s*(?:%|por cento)\s+de\s+(desconto|aumento)\s+(?:em|sobre|num|numa|de)\s*(?:r\$\s*)?"+NUM,n)
+    if m: pct=_num42(m.group(1)); tipo=m.group(2); valor=_num42(m.group(3))
+    else:
+        m=re.search(NUM+r"\s*(?:reais|r\$)?\b[^.?!]*?"+NUM+r"\s*(?:%|por cento)\s+de\s+(desconto|aumento)",n) \
+          or re.search(NUM+r"\s*(?:reais|r\$)?\b[^.?!]*?\b(desconto|aumento)\s+de\s+"+NUM+r"\s*(?:%|por cento)",n)
+        if not m: return None
+        if m.group(3) in ("desconto","aumento"):
+            valor=_num42(m.group(1)); pct=_num42(m.group(2)); tipo=m.group(3)
+        else:
+            valor=_num42(m.group(1)); tipo=m.group(2); pct=_num42(m.group(3))
+    delta=valor*pct/100
+    final=valor-delta if tipo=="desconto" else valor+delta
+    return _resp("R$ %s com %s%% de %s fica R$ %s, Danilo "
+      "(%s de R$ %s)."%(_fmt42(valor),_fmt42(pct),tipo,_fmt42(final),
+      "tira" if tipo=="desconto" else "soma",_fmt42(delta)),tipo)
+    return None
+
+
 
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
@@ -7587,6 +7709,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
     if _func34_v108 is not None:
         return _func34_v108
+    _conc42v=_conceitual_porcentagem42(t, contexto)  # bloco42 conceitual antes porcentagem
+    if _conc42v is not None:
+        return _conc42v
+    _pct42v=_porcentagem42(t, contexto)  # bloco42 porcentagem/juros antes externo
+    if _pct42v is not None:
+        _pct42v=dict(_pct42v); _pct42v["interpretacao"]={"intencao":"porcentagem","fonte_entendimento":"porcentagem42_antes_externo"}; return _pct42v
     _conc41v=_conceitual_feriados41(t, contexto)  # bloco41 conceitual antes feriados
     if _conc41v is not None:
         return _conc41v
@@ -9653,7 +9781,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12984,6 +13112,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
     if _func34 is not None:
         return _func34
+    _conc42=_conceitual_porcentagem42(t, contexto)  # bloco42 conceitual antes porcentagem
+    if _conc42 is not None:
+        return _conc42
+    _pct42=_porcentagem42(t, contexto)  # bloco42 porcentagem/juros rota viva
+    if _pct42 is not None:
+        return _pct42
     _conc41=_conceitual_feriados41(t, contexto)  # bloco41 conceitual antes feriados
     if _conc41 is not None:
         return _conc41
