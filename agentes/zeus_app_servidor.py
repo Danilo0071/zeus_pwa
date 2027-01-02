@@ -4299,10 +4299,29 @@ def _chaves31(*nomes):
 def _provedor_morto31(nome):
     try: return _PROVEDOR31_MORTO.get(nome,0)>time.time()
     except Exception: return False
-def _marcar_morto31(nome,erro):
-    if any(c in str(erro or "") for c in ("401","402","432","433")):
-        try: _PROVEDOR31_MORTO[nome]=time.time()+3600
+def _marcar_morto31(nome,erro,exc=None):
+    # correcao6: 429 keyless tambem sai de cena; oficial Tavily
+    # rate-limits: esperar Retry-After (header manda sobre corpo
+    # retry_after_seconds), sem rajada nem retry imediato.
+    # https://docs.tavily.com/documentation/rate-limits
+    txt=str(erro or "")
+    if any(c in txt for c in ("401","402","432","433")):
+        espera=3600
+    elif "429" in txt:
+        espera=600
+        try:
+            cab=(exc.headers.get("Retry-After") if exc is not None and getattr(exc,"headers",None) else None)
+            if cab: espera=float(cab)
+            elif exc is not None:
+                corpo=exc.read()[:500].decode("utf-8","replace")
+                m=re.search(r'"retry_after_seconds"\s*:\s*([0-9.]+)',corpo)
+                if m: espera=float(m.group(1))
         except Exception: pass
+        espera=max(60,min(3600,espera))
+    else:
+        return
+    try: _PROVEDOR31_MORTO[nome]=time.time()+espera
+    except Exception: pass
 def _env31_diag():
     # so nomes presentes/ausentes, nunca valor nem tamanho
     return {n:bool(_chaves31(n)) for n in
@@ -4321,6 +4340,7 @@ def _diag31_texto():
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
       "- resultados brutos: %s; anuncio direto com preco: %s; no ranking: %s" % (
           d.get("n_brutos",0), d.get("n_direto_preco",0), d.get("n_rank",0))]
+    linhas.append("- chamadas: %s registrada(s)" % len(d.get("chamadas") or []))
     if not (d.get("chamadas") or []):
         linhas.append("- chamadas: nenhuma registrada (cache ou rota local)")
     for ch in (d.get("chamadas") or [])[:12]:
@@ -4331,7 +4351,7 @@ def _diag31_texto():
         "%s=%s" % (k,"presente" if v else "ausente")
         for k,v in _env31_diag().items()))
     _mortos=[k for k in _PROVEDOR31_MORTO if _provedor_morto31(k)]
-    if _mortos: linhas.append("- provedor fora 1h (401/402/432): %s" % ",".join(_mortos))
+    if _mortos: linhas.append("- provedor fora (401/402/429/432): %s" % ",".join(_mortos))
     if d.get("cache"): linhas.append("- cache evidencia: %s" % d["cache"])
     if d.get("etapas"): linhas.append("- etapas: %s" % d["etapas"])
     g=d.get("gate") or {}
@@ -4490,7 +4510,7 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, exclui
             if out or provedor=="tavily_keyless": return out
         except Exception as e:
             erro=_erro_http(e)
-            _marcar_morto31(provedor,erro)
+            _marcar_morto31(provedor,erro,e)
             _diag31_chamada(provedor,0,erro,dominios)
             print("pesquisa %s falhou:"%provedor,erro,flush=True)
     return []
@@ -4533,7 +4553,7 @@ def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=Non
         _diag31_chamada("exa",len(out),None,dominios)
         return out
      except Exception as e:
-        _marcar_morto31("exa",_erro_http(e))
+        _marcar_morto31("exa",_erro_http(e),e)
         _diag31_chamada("exa",0,_erro_http(e),dominios)
         print("pesquisa exa falhou:",_erro_http(e),flush=True)
     return []
@@ -4610,6 +4630,7 @@ def _reserva_fetch(url, timeout=7):
     import urllib.request
     req=urllib.request.Request(url,headers={
         "User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "Accept":"text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
         "Accept-Language":"pt-BR,pt;q=0.9"})
     with urllib.request.urlopen(req,timeout=timeout) as resp:
         return resp.read(600000).decode("utf-8","replace")
@@ -4678,16 +4699,18 @@ def _paginas_diretas31(texto, loc, cidade=None):
         bairros=[b for b in ("bethania","vagalume") if b in n or (b=="bethania" and "betania" in n)]
     if cat in ("aluguel","casa_venda") or re.search(r"aluguel|alugar|imovel",n):
         if not cidade and bairros: cidade="ipatinga"
+        # correcao6: sequencial por fonte (chaves dos 2 bairros
+        # primeiro), parada cedo; 10 paginas paralelas + Jina em
+        # cada uma = 403 de rajada, nao falta de anuncio.
         out=[]
-        for b in (bairros or [""]):
-            termo=" ".join(x for x in ["aluguel",b.title(),cidade.title()] if x)
-            q=urllib.parse.quote_plus(termo)
-            _cid="-".join(x for x in [cidade.lower(),b.lower()] if x)
-            out+=[{"fonte":"chavesnamao.com.br","url":"https://www.chavesnamao.com.br/busca/?q="+q},
-                  {"fonte":"olx.com.br","url":"https://www.olx.com.br/imoveis/aluguel?q="+q},
-                  {"fonte":"vivareal.com.br","url":"https://www.vivareal.com.br/aluguel/minas-gerais/ipatinga/bairros/"+(b.lower() or "bethania")+"/"},
-                  {"fonte":"zapimoveis.com.br","url":"https://www.zapimoveis.com.br/aluguel/imoveis/mg+ipatinga/"+(b.lower() or "bethania")+"/"},
-                  {"fonte":"imovelweb.com.br","url":"https://www.imovelweb.com.br/imoveis-aluguel-ipatinga-mg.html"}]
+        for _fonte,_tpl in (("chavesnamao.com.br","https://www.chavesnamao.com.br/busca/?q={q}"),
+                            ("olx.com.br","https://www.olx.com.br/imoveis/aluguel?q={q}"),
+                            ("vivareal.com.br","https://www.vivareal.com.br/aluguel/minas-gerais/ipatinga/bairros/{b}/"),
+                            ("zapimoveis.com.br","https://www.zapimoveis.com.br/aluguel/imoveis/mg+ipatinga/{b}/")):
+            for b in (bairros or [""]):
+                termo=" ".join(x for x in ["aluguel",b.title(),cidade.title()] if x)
+                out.append({"fonte":_fonte,"url":_tpl.format(
+                    q=urllib.parse.quote_plus(termo),b=(b.lower() or "bethania"))})
         return out
     if cat=="melhor_preco" or re.search(r"roteador|preco|comprar|produto",n):
         produto="roteador wifi 6" if "roteador" in n else re.sub(r"[^a-z0-9 ]"," ",n)[:60].strip()
@@ -4713,6 +4736,15 @@ def _extrair_anuncios31(pagina, url_base, categoria=None):
              re.finditer(r'\[([^\]]{3,140})\]\((https?://[^)\s]+)\)',bruto)]
     _links+=[(m.start(),m.end(),m.group(1).replace("\\/","/"),"") for m in
              re.finditer(r'"(?:url|link|href)"\s*:\s*"(https?:[^"]+)"',bruto)]
+    # correcao6: portal JS guarda anuncio escapado/relativo no
+    # JSON da pagina e href sem aspas; sem isso fonte direta
+    # respondia 200 e extraia 0 (diag sem_anuncio_preco).
+    _links+=[(m.start(),m.end(),m.group(1).replace("\\/","/"),"") for m in
+             re.finditer(r'(https?:\\/\\/[^"\'\s<>]+)',bruto)]
+    _links+=[(m.start(),m.end(),m.group(1),"") for m in
+             re.finditer(r'"(/(?:imovel|produto|anuncio)/[^"]+)"',bruto)]
+    _links+=[(m.start(),m.end(),m.group(1),"") for m in
+             re.finditer(r"href=([^\s>\"']+)",bruto,re.I)]
     for _ini,_fim,_link_bruto,_tit_bruto in sorted(_links):
         link=_html.unescape(str(_link_bruto)).strip()
         if link.startswith("/"):
@@ -4734,35 +4766,39 @@ def _extrair_anuncios31(pagina, url_base, categoria=None):
         if len(out)>=6: break
     return out
 def _fonte_direta_resultados(texto, loc, cidade=None):
-    """v182+bloco31: le pagina de busca da propria loja/portal
-    (direto, depois Jina) e extrai anuncio+preco com parser
-    proprio; diag nomeia fonte/contagem, falha nao some."""
+    """correcao6: sequencial com parada cedo (>=2 anuncios).
+    Antes: 10 paginas paralelas, cada uma direto+Jina = ate 20
+    chamadas e 403 de rajada (Jina keyless 20/min por IP e
+    recusa anonima por dominio). Agora 1 pagina por vez, Jina
+    no maximo 1x e so se o direto recusar (403/429).
+    https://jina.ai/reader (limite keyless oficial)"""
     paginas=_paginas_diretas31(texto,loc,cidade)
     if not paginas:
         return [], {"fonte_direta":"sem_pagina_categoria"}
-    from concurrent.futures import ThreadPoolExecutor, wait
-    def _le(pagina):
-        url=pagina["url"]; erro=None
-        for alvo in (url,"https://r.jina.ai/"+url):
-            try: bruto=_reserva_fetch(alvo,timeout=8)
-            except Exception as e: erro=_erro_http(e); continue
+    saida,contagem,jina_usado=[],{},False
+    for pagina in paginas:
+        if len(saida)>=2: break
+        url=pagina["url"]; erro=None; itens=[]
+        try:
+            bruto=_reserva_fetch(url,timeout=6)
             itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"))
-            if itens:
-                for _r in itens: _r["_provedor"]="fonte_direta:"+pagina["fonte"]
-                return pagina["fonte"],itens,None
-            erro="sem_anuncio_preco"
-        return pagina["fonte"],[],erro
-    ex=ThreadPoolExecutor(max_workers=min(8,max(1,len(paginas))))
-    futs=[ex.submit(_le,p) for p in paginas]
-    prontos,_=wait(futs,timeout=14)
-    saida,contagem=[],[]
-    contagem={}
-    for fut in prontos:
-        try: fonte,itens,erro=fut.result()
-        except Exception: continue
-        contagem["fonte_direta:"+fonte]=len(itens) if itens else (erro or 0)
-        saida+=itens
-    ex.shutdown(wait=False,cancel_futures=True)
+            if not itens: erro="sem_anuncio_preco"
+        except Exception as e:
+            erro=_erro_http(e)
+        if not itens and not jina_usado and erro and any(c in erro for c in ("403","429")):
+            jina_usado=True
+            try:
+                bruto=_reserva_fetch("https://r.jina.ai/"+url,timeout=9)
+                itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"))
+                contagem["jina_direta:"+pagina["fonte"]]=len(itens) if itens else "sem_anuncio_preco"
+            except Exception as e:
+                contagem["jina_direta:"+pagina["fonte"]]=_erro_http(e)
+        if itens:
+            for _r in itens: _r["_provedor"]="fonte_direta:"+pagina["fonte"]
+            saida+=itens
+            contagem["fonte_direta:"+pagina["fonte"]]=len(itens)
+        else:
+            contagem.setdefault("fonte_direta:"+pagina["fonte"],erro or 0)
     _ANUNCIO31_DIAG["etapas"]="fonte_direta %s" % contagem
     return saida,contagem
 
@@ -4860,51 +4896,50 @@ def _buscar_rank(texto):
     # v140 1a onda paralela teto 4s: Exa principal + Tavily confirma
     provedores += ["exa", "tavily"]
     _prof = bool(re.search(r"roteador|preco|comprar|produto|fone|porcelanato|aluguel|anuncio|imovel|casa.*venda|betania|bethania|vagalume", n))  # bloco31
+    def _cp31():
+        return sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or "")+" "+str(_r.get("trecho_pagina") or ""))[0] or _preco_url31(_r.get("url"))))
     if _dom_anuncio:
-        # 1a onda so portal/loja, noticia excluida; sem anuncio com
-        # preco direto, 2a onda aberta (specs/fabricante) sem noticia
-        todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom_anuncio, fresco=True, excluir=_DOM_NOTICIA31) for q in qs]
-                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom_anuncio, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 7)
-        _com_preco=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or "")+" "+str(_r.get("trecho_pagina") or ""))[0] or _preco_url31(_r.get("url"))))
-        if _com_preco<2:
-            todos += _onda([lambda q=q: _exa_resultados(q, 5, fresco=True, excluir=_DOM_NOTICIA31) for q in qs]
-                           + [lambda q=q: _tavily_resultados(q, 5, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 7)
-    else:
-        todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
-                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
-    if _dom_anuncio:
-        _cp=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or "")+" "+str(_r.get("trecho_pagina") or ""))[0] or _preco_url31(_r.get("url"))))
-        if _cp<2:
-            # correcao5: Exa401/Tavily432 nao pode zerar anuncio.
-            # Onda gratis: fonte direta portal/loja + busca livre
-            # direcionada por dominio (Bing RSS/DDG lite/Mojeek/
-            # Jina), sem chave e sem gasto.
-            provedores.append("gratis31")
-            _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
-            try:
-                _dir,_cont=_fonte_direta_resultados(texto,{"categoria":_cat,
-                    "cidade":"ipatinga" if "ipatinga" in n else None,
-                    "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
-                todos+=_dir
-                for _f,_n in _cont.items(): _diag31_chamada(_f,_n if isinstance(_n,int) else 0,None if isinstance(_n,int) else _n,_dom_anuncio)
-            except Exception as _e:
-                _diag31_chamada("fonte_direta",0,_erro_http(_e),_dom_anuncio)
-            _cp=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or ""))[0] or _preco_url31(_r.get("url"))))
-            if _cp<2:
-                _qs=[]
-                for _d in _dom_anuncio[:3]:
-                    for _q in qs[:2]: _qs.append("site:%s %s"%(_d,_q))
-                def _livre(_nome,_fn,_q):
+        # correcao6 (diag Exa401 Tavily432 keyless429 direta403):
+        # rajada paralela queimava todos os provedores de uma vez
+        # (2 consultas x Exa+Tavily x2 ondas + 16 busca livre +
+        # 20 direta/Jina). Rota anuncio agora e sequencial com
+        # parada cedo: fonte direta -> busca livre 1 provedor por
+        # vez -> 1 Tavily (chave/keyless) -> 1 Exa. Provedor que
+        # responde anuncio encerra; 401/432/429 sai de cena.
+        provedores.append("gratis31")
+        _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
+        try:
+            _dir,_cont=_fonte_direta_resultados(texto,{"categoria":_cat,
+                "cidade":"ipatinga" if "ipatinga" in n else None,
+                "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
+            todos+=_dir
+            for _f,_n in _cont.items(): _diag31_chamada(_f,_n if isinstance(_n,int) else 0,None if isinstance(_n,int) else _n,_dom_anuncio)
+        except Exception as _e:
+            _diag31_chamada("fonte_direta",0,_erro_http(_e),_dom_anuncio)
+        if _cp31()<2:
+            _base="roteador wifi 6" if "roteador" in n else None
+            _qs=[]
+            for _d in _dom_anuncio[:2]:
+                for _q in qs[:2]:
+                    _qs.append("site:%s %s"%(_d,_base or _q))
+            for _q in _qs[:3]:
+                if _cp31()>=2: break
+                for _nome,_fn in (("bing_rss",_bing_rss_resultados),("ddg_lite",_ddg_lite_resultados),("mojeek",_mojeek_resultados),("jina_busca",_jina_busca_resultados)):
                     try:
                         _itens=_fn(_q,5) or []
                         for _r in _itens: _r.setdefault("_provedor",_nome)
                         _diag31_chamada(_nome,len(_itens),None,_dom_anuncio)
-                        return _itens
+                        todos+=_itens
                     except Exception as _e:
-                        _diag31_chamada(_nome,0,_erro_http(_e),_dom_anuncio); return []
-                todos+=_onda([lambda q=q,f=f,nm=nm:_livre(nm,f,q)
-                    for q in _qs[:4]
-                    for nm,f in (("bing_rss",_bing_rss_resultados),("ddg_lite",_ddg_lite_resultados),("mojeek",_mojeek_resultados),("jina_busca",_jina_busca_resultados))],10)
+                        _diag31_chamada(_nome,0,_erro_http(_e),_dom_anuncio)
+                    if _cp31()>=2: break
+        if _cp31()<2:
+            todos+=_tavily_resultados(qs[0],5,dominios=_dom_anuncio,profundo=True,excluir=_DOM_NOTICIA31)
+        if _cp31()<2:
+            todos+=_exa_resultados(qs[0],5,dominios=_dom_anuncio,fresco=True,excluir=_DOM_NOTICIA31)
+    else:
+        todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
+                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
     # v154 Iris: dedupe funde trechos da mesma URL (Exa+Tavily),
     # fica o conjunto mais rico, nao so a 1a ocorrencia.
     _por_url={}; _dedup=[]
@@ -7885,7 +7920,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao5_exa401_tavily432_keyless_gratis_direta", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao6_sequencial_sem_rajada_429_403", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
