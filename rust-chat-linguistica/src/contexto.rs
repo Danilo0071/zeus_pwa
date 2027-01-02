@@ -752,6 +752,7 @@ pub fn atender(pedido: &J) -> String {
             crate::dono::dono(&texto, contexto, pend, &ptxt, lista_rust)
                 .unwrap_or_else(|| "null".into())
         }
+        "memoria_fichas" => crate::memoria::buscar_ficha(pedido),
         "estado" => "null".into(),
         _ => "null".into(),
     };

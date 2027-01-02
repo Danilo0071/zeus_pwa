@@ -7,6 +7,7 @@ use std::io::{self, BufRead};
 mod contexto;
 mod dono;
 mod lista;
+mod memoria;
 mod json;
 
 
