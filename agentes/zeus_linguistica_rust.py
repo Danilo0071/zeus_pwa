@@ -563,12 +563,30 @@ _DIAG_FILA_ESTADO = {"acao": None, "fonte": None, "ms": None,
 
 
 def diag_rede():
+    # correcao restos: /prova em processo fresco mostrava
+    # fonte=None (diag nasce vazio). Amostra viva no binario
+    # (preparar anuncio31, sem rede) prova fonte=rust; binario
+    # fora = fonte segue None, honesto.
+    if not _DIAG_REDE.get("fonte"):
+        try:
+            preparar_rede_rust("anuncio31",
+                               "melhor preco roteador wifi 6")
+        except Exception:
+            pass
     d = diag()
     return dict(_DIAG_REDE, binario_sha256_16=d.get("binario_sha256_16"),
                 binario_executavel=d.get("binario_executavel"))
 
 
 def diag_fila_estado():
+    if not _DIAG_FILA_ESTADO.get("fonte"):
+        try:
+            fila_estado_rust("canonica", pend={
+                "uris": ["spotify:track:prova"],
+                "nomes": ["prova - rust"],
+                "texto": "prova fila rust"})
+        except Exception:
+            pass
     d = diag()
     return dict(_DIAG_FILA_ESTADO,
                 binario_sha256_16=d.get("binario_sha256_16"),

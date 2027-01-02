@@ -4570,6 +4570,33 @@ def _env31_diag():
              "MERCADOLIVRE_ACCESS_TOKEN","ZEUS_CODESPACES_TOKEN",
              "ZEUS_GITHUB_TOKEN","ZEUS_CODESPACES_NAME",
              "GITHUB_API_KEY","GITHUB_TOKEN")}
+def _diag_rust_linhas():
+    # correcao restos: /prova do chat nao tinha rede/fila
+    # fonte=rust (so JSON prova_servidor tinha, e diag nascia
+    # fonte=None em processo fresco).
+    try:
+        _pd=_prova_donos3144()
+        _rede=_pd.get("rede31_33_36_37_38") or {}
+        _fila=_pd.get("fila29_30") or {}
+        return ("- rust_donos3144: fonte=%s amostra=%s/%s\n"
+                "- rede31_33_36_37_38: fonte=%s dono=%s tipo=%s "
+                "preparacoes=%s formatacoes=%s falhas=%s "
+                "binario=%s executavel=%s\n"
+                "- fila29_30: fonte=%s acao=%s chamadas=%s "
+                "falhas=%s binario=%s executavel=%s" % (
+            _pd.get("fonte"), _pd.get("amostra_dono"),
+            _pd.get("amostra_tipo"),
+            _rede.get("fonte"), _rede.get("dono"),
+            _rede.get("tipo"), _rede.get("preparacoes"),
+            _rede.get("formatacoes"), _rede.get("falhas"),
+            _rede.get("binario_sha256_16"),
+            _rede.get("binario_executavel"),
+            _fila.get("fonte"), _fila.get("acao"),
+            _fila.get("chamadas"), _fila.get("falhas"),
+            _fila.get("binario_sha256_16"),
+            _fila.get("binario_executavel")))
+    except Exception as _e:
+        return "- rust_donos3144: fonte=erro %s" % type(_e).__name__
 def _diag31_texto():
     # bloco31 correcao: ultima_busca legivel no chat (/prova),
     # so contagens/consultas/erro traduzido, nunca chave nem
@@ -4587,7 +4614,8 @@ def _diag31_texto():
                 + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
-                + "\n" + (globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host") + "\n" + (globals()["_comb44_diag_linha"]() if "_comb44_diag_linha" in globals() else "- combustivel44: tipo=None fonte=None etapas=sem_registro_neste_host"))
+                + "\n" + (globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host") + "\n" + (globals()["_comb44_diag_linha"]() if "_comb44_diag_linha" in globals() else "- combustivel44: tipo=None fonte=None etapas=sem_registro_neste_host")
+                + "\n" + _diag_rust_linhas())
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4625,6 +4653,7 @@ def _diag31_texto():
     linhas.append(globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_comb44_diag_linha"]() if "_comb44_diag_linha" in globals() else "- combustivel44: tipo=None fonte=None etapas=sem_registro_neste_host")
+    linhas.append(_diag_rust_linhas())
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -5330,7 +5359,7 @@ def _codespace_anuncios31(texto, espera_s=None):
     if str(os.getenv("ZEUS_ANUNCIO31_COMPUTADOR","1")).strip()=="0":
         _diag31_chamada("codespace_anuncio31",0,"desligado_env",None); return []
     try:
-        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","45") or 45)
+        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","25") or 25)
     except Exception: espera=28.0
     # correcao9 orcamento: acordar+enfileirar+espera cabe no
     # teto do chat; local nao empilha depois (ver _buscar_rank)
@@ -5374,7 +5403,7 @@ def _codespace_anuncios31(texto, espera_s=None):
         # o local nao empilha (orcamento do chat). Wake autonomo
         # continua exigindo token com escopo codespace.
         if not acordou:
-            espera=min(espera,45.0)
+            espera=min(espera,25.0)
         r=zc.pedir_ferramenta_computador(texto,"anuncio31",
             {"texto_anuncio31":texto},origem="app") or {}
         job=str(r.get("job_id") or "")
@@ -5488,20 +5517,22 @@ def _buscar_rank(texto):
         # rota local sequencial continua valendo.
         _job31=any(x.get("provedor")=="codespace_anuncio31" and (x.get("n") or str(x.get("erro") or "").startswith("job_")) for x in _ANUNCIO31_CHAMADAS)
         if _job31 and _cp31()<2:
-            _diag31_chamada("local_apos_codespace",0,"pulado_orcamento_chat",_dom_anuncio)
-        if not _job31 and _cp31()<2:
+            # correcao restos: job pendente/sem anuncio nao pula
+            # local (2x sem preco/link); sequencial parada cedo
+            _diag31_chamada("local_apos_codespace",0,"completa_sem_anuncio_job",_dom_anuncio)
+        if _cp31()<2:
          try: todos+=_api_publica31(texto)
          except Exception as _e: _diag31_chamada("mercadolivre_api",0,_erro_http(_e),None)
         _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
         try:
-            _dir,_cont=([],{}) if (_job31 or _cp31()>=2) else _fonte_direta_resultados(texto,{"categoria":_cat,
+            _dir,_cont=([],{}) if _cp31()>=2 else _fonte_direta_resultados(texto,{"categoria":_cat,
                 "cidade":"ipatinga" if "ipatinga" in n else None,
                 "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
             todos+=_dir
             for _f,_n in _cont.items(): _diag31_chamada(_f,_n if isinstance(_n,int) else 0,None if isinstance(_n,int) else _n,_dom_anuncio)
         except Exception as _e:
             _diag31_chamada("fonte_direta",0,_erro_http(_e),_dom_anuncio)
-        if not _job31 and _cp31()<2:
+        if _cp31()<2:
             _base="roteador wifi 6" if "roteador" in n else None
             _qs=[]
             for _d in _dom_anuncio[:2]:
@@ -5518,9 +5549,9 @@ def _buscar_rank(texto):
                     except Exception as _e:
                         _diag31_chamada(_nome,0,_erro_http(_e),_dom_anuncio)
                     if _cp31()>=2: break
-        if not _job31 and _cp31()<2:
+        if _cp31()<2:
             todos+=_tavily_resultados(qs[0],5,dominios=_dom_anuncio,profundo=True,excluir=_DOM_NOTICIA31)
-        if not _job31 and _cp31()<2:
+        if _cp31()<2:
             todos+=_exa_resultados(qs[0],5,dominios=_dom_anuncio,fresco=True,excluir=_DOM_NOTICIA31)
     else:
         todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
