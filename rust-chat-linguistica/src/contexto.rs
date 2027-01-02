@@ -934,6 +934,11 @@ pub fn local37(texto: &str) -> Option<&'static str> {
     None
 }
 
+pub fn local37_busca37(fonte: &str) -> bool {
+    // correcao3 bloco37: daemon urllib BingRSS/DDG/Brave antes
+    // do navegador (captcha), html modulo sem sombra.
+    matches!(fonte, "bing_rss" | "ddg_lite" | "brave_http" | "overpass_post")
+}
 pub fn local37_despacho37(executor: &str) -> bool {
     // correcao2 bloco37 paridade: servidor/streamlit despacham p/
     // computador (codespace); codespace nunca chama a si mesmo.
@@ -1114,5 +1119,7 @@ mod tests {
         assert!(local37_despacho37("servidor"));
         assert!(local37_despacho37("streamlit"));
         assert!(!local37_despacho37("codespace"));
+        assert!(local37_busca37("bing_rss"));
+        assert!(!local37_busca37("brave_captcha"));
     }
 }
