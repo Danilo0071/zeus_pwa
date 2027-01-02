@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-070334-4A51",
+  "criado_em": "2027-01-02T07:03:34-03:00",
+  "criado_ts": 1798884214.9740088,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZENUSDT #1 1798884214",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZENUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ZENUSDT (armar plano na zona atual): SELL HEMIUSDT preco_demo 0.00208 zona 0.0020958-0.0021042 dist +0.76%",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZENUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: ZENUSDT (armar plano na zona atual): SELL HEMIUSDT preco_demo 0.00208 zona 0.0020958-0.0021042 dist +0.76%",
+    "job_id": "PLANO-ZENUSDT-1798884201",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798884214,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZENUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
