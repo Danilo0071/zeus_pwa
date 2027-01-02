@@ -845,6 +845,15 @@ pub fn clima_offset33(texto: &str) -> Option<i64> {
 
 // bloco34 paridade: relogio/data offset hoje=0 amanha=1 depois=2
 // daqui a N dias=N; None fora (hora extra/abre/clima nao captura).
+pub fn funcionamento34(texto: &str) -> bool {
+    // correcao2 bloco34: opens/closes do lugar (schema.org
+    // OpeningHoursSpecification), nunca hora atual.
+    let t = crate::norm(texto);
+    ["que horas abre", "que horas fecha", "que horas comeca",
+     "que horas termina", "horario de funcionamento",
+     "horario de atendimento"].iter().any(|x| t.contains(x))
+}
+
 pub fn relogio_offset34(texto: &str) -> Option<i64> {
     let t = crate::norm(texto);
     if ["hora extra", "que horas abre", "que horas fecha",
@@ -998,6 +1007,8 @@ mod tests {
         assert_eq!(relogio_offset34("depois de amanha cai que dia?"), Some(2));
         assert_eq!(relogio_offset34("que data cai daqui a 10 dias?"), Some(10));
         assert_eq!(relogio_offset34("que horas abre a farmacia?"), None);
+        assert!(funcionamento34("que horas abre a farmacia?"));
+        assert!(!funcionamento34("que horas sao agora em Ipatinga?"));
         assert_eq!(relogio_offset34("como fica o tempo amanha?"), None);
         assert_eq!(relogio_offset34("me explica fotossintese"), None);
     }
