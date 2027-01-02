@@ -1139,6 +1139,34 @@ pub fn financiamento43_prestacao43(financiado: f64, taxa_pct: f64, meses: i32) -
     financiado * i / (1.0 - (1.0 + i).powi(-meses))
 }
 
+pub fn conceitual_combustivel44(texto: &str) -> bool {
+    // Bloco44: regra dos 70% etanol x gasolina (Semil-SP/ANP).
+    let n = crate::norm(texto);
+    let tema = ["etanol","alcool","gasolina","combustivel","regra dos 70"]
+        .iter().any(|w| n.contains(w));
+    let pergunta = ["o que e","o que significa","me explica","explica",
+                    "como funciona","regra dos 70"]
+        .iter().any(|w| n.contains(w));
+    tema && pergunta && !n.chars().any(|c| c.is_ascii_digit())
+}
+pub fn combustivel44(texto: &str) -> Option<&'static str> {
+    let n = crate::norm(texto);
+    if conceitual_combustivel44(texto) { return None; }
+    if ["fotossintese","cotacao","dolar","saldo","trade","desconto","financiar"]
+        .iter().any(|w| n.contains(w)) { return None; }
+    if ["etanol","alcool","gasolina","combustivel","abastecer"]
+        .iter().any(|w| n.contains(w))
+        && n.chars().any(|c| c.is_ascii_digit()) {
+        return Some("regra70_precos"); }
+    None
+}
+pub fn combustivel44_relacao44(etanol: f64, gasolina: f64) -> f64 {
+    etanol / gasolina * 100.0
+}
+pub fn combustivel44_custo100_44(preco: f64, km_por_litro: f64) -> f64 {
+    preco / km_por_litro * 100.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1388,4 +1416,13 @@ mod tests {
         assert_eq!(financiamento43("me explica fotossintese"), None);
         assert!((financiamento43_prestacao43(1290.0, 1.99, 4) - 338.70).abs() < 0.01);
     }
+    #[test]
+    fn combustivel44_regra70() {
+        assert_eq!(combustivel44("etanol a 4,09 e gasolina a 6,41 qual compensa?"), Some("regra70_precos"));
+        assert!(conceitual_combustivel44("me explica a regra dos 70 do etanol e gasolina"));
+        assert_eq!(combustivel44("me explica fotossintese"), None);
+        assert!((combustivel44_relacao44(4.09, 6.41) - 63.81).abs() < 0.01);
+        assert!((combustivel44_custo100_44(4.09, 8.5) - 48.12).abs() < 0.01);
+    }
+
 }
