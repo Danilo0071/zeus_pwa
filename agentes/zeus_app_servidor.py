@@ -6048,6 +6048,62 @@ def _anuncios_linhas31(resultados, teto=None):
         if len(linhas)>=3: break
     return "\n".join(linhas)
 
+def _anuncios_itens31(resultados, teto=None):
+    # correcao15: item = nome+preco+loja+link do MESMO anuncio
+    # (schema.org Product/Offer: price/url/seller juntos,
+    # https://schema.org/Offer); nunca preco solto de um e link
+    # de outro no comparativo campo a campo.
+    itens=[]; vistos=set()
+    for r in resultados or []:
+        url=str(r.get("url_final") or r.get("url") or "")
+        if url in vistos or not _link_direto31(url): continue
+        bruto=str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or "")
+        preco,txt=_preco_completo31(bruto)
+        if not preco and r.get("_preco"):
+            try: preco=float(r["_preco"]); txt="R$ "+("%.2f"%preco).replace(".",",")
+            except Exception: preco=None
+        if not preco:
+            preco=_preco_url31(url); txt=("R$ %.0f"%preco) if preco else None
+        if not preco or (teto and preco>teto): continue
+        vistos.add(url)
+        loja=str(r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0])
+        nome=re.sub(r"\s+"," ",str(r.get("titulo") or "anuncio")).strip()[:90]
+        itens.append({"nome":nome,"preco":preco,"preco_txt":txt,
+                      "loja":loja,"url":url,
+                      "_cache_idade_s":r.get("_cache_idade_s"),
+                      "_cache_validade_s":r.get("_cache_validade_s")})
+    itens.sort(key=lambda x:x["preco"])
+    return itens[:3]
+def _resposta_anuncios31(texto, resultados):
+    # correcao15 acabamento: resposta limpa pareada, sem
+    # comparativo duplicado nem bloco Fontes repetindo os links.
+    # Cache hit rotulado com idade/validade (RFC 9111 freshness):
+    # repeticao do mesmo pedido devolve o anuncio conferido,
+    # nunca "isso de novo/ja respondi".
+    itens=_anuncios_itens31(resultados)
+    if not itens: return None
+    cache=any(x.get("_cache_idade_s") is not None for x in itens)
+    linhas=[]
+    for i,x in enumerate(itens,1):
+        linhas.append("%d. %s | %s | %s\n   %s"%(i,x["nome"],x["preco_txt"],x["loja"],x["url"]))
+    cab="Achei anuncio com preco conferido, Danilo:"
+    if cache:
+        idade=int(itens[0].get("_cache_idade_s") or 0)
+        val=int(itens[0].get("_cache_validade_s") or 0)
+        cab=("Mesmo anuncio conferido de novo, Danilo (cache de %ds, "
+             "validade %dh; preco pode mudar, confere no link):"%(idade,max(1,val//3600)))
+    resp=cab+"\n"+"\n".join(linhas)
+    if len(itens)>=2:
+        resp+="\nMais barato conferido: %s por %s (%s)."%(itens[0]["nome"],itens[0]["preco_txt"],itens[0]["loja"])
+    return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
+            "aprendeu":False,"completo":True,"faltando":[],
+            "interpretacao":{"intencao":"pesquisa_agente",
+                             "fonte_entendimento":"anuncio31_pareado_c15"},
+            "dados":{"urls":[x["url"] for x in itens],"busca_fraca":False,
+                     "cache_anuncio31":bool(cache),
+                     "anuncios":[{"nome":x["nome"],"preco":x["preco"],
+                                  "loja":x["loja"],"url":x["url"]} for x in itens]}}
+
 def _gate_compra_resposta(texto, r):
     """Bloco11 citation gate: compra sem preco e/ou fonte URL nao
     sai como completa; parcial honesto nomeando o que faltou,
@@ -6137,6 +6193,9 @@ def _pesquisa_agente(texto):
             "fonte":"web","aprendeu":False,
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"anuncio31_sem_anuncio"},
             "dados":{"urls":[x["url"] for x in _links31],"busca_fraca":True}})
+    if _dominios_anuncio31(t):
+        _pareado15=_resposta_anuncios31(t,resultados)  # correcao15 pareado limpo
+        if _pareado15: return _gate_compra_resposta(t,_pareado15)
     resultados=_enriquecer_resultados(resultados,t)
     _rerank=_rank_resultados(t,resultados)  # v155 campo da pagina reordena
     if _rerank: resultados=_rerank
@@ -8304,7 +8363,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao14_cache_validade_job_reaproveitavel_teto55", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao15_anuncio_pareado_repeticao_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -11443,6 +11502,19 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     if _r19 is not None:
         return _r19
     if _eh_anuncio31(t):
+        # correcao15: repeticao do mesmo anuncio nao e dedup; cache
+        # conferido com validade devolve rotulado na hora.
+        _cache15=_cache_anuncio31_get(t)
+        if _cache15:
+            _r15=_resposta_anuncios31(t,_cache15)
+            if _r15:
+                _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(
+                    consultas=[t[:80]],executor=_executor31(),cache="anuncio_hit",
+                    chamadas=[{"provedor":"cache_anuncio31","n":len(_cache15),
+                               "erro":"hit_idade_%ss_validade_%ss"%(_cache15[0].get("_cache_idade_s",0),_cache15[0].get("_cache_validade_s",0)),
+                               "dominios":_dominios_busca31(t)}],
+                    n_brutos=len(_cache15),n_direto_preco=len(_cache15),n_rank=len(_cache15))
+                return _gate_compra_resposta(t,_r15)
         # correcao4: aluguel/roteador antes memoria/genérico;
         # local sem categoria (roteador) -> pesquisa anuncio.
         _loc31=_rota_cotidiano_local(t, contexto)
