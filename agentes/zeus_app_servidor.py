@@ -10521,20 +10521,28 @@ def _ficha_antes_pesquisa(texto):
     """Sintoma/parafrase estavel: ficha Neuralese ANTES da captura
     pesquisa/compra. Hit devolve sem LLM/busca; miss = None e o
     fluxo normal (pesquisa inclusa) segue na mesma fala."""
+    _ord="normal"
     try:
         _ord=_ordem_rota10(texto)
         _trace_rota("ficha_antes_pesquisa", _ord, texto)
         if _ord != "memoria_primeiro":
             return None
         cache = _proc_buscar(texto)
-        if cache:
-            _trace_rota("ficha_hit","memoria",texto)
+        if not (cache and str(cache.get("resposta") or "").strip()):
+            # bloco13 cite-or-abstain: 2a recuperacao reformulada
+            # sem cauda noticia/comparacao; hit sem resposta = miss
+            _core=re.split(r"\b(vi uma noticia|noticia comparando|qual o melhor|compara|comparando)\b",_sem_acento(texto))[0].strip(" ,")
+            cache = _proc_buscar(_core) if len(_core)>=12 and _core!=_sem_acento(texto).strip() else None
+            _trace_rota("ficha_reformulada","hit" if cache else "miss",texto)
+        if cache and str(cache.get("resposta") or "").strip():
+            _trace_rota("ficha_hit","memoria:"+str(cache.get("ficha_id") or "?"),texto)
             print("bloco10 ficha antes pesquisa: tempo_ms=%s metricas=%s"
                   % (cache.get("tempo_ms"), cache.get("metricas")),
                   flush=True)
             return cache
-    except Exception:
-        pass
+    except Exception as _e_ficha:
+        _trace_rota("ficha_erro",type(_e_ficha).__name__,texto)
+    _trace_rota("ficha_miss","sem_resposta",texto) if _ord=="memoria_primeiro" else None
     return None
 def _entender_proc_impl(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
