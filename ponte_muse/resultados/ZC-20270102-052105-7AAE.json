@@ -1,0 +1,58 @@
+{
+  "id": "ZC-20270102-052105-7AAE",
+  "tipo": "tarefa_navegador",
+  "consulta": "Quanto custa um roteador Wi-Fi 6? Traz preço, loja e link do anúncio",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T08:21:30.128293+00:00",
+  "status": "ok",
+  "executor": "codespace",
+  "anuncios": [
+    {
+      "titulo": "R$ 161,50 R$ 161 , 50 R$ 209,00 R$209,00",
+      "url": "https://www.amazon.com.br/Roteador-Mercusys-MR70X-AX1800-Gigabit/dp/B0C3FF6X4L/ref=sr_1_16?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-16&ufe=app_do%3Aamzn1.fos.db68964d-7c0e-4bb2-a95c-e5cb9e32eb12",
+      "trecho": "Preco R$ 161,50. tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-16&ufe=app_do%3Aamzn1.fos.db68964d-7c0e-4bb2-a95c-e5cb9e32eb12#customerReviews\"> (52) R$ 161,50 ",
+      "fonte": "amazon.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 161.5,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "R$ 178,84 R$ 178 , 84 De: R$ 209,00 De: R$ 209,00 R$209,00",
+      "url": "https://www.amazon.com.br/Roteador-Mercusys-MR60X-AX1500-Gigabit/dp/B0GQN1TLYG/ref=sr_1_10?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-10&ufe=app_do%3Aamzn1.fos.2cac4462-e4ae-4f90-bce2-96d9085be8be",
+      "trecho": "Preco R$ 178,84. 8-10&ufe=app_do%3Aamzn1.fos.2cac4462-e4ae-4f90-bce2-96d9085be8be#customerReviews\"> (27) Mais de 50 compras no mês passado Preço, página do produto R$ 178,84 R$ 178 , 84 De: R$ 209,00 De: R$ 209,00 R$209,00 em até 5x de R$ 35,80 R$35,80 sem juros <div class=\"a-row a",
+      "fonte": "amazon.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 178.84,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "R$ 186,19 R$ 186 , 19 De: R$ 224,16 De: R$ 224,16 R$224,16",
+      "url": "https://www.amazon.com.br/Roteador-TP-LINK-Gigabit-Wi-fi-AX1500/dp/B0CZ5XKNXD/ref=sr_1_21?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-21&ufe=app_do%3Aamzn1.fos.039ad06c-756b-42cf-b2ab-dcc42e7aa5c9",
+      "trecho": "Preco R$ 186,19. SXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-21&ufe=app_do%3Aamzn1.fos.039ad06c-756b-42cf-b2ab-dcc42e7aa5c9#customerReviews\"> (164) Preço, página do produto R$ 186,19 R$ 186 , 19 De: R$ 224,16 De: R$ 224,16 R$224,16 em até 6x de R$ 31,04 R",
+      "fonte": "amazon.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 186.19,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "R$ 222,13 R$ 222 , 13 De: R$ 236,90 De: R$ 236,90 R$236,90",
+      "url": "https://www.amazon.com.br/Roteador-TP-Link-EX521-AX3000-Gigabit/dp/B0FVMK6QZF/ref=sr_1_9?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-9&ufe=app_do%3Aamzn1.fos.039ad06c-756b-42cf-b2ab-dcc42e7aa5c9",
+      "trecho": "Preco R$ 222,13. 8-9&ufe=app_do%3Aamzn1.fos.039ad06c-756b-42cf-b2ab-dcc42e7aa5c9#customerReviews\"> (43) Mais de 100 compras no mês passado Preço, página do produto R$ 222,13 R$ 222 , 13 De: R$ 236,90 De: R$ 236,90 R$236,90 em até 6x de R$ 37,03 R$37,03 sem juros <div class=\"a-row a",
+      "fonte": "amazon.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 222.13,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "R$ 493,05 R$ 493 , 05 R$ 519,00 R$519,00",
+      "url": "https://www.amazon.com.br/TP-Link-Deco-2-pack-Sistema-AX1500/dp/B0CL577P1S/ref=sr_1_11?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-11&ufe=app_do%3Aamzn1.fos.25548f35-0de7-44b3-b28e-0f56f3f96147",
+      "trecho": "Preco R$ 493,05. 3vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-11&ufe=app_do%3Aamzn1.fos.25548f35-0de7-44b3-b28e-0f56f3f96147#customerReviews\"> (1,6 mil) Mais de 50 compras no mês passado R$ 493,05 R$ 493 , 05 R$ 519,00 R$519,00 à vista no Pix e NuPay [Débito ou Limite Adicional] ou em até",
+      "fonte": "amazon.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 493.05,
+      "_preco_conferido": true
+    }
+  ],
+  "etapas": "terabyteshop.com.br:captcha_fora;kabum.com.br:captcha_fora;pichau.com.br:busca_cand0_anuncio0;magazineluiza.com.br:busca_cand0_anuncio0;amazon.com.br:busca_cand12_anuncio5;orcamento31_usado_20s",
+  "resumo": "- R$ 161,50 R$ 161 , 50 R$ 209,00 R$209,00 | R$ 161,50 (conferido em amazon.com.br)\n  https://www.amazon.com.br/Roteador-Mercusys-MR70X-AX1800-Gigabit/dp/B0C3FF6X4L/ref=sr_1_16?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-16&ufe=app_do%3Aamzn1.fos.db68964d-7c0e-4bb2-a95c-e5cb9e32eb12\n- R$ 178,84 R$ 178 , 84 De: R$ 209,00 De: R$ 209,00 R$209,00 | R$ 178,84 (conferido em amazon.com.br)\n  https://www.amazon.com.br/Roteador-Mercusys-MR60X-AX1500-Gigabit/dp/B0GQN1TLYG/ref=sr_1_10?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-10&ufe=app_do%3Aamzn1.fos.2cac4462-e4ae-4f90-bce2-96d9085be8be\n- R$ 186,19 R$ 186 , 19 De: R$ 224,16 De: R$ 224,16 R$224,16 | R$ 186,19 (conferido em amazon.com.br)\n  https://www.amazon.com.br/Roteador-TP-LINK-Gigabit-Wi-fi-AX1500/dp/B0CZ5XKNXD/ref=sr_1_21?dib=eyJ2IjoiMSJ9.8l6y4UtN6BdZlygY_ZXQzEIbNr3v2wG_ifQlfhH5irgXcFvTOucxYk5LaDfErie1NLh64vvVE8HlHR7zV52roKgj3tTLgmZ3ENypCVwwUNLnrCfvhSWqScO99xpAErjfNZ5-YobzUliWsw6KQvGMNcOd5H8xb3v4LFkxiSxIdnmT2Nq59F1idUm-pHbjiBjr0qf_tixg0qdEddXAqiJRmY1VL4fhKg4PNGf_XhX0W4CWXs4G_U8EZXGXyEOcf82CbLMsVPy4tsBfP68JlJBVBq2TpiEXLis8Vs205NSXL1U.lXVA3xN5tIl4zYXzWyEa7f8aOf83vgofHPalXBoo7ag&dib_tag=se&keywords=roteador+wifi+6&qid=1798878087&sr=8-21&ufe=app_do%3Aamzn1.fos.039ad06c-756b-42cf-b2ab-dcc42e7aa5c9"
+}
