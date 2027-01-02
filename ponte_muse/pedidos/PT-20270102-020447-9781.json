@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-020447-9781",
+  "criado_em": "2027-01-02T02:04:47-03:00",
+  "criado_ts": 1798866287.3910131,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HEMIUSDT #1 1798866287",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HEMIUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: HEMIUSDT (armar plano na zona atual): SELL ZECUSDT preco_demo 935.64 zona 960.385-964.235 dist +2.64% | SELL DASHUSDT preco_demo 31.45 zona",
+  "dados": {
+    "preco": null,
+    "simbolo": "HEMIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: HEMIUSDT (armar plano na zona atual): SELL ZECUSDT preco_demo 935.64 zona 960.385-964.235 dist +2.64% | SELL DASHUSDT preco_demo 31.45 zona 31.6266-31.7534 dist +0.56%",
+    "job_id": "PLANO-HEMIUSDT-1798866270",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798866287,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:HEMIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
