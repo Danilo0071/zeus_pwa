@@ -6028,6 +6028,40 @@ def _sintese_pesquisa_hedge(prompt, tokens=800):
     return "", tele
 
 
+def _nome_anuncio31(titulo,url=""):
+    # correcao16: nome do item limpo, sem preco grudado/duplicado
+    # (vivo c15: "R$ 161,50 R$ 161 , 50 R$ 209,00" como nome).
+    # Titulo sujo/curto -> slug do proprio link do anuncio.
+    nome=re.sub(r"\s+"," ",str(titulo or "")).strip()
+    nome=re.sub(r"R\$\s*\d[\d.]*\s*,\s*\d{2}"," ",nome)
+    nome=re.sub(r"R\$\s*\d[\d.]*"," ",nome)
+    nome=re.sub(r"\b\d{1,3}(?:\.\d{3})*,\d{2}\b"," ",nome)
+    nome=re.sub(r"\s+"," ",nome).strip(" -|·,")
+    letras=len(re.sub(r"[^A-Za-zÀ-ÿ]","",nome))
+    if letras<8 or re.search(r"R\$|\d+,\d{2}",nome):
+        m=re.search(r"amazon\.com\.br/([^/]+)/dp/",str(url or ""))
+        if not m: m=re.search(r"/imovel/([^/]+?)(?:-RS\d+)?/id-",str(url or ""))
+        if m:
+            slug=re.sub(r"[-_]+"," ",m.group(1)).strip()
+            slug=re.sub(r"\bWi Fi\b","Wi-Fi",slug)
+            slug=re.sub(r"\s+"," ",slug)
+            if len(slug)>=8: nome=slug[:1].upper()+slug[1:]
+    return (nome or "anuncio")[:90]
+def _resposta_cache_anuncio31(texto):
+    # correcao16: cache anuncio antes de qualquer dedup/dono
+    if not _eh_anuncio31(texto): return None
+    _c=_cache_anuncio31_get(texto)
+    if not _c: return None
+    _r=_resposta_anuncios31(texto,_c)
+    if not _r: return None
+    _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(
+        consultas=[str(texto)[:80]],executor=_executor31(),cache="anuncio_hit",
+        chamadas=[{"provedor":"cache_anuncio31","n":len(_c),
+                   "erro":"hit_idade_%ss_validade_%ss"%(_c[0].get("_cache_idade_s",0),_c[0].get("_cache_validade_s",0)),
+                   "dominios":_dominios_busca31(texto)}],
+        n_brutos=len(_c),n_direto_preco=len(_c),n_rank=len(_c))
+    return _gate_compra_resposta(texto,_r)
+
 def _anuncios_linhas31(resultados, teto=None):
     """Bloco31 correcao: so anuncio direto com preco completo
     (trecho ou slug -RS600/), nunca noticia/busca/truncado."""
@@ -6043,7 +6077,7 @@ def _anuncios_linhas31(resultados, teto=None):
         if not preco or (teto and preco>teto): continue
         vistos.add(url)
         linhas.append("- %s | %s (conferido em %s)\n  %s" % (
-            (r.get("titulo") or "anuncio")[:90], txt,
+            _nome_anuncio31(r.get("titulo"),url), txt,
             r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0], url))
         if len(linhas)>=3: break
     return "\n".join(linhas)
@@ -6067,7 +6101,7 @@ def _anuncios_itens31(resultados, teto=None):
         if not preco or (teto and preco>teto): continue
         vistos.add(url)
         loja=str(r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0])
-        nome=re.sub(r"\s+"," ",str(r.get("titulo") or "anuncio")).strip()[:90]
+        nome=_nome_anuncio31(r.get("titulo"),url)  # correcao16 nome limpo
         itens.append({"nome":nome,"preco":preco,"preco_txt":txt,
                       "loja":loja,"url":url,
                       "_cache_idade_s":r.get("_cache_idade_s"),
@@ -6098,7 +6132,7 @@ def _resposta_anuncios31(texto, resultados):
     return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "aprendeu":False,"completo":True,"faltando":[],
             "interpretacao":{"intencao":"pesquisa_agente",
-                             "fonte_entendimento":"anuncio31_pareado_c15"},
+                             "fonte_entendimento":"anuncio31_pareado_c16"},
             "dados":{"urls":[x["url"] for x in itens],"busca_fraca":False,
                      "cache_anuncio31":bool(cache),
                      "anuncios":[{"nome":x["nome"],"preco":x["preco"],
@@ -8363,7 +8397,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao15_anuncio_pareado_repeticao_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -11498,6 +11532,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cmd31=_comando_prova31(t)  # correcao4
     if _cmd31 is not None:
         return _cmd31
+    _cache16=_resposta_cache_anuncio31(t)  # correcao16 antes dedup/dono
+    if _cache16 is not None:
+        return _cache16
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
@@ -12740,6 +12777,10 @@ def entender_e_executar(*args, **kwargs):
     if _prova31 is not None:
         _prova31=dict(_prova31); _prova31.update(prova_servidor_v153())
         return _prova31
+    _cache16=_resposta_cache_anuncio31(texto)  # correcao16 antes dedup
+    if _cache16 is not None:
+        _cache16=dict(_cache16); _cache16.update(prova_servidor_v153())
+        return _cache16
     iid = kwargs.get("interaction_id") or (args[3] if len(args) > 3 else None)
     try:
         pedido = _proc_pedido(texto, interaction_id=iid)
