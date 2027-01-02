@@ -4365,7 +4365,8 @@ def _diag31_texto():
                 + "\n" + (globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
-                + "\n" + (globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host"))
+                + "\n" + (globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
+                + "\n" + (globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host"))
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4401,6 +4402,7 @@ def _diag31_texto():
     linhas.append(globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
+    linhas.append(globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -7673,6 +7675,94 @@ def _porcentagem42(texto,contexto=None):
       "tira" if tipo=="desconto" else "soma",_fmt42(delta)),tipo)
     return None
 
+# --- bloco43: financiamento prestacoes fixas na rota viva ---
+# Financiamento com prestacoes fixas da Calculadora do Cidadao
+# do BCB (https://www3.bcb.gov.br/CALCIDADAO/jsp/ajudaGeralCalCidadao.jsp):
+# pagamentos mensais iguais, juros compostos capitalizacao mensal,
+# 1a prestacao nao no ato, valor financiado nao inclui entrada.
+# prestacao = financiado*i/(1-(1+i)^-n), Decimal pt-BR.
+_FIN43_DIAG={}
+def _fin43_estado_path():
+    return os.getenv("ZEUS_FINANCIAMENTO43_ESTADO","/tmp/zeus_financiamento43_estado.json")
+def _fin43_estado_ler():
+    try:
+        with open(_fin43_estado_path(),encoding="utf-8") as _f: d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception: return {}
+def _fin43_diag_linha():
+    mem=dict(globals().get("_FIN43_DIAG") or {})
+    arq=dict(_fin43_estado_ler().get("diag") or {})
+    d=arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+    return "- financiamento43: tipo=%s fonte=%s etapas=%s" % (
+        d.get("tipo"),d.get("fonte"),
+        d.get("etapas") or "sem_registro_neste_host")
+def _diag43_update(**kw):
+    try:
+        kw["ts"]=time.time(); _FIN43_DIAG.clear(); _FIN43_DIAG.update(kw)
+        d=_fin43_estado_ler(); d["diag"]=dict(_FIN43_DIAG)
+        p=_fin43_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception: pass
+def _conceitual_financiamento43(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if not re.search(r"\b(o que e|o que significa|significado de|diferenca entre|qual a diferenca)\b[^.?!]*\b(tabela price|price|sac|financiamento|prestacao fixa|amortizacao)\b",n):
+        return None
+    return {"resposta":("Na tabela Price a prestacao e fixa todo mes, "
+      "Danilo: no comeco a maior parte e juros e pouca amortizacao, "
+      "no fim inverte, com juros compostos e capitalizacao mensal "
+      "(metodologia de financiamento com prestacoes fixas da "
+      "Calculadora do Cidadao do Banco Central, 1a prestacao nao no "
+      "ato e valor financiado sem a entrada). No SAC a amortizacao "
+      "e fixa e a prestacao comeca maior e cai mes a mes. O custo "
+      "real ainda tem seguro, tarifas e impostos no CET do contrato."),
+      "acao":"conceitual_financiamento43","fonte":"bcb_calculadora_cidadao","aprendeu":False}
+def _financiamento43(texto,contexto=None):
+    from decimal import Decimal
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(fotossintese|chance de chuva|vai chover|cotacao|dolar|ouro|saldo|trade|posicao|feriado|noticia|clima|desconto)\b",n):
+        return None
+    if _conceitual_financiamento43(texto,contexto): return None
+    if not re.search(r"\b(financiar|financiamento|parcela|prestacao|parcelado|emprestimo)\b",n):
+        return None
+    NUM=r"(\d+(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)"
+    # valor ... em N parcelas/meses/anos ... X% ao mes/ano (ordens variadas)
+    mv=re.search(r"\b(?:financiar|financiamento de|emprestimo de|valor de|bem de|custa|preco de)\s*(?:r\$\s*)?"+NUM+r"\s*(mil)?\b",n) or re.search(NUM+r"\s*(mil)?\s*(?:reais)?\b[^.?!]*\b(?:financiar|parcela|prestacao)",n)
+    mp=re.search(r"\b(?:em|por|de)\s*"+NUM+r"\s*(parcelas|prestacoes|meses|mes|anos|ano)\b",n)
+    mt=re.search(NUM+r"\s*(?:%|por cento)\s*(?:ao|a|por)\s*(mes|ano)\b",n)
+    if not (mv and mp): return None
+    valor=_num42(mv.group(1))*(1000 if mv.group(2) else 1)
+    nper=int(_num42(mp.group(1)))
+    if mp.group(2).startswith("ano"): nper*=12
+    if valor<=0 or nper<=0: return None
+    entrada=Decimal(0)
+    me=re.search(r"\bentrada\s*(?:de\s*)?(?:r\$\s*)?"+NUM+r"\s*(mil)?\b",n)
+    if me: entrada=_num42(me.group(1))*(1000 if me.group(2) else 1)
+    financiado=valor-entrada
+    if financiado<=0:
+        return {"resposta":"A entrada cobre o valor todo, Danilo: nao sobra nada pra financiar.","acao":"financiamento43","fonte":"bcb_calculadora_cidadao","aprendeu":False}
+    if mt:
+        taxa=_num42(mt.group(1))/100
+        if mt.group(2)=="ano": taxa=(1+taxa)**(Decimal(1)/12)-1
+    elif re.search(r"\bsem juros\b",n): taxa=Decimal(0)
+    else: return None
+    if taxa==0: prest=financiado/nper
+    else: prest=financiado*taxa/(1-(1+taxa)**(-nper))
+    total=prest*nper; juros=total-financiado
+    _diag43_update(tipo="prestacao_fixa",fonte="bcb_calculadora_cidadao",
+                   etapas="decimal_price_bcb_sem_entrada_no_financiado")
+    resp=("Financiando R$ %s em %d prestacoes fixas a %s%% ao mes, "
+      "a prestacao fica R$ %s, Danilo (total pago R$ %s, juros de "
+      "R$ %s%s). Fonte: financiamento com prestacoes fixas da "
+      "Calculadora do Cidadao do Banco Central (juros compostos, "
+      "capitalizacao mensal, 1a prestacao nao no ato); seguro, "
+      "tarifas e impostos do contrato entram a parte no CET."
+      %(_fmt42(financiado),nper,_fmt42(taxa*100,4),_fmt42(prest),
+        _fmt42(total),_fmt42(juros),
+        ", entrada de R$ %s fora do financiado"%_fmt42(entrada) if entrada else ""))
+    return {"resposta":resp,"acao":"financiamento43",
+            "fonte":"bcb_calculadora_cidadao","aprendeu":False,
+            "dados":{"tipo":"prestacao_fixa","prestacao":str(prest)}}
 
 
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
@@ -7709,6 +7799,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
     if _func34_v108 is not None:
         return _func34_v108
+    _conc43v=_conceitual_financiamento43(t, contexto)  # bloco43 conceitual antes financiamento
+    if _conc43v is not None:
+        return _conc43v
+    _fin43v=_financiamento43(t, contexto)  # bloco43 financiamento antes porcentagem/externo
+    if _fin43v is not None:
+        _fin43v=dict(_fin43v); _fin43v["interpretacao"]={"intencao":"financiamento","fonte_entendimento":"financiamento43_antes_externo"}; return _fin43v
     _conc42v=_conceitual_porcentagem42(t, contexto)  # bloco42 conceitual antes porcentagem
     if _conc42v is not None:
         return _conc42v
@@ -9781,7 +9877,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_financiamento_prestacoes_fixas_bcb_price", "diag": _fin43_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -13112,6 +13208,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
     if _func34 is not None:
         return _func34
+    _conc43=_conceitual_financiamento43(t, contexto)  # bloco43 conceitual antes financiamento
+    if _conc43 is not None:
+        return _conc43
+    _fin43=_financiamento43(t, contexto)  # bloco43 financiamento rota viva
+    if _fin43 is not None:
+        return _fin43
     _conc42=_conceitual_porcentagem42(t, contexto)  # bloco42 conceitual antes porcentagem
     if _conc42 is not None:
         return _conc42
