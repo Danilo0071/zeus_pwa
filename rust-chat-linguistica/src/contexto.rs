@@ -1040,6 +1040,41 @@ pub fn datas40_bissexto(ano: i32) -> bool {
     (ano % 4 == 0 && ano % 100 != 0) || ano % 400 == 0
 }
 
+pub fn conceitual_feriados41(texto: &str) -> bool {
+    let n = crate::norm(texto);
+    (n.contains("o que e") || n.contains("o que significa")
+        || n.contains("diferenca entre"))
+        && (n.contains("ponto facultativo") || n.contains("feriado"))
+}
+pub fn feriados41(texto: &str) -> Option<&'static str> {
+    let n = crate::norm(texto);
+    if conceitual_feriados41(texto) { return None; }
+    if ["fotossintese","cotacao","dolar","saldo","trade","vai chover",
+        "vencimento","boleto","aniversario"]
+        .iter().any(|w| n.contains(w)) { return None; }
+    if !["feriado","ponto facultativo","carnaval","corpus christi",
+         "sexta-feira santa","paixao de cristo","tiradentes","finados",
+         "consciencia negra","natal"].iter().any(|w| n.contains(w)) {
+        return None; }
+    if n.contains("proximo") && n.contains("feriado") { return Some("proximo"); }
+    if n.contains("quais") || n.contains("lista") || n.contains("todos") {
+        return Some("lista"); }
+    if n.contains("quando") || n.contains("que dia") || n.contains("cai") {
+        return Some("quando"); }
+    if n.contains("feriado") { return Some("eh_feriado"); }
+    None
+}
+pub fn pascoa41(ano: i32) -> (i32, i32) {
+    // computus gregoriano anonimo (Meeus/Jones/Butcher)
+    let a = ano % 19; let b = ano / 100; let c = ano % 100;
+    let d = b / 4; let e = b % 4; let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3; let h = (19 * a + b - d - g + 15) % 30;
+    let i = c / 4; let k = c % 4;
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    ((h + l - 7 * m + 114) / 31, ((h + l - 7 * m + 114) % 31) + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1255,5 +1290,16 @@ mod tests {
         assert_eq!(datas40("me explica fotossintese"), None);
         assert!(datas40_bissexto(2028)); assert!(!datas40_bissexto(2100));
         assert!(datas40_bissexto(2000));
+    }
+    #[test]
+    fn feriados41_nacionais() {
+        assert_eq!(feriados41("quais sao os feriados de 2027?"), Some("lista"));
+        assert_eq!(feriados41("qual o proximo feriado?"), Some("proximo"));
+        assert_eq!(feriados41("quando cai o carnaval em 2027?"), Some("quando"));
+        assert_eq!(feriados41("o que significa ponto facultativo?"), None);
+        assert!(conceitual_feriados41("o que significa ponto facultativo?"));
+        assert_eq!(feriados41("me explica fotossintese"), None);
+        assert_eq!(pascoa41(2027), (3, 28));
+        assert_eq!(pascoa41(2026), (4, 5));
     }
 }
