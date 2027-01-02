@@ -1075,6 +1075,31 @@ pub fn pascoa41(ano: i32) -> (i32, i32) {
     ((h + l - 7 * m + 114) / 31, ((h + l - 7 * m + 114) % 31) + 1)
 }
 
+pub fn conceitual_porcentagem42(texto: &str) -> bool {
+    let n = crate::norm(texto);
+    (n.contains("o que e") || n.contains("o que significa")
+        || n.contains("diferenca entre"))
+        && (n.contains("juros compostos") || n.contains("juros simples")
+            || n.contains("porcentagem") || n.contains("desconto"))
+}
+pub fn porcentagem42(texto: &str) -> Option<&'static str> {
+    let n = crate::norm(texto);
+    if conceitual_porcentagem42(texto) { return None; }
+    if ["fotossintese","chance de chuva","cotacao","dolar","saldo","trade"]
+        .iter().any(|w| n.contains(w)) { return None; }
+    if n.contains("juros") || (n.contains("%") && n.contains("ao mes")) {
+        return Some(if n.contains("simples") { "juros_simples" }
+                    else { "juros_compostos" }); }
+    if n.contains("quantos") && (n.contains("%") || n.contains("por cento")) {
+        return Some("parte"); }
+    if n.contains("desconto") { return Some("desconto"); }
+    if n.contains("aumento") { return Some("aumento"); }
+    None
+}
+pub fn porcentagem42_final42(capital: f64, taxa_pct: f64, periodos: i32) -> f64 {
+    capital * (1.0 + taxa_pct / 100.0).powi(periodos)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1301,5 +1326,15 @@ mod tests {
         assert_eq!(feriados41("me explica fotossintese"), None);
         assert_eq!(pascoa41(2027), (3, 28));
         assert_eq!(pascoa41(2026), (4, 5));
+    }
+    #[test]
+    fn porcentagem42_juros() {
+        assert_eq!(porcentagem42("200 reais com 15% de desconto quanto fica?"), Some("desconto"));
+        assert_eq!(porcentagem42("1000 reais a 2% ao mes por 12 meses quanto vira?"), Some("juros_compostos"));
+        assert_eq!(porcentagem42("50 e quantos % de 200?"), Some("parte"));
+        assert_eq!(porcentagem42("o que significa juros compostos?"), None);
+        assert!(conceitual_porcentagem42("o que significa juros compostos?"));
+        assert_eq!(porcentagem42("me explica fotossintese"), None);
+        assert!((porcentagem42_final42(1000.0, 2.0, 12) - 1268.2418).abs() < 0.01);
     }
 }
