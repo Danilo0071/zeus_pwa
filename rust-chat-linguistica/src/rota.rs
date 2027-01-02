@@ -65,6 +65,16 @@ pub fn ordem(texto: &str) -> String {
     let conceito = has(&t, &["o que e", "o que significa",
         "como funciona", "me explica", "pra que serve",
         "qual a diferenca", "diferenca entre"]);
+    // bloco19: sintoma de rede com diagnostico vence cauda
+    // noticia/comparacao; preco/link seguem pesquisa.
+    let rede19 = has(&t, &["roteador","modem","internet","wi-fi","wifi","sinal"])
+        && has(&t, &["cai","caindo","reinicia","reiniciando","desliga","desconectando","sem sinal","oscilando","instavel"])
+        && has(&t, &["confiro","conferir","testar","verificar","primeiro","resolvo","resolver","trocar","toda noite","sozinho"]);
+    let compra19 = palavra(&t, &["preco","precos","link","links","oferta","ofertas"])
+        || has(&t, &["quanto custa","onde comprar","onde compro","melhor preco"]);
+    if rede19 && !compra19 {
+        return "{\"ordem\":\"memoria_primeiro\",\"motivo\":\"sintoma_rede19\"}".into();
+    }
     if volatil_forte {
         return "{\"ordem\":\"pesquisa_primeiro\",\"motivo\":\"volatil_forte\"}".into();
     }
@@ -134,6 +144,12 @@ mod tests {
         let g = gate_compra("onde comprar roteador", "Sai por R$ 299. Fontes: https://loja.exemplo/x");
         assert!(g.contains("\"completo\":true"));
         assert!(gate_compra("o que e pix", "Pagamento instantaneo.").contains("\"compra\":false"));
+    }
+    #[test] fn sintoma_rede_sem_roteador() {
+        assert!(ordem("meu wi-fi fica sem sinal toda noite, vi noticia de hoje comparando aparelhos, o que confiro primeiro antes de trocar")
+            .contains("memoria_primeiro"));
+        assert!(ordem("internet cai, quanto custa um roteador novo com link")
+            .contains("pesquisa_primeiro"));
     }
     #[test] fn normal_sem_sinal() {
         assert!(ordem("beleza, fechou").contains("\"normal\""));

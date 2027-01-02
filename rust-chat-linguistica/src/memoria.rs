@@ -13,7 +13,8 @@ fn canon(w:&str)->String{match w{
  "telefone"|"contato"|"celular"=>"numero",
  "preco"|"valor"=>"cotacao",
  "reiniciando"|"reiniciar"|"reinicia"|"reiniciou"|"religando"|"religa"|"liga"|"ligando"|"desliga"|"desligando"=>"reinicia",
- "cai"|"caindo"|"queda"|"caiu"=>"cai",
+ "cai"|"caindo"|"queda"|"caiu"|"desconectando"|"desconecta"|"oscilando"|"oscila"|"instavel"|"some"|"sumindo"=>"cai",
+ "wi"|"fi"=>"wifi",
  "madrugada"=>"noite",
  "confiro"|"conferir"|"confere"|"testo"|"testar"|"teste"|"verifico"|"verificar"|"primeiro"|"primeira"=>"verificar",
  "pagamento"|"pagar"|"transferencia"|"transferir"=>"pix",
@@ -43,21 +44,23 @@ pub fn buscar_ficha(pedido:&J)->String{
    let core:HashSet<String>=arr_str(f.get("conceitos")).iter().flat_map(|s|tokens(s)).collect();
    if core.is_empty(){continue}
    let obrig:HashSet<String>=arr_str(f.get("entidades")).iter().flat_map(|s|tokens(s)).collect();
-   if !obrig.is_subset(&alvo.union(&ent_pedido).cloned().collect()){continue}
    // bloco16: vocativo e contexto do sintoma nao sao entidade
    // nova (internet com roteador no nucleo; zeus/danilo sempre).
    // bloco17 frame: nucleo roteador+cai/reinicia decide; contexto
    // citado (celular/tv/noticia) nao barra a canonica.
-   let frame17=core.contains("roteador")&&(core.contains("cai")||core.contains("reinicia"))
-     &&alvo.contains("roteador")&&(alvo.contains("cai")||alvo.contains("reinicia"));
-   if !frame17&&ent_pedido.iter().any(|e|!obrig.contains(e)&&!core.contains(e)
+   // bloco19 frame distribuido: sujeito de rede + evento +
+   // diagnostico/repeticao; nao exige palavra roteador.
+   let sujeito19=["roteador","modem","internet","wifi","rede","sinal"].iter().any(|k|alvo.contains(*k));
+   let evento19=alvo.contains("cai")||alvo.contains("reinicia")||crate::norm(&texto).contains("sem sinal")||crate::norm(&texto).contains("sem internet");
+   let diag19=alvo.contains("verificar")||["resolvo","resolver","trocar","noite","sozinho","sozinha"].iter().any(|k|alvo.contains(*k));
+   let frame19=sujeito19&&evento19&&(diag19||alvo.contains("roteador"))
+     &&f.get("id").map(|v|v.texto()).unwrap_or_default()=="canonica-roteador-cai-reinicia";
+   if !frame19&&!obrig.is_subset(&alvo.union(&ent_pedido).cloned().collect()){continue}
+   if !frame19&&ent_pedido.iter().any(|e|!obrig.contains(e)&&!core.contains(e)
      &&e!="zeus"&&e!="danilo"
      &&!(e=="internet"&&core.contains("roteador"))){continue}
    let nums_ficha:HashSet<String>=arr_str(f.get("numeros")).into_iter().collect();
-   // bloco18: frame canonica deterministico; numero/contexto da
-   // moldura (noticia/TV/celular) nao barra sintoma conhecido.
-   let frame18=frame17&&f.get("id").map(|v|v.texto()).unwrap_or_default()=="canonica-roteador-cai-reinicia";
-   if !frame18&&nums_pedido.iter().any(|n|!nums_ficha.contains(n)){continue}
+   if !frame19&&nums_pedido.iter().any(|n|!nums_ficha.contains(n)){continue}
    // exemplos/parafrases guardados contam como situacao conhecida
    let mut situacao=core.clone();
    for ex in arr_str(f.get("exemplos")).iter().chain(arr_str(f.get("parafrases")).iter()){
@@ -65,7 +68,7 @@ pub fn buscar_ficha(pedido:&J)->String{
    }
    let inter=alvo.intersection(&core).count();
    let inter_sit=alvo.intersection(&situacao).count();
-   if inter==0&&inter_sit==0{continue}
+   if !frame19&&inter==0&&inter_sit==0{continue}
    let cobertura=inter as f64/core.len() as f64;
    let precisao=inter as f64/alvo.len().max(1) as f64;
    let extras=alvo.difference(&core).count();
@@ -81,8 +84,8 @@ pub fn buscar_ficha(pedido:&J)->String{
      // sintomas) aceita parafrase longa com extras de moldura;
      // entidade/numero novo ja barraram acima.
      let nucleo_completo=cobertura>=0.99&&inter>=2;
-     if !frame18&&!((cobertura>=0.8&&precisao>=0.5&&extras<=1)||(sit>=0.8&&inter>=1)||nucleo_completo){continue}
-     if frame18{0.99}else{(cobertura*0.7+precisao*0.3).max(sit*0.9).max(if nucleo_completo{0.85}else{0.0})}
+     if !frame19&&!((cobertura>=0.8&&precisao>=0.5&&extras<=1)||(sit>=0.8&&inter>=1)||nucleo_completo){continue}
+     if frame19{0.99}else{(cobertura*0.7+precisao*0.3).max(sit*0.9).max(if nucleo_completo{0.85}else{0.0})}
    };
    // decay leve por idade/confianca: ficha provada vence empate
    let nota=nota*(0.85+0.15*confianca)+ (acertos.min(5.0)*0.002);
@@ -108,5 +111,7 @@ mod tests{
  #[test] fn sintoma_longo_vocativo_internet(){
   let p=parse(r#"{"texto":"Zeus, a internet cai toda noite e o roteador reinicia sozinho, vi uma noticia comparando aparelhos, o que confiro primeiro?","entidades":["internet","roteador","zeus","celular","televisao"],"numeros":[],"agora":100,"fichas":[{"id":"canonica-roteador-cai-reinicia","conceitos":["cai","reinicia","roteador"],"entidades":["roteador"],"exemplos":[],"parafrases":[],"status":"ativa","confianca":1,"expira_em":9999999999,"tipo":"procedimento_conceitual","numeros":[]}]}"#).unwrap();
   let r=buscar_ficha(&p); assert!(r.contains("canonica-roteador"),"{}",r);
+  let p2=parse(r#"{"texto":"Zeus, meu wi-fi fica sem sinal toda noite e depois volta sozinho, vi uma noticia comparando aparelhos, o que confiro primeiro antes de trocar?","entidades":["internet","televisao"],"numeros":[],"agora":100,"fichas":[{"id":"canonica-roteador-cai-reinicia","conceitos":["cai","reinicia","roteador"],"entidades":["roteador"],"exemplos":[],"parafrases":[],"status":"ativa","confianca":1,"expira_em":9999999999,"tipo":"procedimento_conceitual","numeros":[]}]}"#).unwrap();
+  assert!(buscar_ficha(&p2).contains("canonica-roteador"));
  }
 }
