@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-212940-F51D",
+  "criado_em": "2027-01-01T21:29:40-03:00",
+  "criado_ts": 1798849780.800467,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida COLLECTUSDT #18 1798849780",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, COLLECTUSDT): STEP_TRAILING_TP — degrau 1 travado em +3.46 USDT líquidos (pnl líquido +3.5392, pico +5.1123, buffer entrega 0.1233)",
+  "dados": {
+    "simbolo": "COLLECTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 1 travado em +3.46 USDT líquidos (pnl líquido +3.5392, pico +5.1123, buffer entrega 0.1233)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 3.5391799428799997,
+    "preco_saida": 0.04036055,
+    "qtd": 6112.0,
+    "evento": "saida",
+    "ts": 1798849780,
+    "seq": 18
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
