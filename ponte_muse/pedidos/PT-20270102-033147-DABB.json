@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270102-033147-DABB",
+  "criado_em": "2027-01-02T03:31:47-03:00",
+  "criado_ts": 1798871507.096764,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada QNTUSDT #1 1798871507",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, QNTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 115.47 vol 0.97x funding +0.0100% RRliq 2.96x",
+  "dados": {
+    "simbolo": "QNTUSDT",
+    "lado": "SELL",
+    "preco_entrada": 115.47,
+    "qtd": 2.1,
+    "margem_usdt": 121.2435,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.31,
+    "tp_pct": 4.28,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 115.47 vol 0.97x funding +0.0100% RRliq 2.96x",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798871507,
+    "seq": 1
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
