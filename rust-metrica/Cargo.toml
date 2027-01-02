@@ -1,0 +1,11 @@
+[package]
+name = "zeus-metrica-r"
+version = "0.1.0"
+edition = "2021"
+description = "Blocos do trade tocados pela metrica R (filtro, saida R, carimbos/latencia, payoff) - espelho puro do Python, paridade por vetores"
+
+[lib]
+name = "zeus_metrica_r"
+path = "src/lib.rs"
+
+[dependencies]
