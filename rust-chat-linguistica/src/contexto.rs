@@ -210,7 +210,7 @@ pub fn itens_lista(texto: &str) -> Vec<String> {
     // ";" separa item; "." encerra; depois/agora/mas/que ja/adiciona...
     // encerram (frase seguinte e comentario, nao item)
     let mut corte = trecho.len();
-    for sep in [".", " depois", " agora", " mas ", " que ja", " adiciona",
+    for sep in [".", "?", " depois", " agora", " mas ", " que ja", " adiciona",
                 " acrescenta", " coloca", " poe ", " tira ", " remove",
                 " retira", " me fala", " repete", " o que falta"] {
         if let Some(p) = trecho.find(sep) {

@@ -83,10 +83,16 @@ fn interrogativo(n: &str) -> bool {
 
 /// Item que e pergunta nao e item ("tarefas: qual o nome?").
 fn item_valido(nome: &str) -> bool {
+    // bloco6: fragmento de pergunta nunca e item ("qual", "o nome",
+    // "o objetivo" viravam pendencia viva); slot so com valor dito.
     let n = norm(nome);
-    !n.contains('?') && !["qual ", "quais ", "o que ", "como ",
-                          "quando ", "onde ", "quem "]
-        .iter().any(|p| n.trim_start().starts_with(p))
+    let t = n.trim().trim_matches(|c| " ,;:-.".contains(c));
+    !t.contains('?')
+        && !["qual", "quais", "o nome", "o objetivo", "nome",
+             "objetivo", "o nome e o objetivo"].contains(&t)
+        && !["qual ", "quais ", "o que ", "como ", "quando ",
+             "onde ", "quem ", "o nome ", "o objetivo "]
+            .iter().any(|p| t.starts_with(p))
 }
 
 fn canonico(nome: &str) -> String {
@@ -232,7 +238,12 @@ pub fn montar(falas: &[Fala]) -> ListaEstado {
         let add = verbo_lista(&n, VERBOS_ADD)
             .or_else(|| verbo_lista(&n, &["continua a lista com", "continua com"]));
         let tira = verbo_lista(&n, VERBOS_TIRA);
-        if !achados.is_empty() {
+        // bloco6: pergunta nao substitui lista boa (supersessao so
+        // com item de tarefa ou marcador lista:/tarefas:)
+        let substitui = achados.iter().any(|i| VERBOS_TAREFA.iter()
+                .any(|v| norm(i).starts_with(v)))
+            || tem(&n, &["lista:", "tarefas:", "lista -", "tarefas -"]);
+        if !achados.is_empty() && substitui {
             // criacao/substituicao: supersessao da lista inteira,
             // dedupe canonico, feito por segmento na mesma fala
             let feitos = feitos_lista(&fala.texto, &achados);
@@ -588,5 +599,14 @@ mod tests {
         // sem projeto e sem itens: dono decide (None no dono)
         assert_eq!(responder("o que falta pra receita?", None).unwrap().tipo,
                    "lista_sem_itens");
+    }
+    #[test]
+    fn bloco6_pergunta_nao_substitui_lista_boa() {
+        // historico vivo: criacao + eco zeus + pergunta com lista
+        let c = ctx("{\"ultimas\":[{\"quem\":\"danilo\",\"texto\":\"toca raca negra antiga depois gian e giovani antiga depois curtidas\"},{\"quem\":\"zeus\",\"texto\":\"Fila guardada.\"},{\"quem\":\"danilo\",\"texto\":\"Meu projeto novo se chama Farol Azul, objetivo organizar a oficina. Lista: revisar a moto, comprar racao e pagar a conta de luz que ja paguei\"},{\"quem\":\"zeus\",\"texto\":\"O que falta, Danilo: qual, o nome.\"},{\"quem\":\"danilo\",\"texto\":\"Quais sao os faltantes da lista? Qual o nome e o objetivo?\"}]}");
+        let r = responder("Quais sao os faltantes da lista? Qual o nome e o objetivo?", Some(&c)).unwrap();
+        assert!(r.resposta.contains("revisar a moto, comprar racao"), "{}", r.resposta);
+        assert!(!r.resposta.contains("falta, Danilo: qual"), "{}", r.resposta);
+        assert!(r.resposta.contains("fora da pendencia: pagar a conta de luz"), "{}", r.resposta);
     }
 }
