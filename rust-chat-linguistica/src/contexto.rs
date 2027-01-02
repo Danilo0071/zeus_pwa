@@ -1100,6 +1100,30 @@ pub fn porcentagem42_final42(capital: f64, taxa_pct: f64, periodos: i32) -> f64 
     capital * (1.0 + taxa_pct / 100.0).powi(periodos)
 }
 
+pub fn conceitual_financiamento43(texto: &str) -> bool {
+    let n = crate::norm(texto);
+    (n.contains("o que e") || n.contains("o que significa")
+        || n.contains("diferenca entre"))
+        && ["tabela price","price","sac","financiamento","amortizacao"]
+            .iter().any(|w| n.contains(w))
+}
+pub fn financiamento43(texto: &str) -> Option<&'static str> {
+    let n = crate::norm(texto);
+    if conceitual_financiamento43(texto) { return None; }
+    if ["fotossintese","cotacao","dolar","saldo","trade","desconto"]
+        .iter().any(|w| n.contains(w)) { return None; }
+    if ["financiar","financiamento","parcela","prestacao","emprestimo"]
+        .iter().any(|w| n.contains(w))
+        && (n.contains("%") || n.contains("sem juros")) {
+        return Some("prestacao_fixa"); }
+    None
+}
+pub fn financiamento43_prestacao43(financiado: f64, taxa_pct: f64, meses: i32) -> f64 {
+    let i = taxa_pct / 100.0;
+    if i == 0.0 { return financiado / meses as f64; }
+    financiado * i / (1.0 - (1.0 + i).powi(-meses))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1336,5 +1360,13 @@ mod tests {
         assert!(conceitual_porcentagem42("o que significa juros compostos?"));
         assert_eq!(porcentagem42("me explica fotossintese"), None);
         assert!((porcentagem42_final42(1000.0, 2.0, 12) - 1268.2418).abs() < 0.01);
+    }
+    #[test]
+    fn financiamento43_price() {
+        assert_eq!(financiamento43("financiar 1290 reais em 4 parcelas a 1,99% ao mes quanto fica a prestacao?"), Some("prestacao_fixa"));
+        assert_eq!(financiamento43("o que significa tabela price?"), None);
+        assert!(conceitual_financiamento43("qual a diferenca entre price e sac?"));
+        assert_eq!(financiamento43("me explica fotossintese"), None);
+        assert!((financiamento43_prestacao43(1290.0, 1.99, 4) - 338.70).abs() < 0.01);
     }
 }
