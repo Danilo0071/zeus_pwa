@@ -971,6 +971,9 @@ pub fn noticia38(texto: &str) -> Option<&'static str> {
     if n.contains("economia") { return Some("economia"); }
     Some("brasil")
 }
+pub fn noticia38_frescor(janela: &str, previsao_tempo: bool) -> bool {
+    (janela == "when:1d" || janela == "when:7d") && !previsao_tempo
+}
 pub fn noticia38_fonte(pubdate: bool, fonte: bool, link: bool) -> bool {
     // bloco38: item so entra com titulo/link; data/fonte rotuladas
     link && (pubdate || fonte)
@@ -1165,6 +1168,6 @@ mod tests {
         assert!(conceitual_noticia38("o que significa manchete?"));
         assert_eq!(noticia38("me explica fotossintese"), None);
         assert!(noticia38_fonte(true,true,true));
-        assert!(!noticia38_fonte(true,true,false));
+        assert!(!noticia38_fonte(true,true,false)); assert!(noticia38_frescor("when:1d",false)); assert!(!noticia38_frescor("hoje",false)); assert!(!noticia38_frescor("when:1d",true));
     }
 }
