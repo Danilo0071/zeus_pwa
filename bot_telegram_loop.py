@@ -13147,7 +13147,12 @@ def _tg_spotify_nomes_faixas_v165(arg):
     sp = _tg_spotify_cliente()
     if sp is None:
         return _json165.dumps({"erro": "sem_credencial", "faixas": []})
-    ids = [str(u).rsplit(":", 1)[-1] for u in uris]
+    # bloco28: id aceita URI spotify:track:ID e URL /track/ID;
+    # lote Get Several Tracks falhando (403/404 app novo), cai
+    # p/ Get Track faixa a faixa em vez de voltar vazio e o
+    # nome nunca reidratar no restart.
+    ids = [str(u).rstrip("/").rsplit(":", 1)[-1].rsplit("/", 1)[-1]
+           .split("?")[0] for u in uris]
     faixas = []
     try:
         dados = sp.tracks(ids) or {}
@@ -13157,9 +13162,22 @@ def _tg_spotify_nomes_faixas_v165(arg):
             else:
                 faixas.append({"uri": uri, "titulo": "", "nome": "",
                                "artistas": []})
-    except Exception as e:
-        return _json165.dumps({"erro": _tg_spotify_erro(e), "faixas": []},
-                              ensure_ascii=False)
+    except Exception:
+        faixas = []
+        for uri, tid in zip(uris, ids):
+            try:
+                f = sp.track(tid) or {}
+                if isinstance(f, dict) and f.get("uri"):
+                    faixas.append(_tg_spotify_faixa_v165(f))
+                    continue
+            except Exception:
+                pass
+            faixas.append({"uri": uri, "titulo": "", "nome": "",
+                           "artistas": []})
+        if not any(f.get("nome") or f.get("titulo") for f in faixas):
+            return _json165.dumps(
+                {"erro": "nomes_indisponiveis", "faixas": faixas},
+                ensure_ascii=False)
     return _json165.dumps({"faixas": faixas}, ensure_ascii=False)
 
 def _tg_spotify_comando(acao, argumento=None):
