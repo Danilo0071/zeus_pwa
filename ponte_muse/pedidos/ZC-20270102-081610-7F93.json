@@ -1,0 +1,29 @@
+{
+  "job_id": "ZC-20270102-081610-7F93",
+  "criado_em": "2027-01-02T08:16:10-03:00",
+  "criado_ts": 1798888570.6672337,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "Preciso de um chaveiro 24 horas em Ipatinga",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "local37",
+    "consulta": "Preciso de um chaveiro 24 horas em Ipatinga",
+    "texto_local37": "Preciso de um chaveiro 24 horas em Ipatinga",
+    "categoria37": "chaveiro",
+    "cidade37": "ipatinga",
+    "latlon37": [
+      -19.46833,
+      -42.53667
+    ]
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
