@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-031837-3883",
+  "criado_em": "2027-01-02T03:18:37-03:00",
+  "criado_ts": 1798870717.572238,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HEMIUSDT #3 1798870717",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HEMIUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL HEMIUSDT preco_demo 0.00213 zona 0.0020958-0.0021042 dist +1.23%",
+  "dados": {
+    "preco": null,
+    "simbolo": "HEMIUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL HEMIUSDT preco_demo 0.00213 zona 0.0020958-0.0021042 dist +1.23%",
+    "job_id": "PLANO-HEMIUSDT-1798870709",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798870717,
+    "seq": 3
+  },
+  "chave_decisao": "dedupe:nao_execucao:HEMIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
