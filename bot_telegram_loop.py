@@ -13133,6 +13133,35 @@ def _tg_spotify_executar_fila_v165(arg):
         "tocou": False, "erro": "sem_aparelho_disponivel",
         "tentativas": tentativas}, ensure_ascii=False)
 
+def _tg_spotify_nomes_faixas_v165(arg):
+    """Bloco27: reidrata nome/artista pelas URIs em lote (Get
+    Several Tracks, ids ate 100, ordem do pedido; item
+    indisponivel volta null no slot). Nome perdido no restart
+    nao exige re-resolver a fila nem trocar faixa."""
+    import json as _json165
+    try:
+        pedido = _json165.loads(arg or "{}")
+    except Exception:
+        pedido = {}
+    uris = [u for u in (pedido.get("uris") or []) if u][:100]
+    sp = _tg_spotify_cliente()
+    if sp is None:
+        return _json165.dumps({"erro": "sem_credencial", "faixas": []})
+    ids = [str(u).rsplit(":", 1)[-1] for u in uris]
+    faixas = []
+    try:
+        dados = sp.tracks(ids) or {}
+        for uri, f in zip(uris, dados.get("tracks") or []):
+            if isinstance(f, dict) and f.get("uri"):
+                faixas.append(_tg_spotify_faixa_v165(f))
+            else:
+                faixas.append({"uri": uri, "titulo": "", "nome": "",
+                               "artistas": []})
+    except Exception as e:
+        return _json165.dumps({"erro": _tg_spotify_erro(e), "faixas": []},
+                              ensure_ascii=False)
+    return _json165.dumps({"faixas": faixas}, ensure_ascii=False)
+
 def _tg_spotify_comando(acao, argumento=None):
     """Despachante dos comandos de Spotify no Telegram (mesma semantica
     do _zf_spotify_comando do app). Devolve sempre uma string em pt-BR.
@@ -13147,6 +13176,8 @@ def _tg_spotify_comando(acao, argumento=None):
         return _tg_spotify_resolver_plano_v165(arg)
     if acao == "executar_fila_v158":
         return _tg_spotify_executar_fila_v165(arg)
+    if acao == "nomes_faixas_v158":
+        return _tg_spotify_nomes_faixas_v165(arg)
     if acao == "plano_curtidas":
         return _tg_spotify_plano_curtidas(arg)
     if acao == "buscar":
