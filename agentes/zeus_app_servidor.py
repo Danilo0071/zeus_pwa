@@ -4362,7 +4362,8 @@ def _diag31_texto():
                 "- local37: categoria=- cidade=- fonte=- n=0 "
                 "executor=%s erros={} etapas=sem_registro_neste_host\n" % _executor31()
                 + (globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
-                + "\n" + (globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host"))
+                + "\n" + (globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
+                + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host"))
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4395,6 +4396,7 @@ def _diag31_texto():
             _loc.get("n"),_loc.get("executor"),_loc.get("erros") or {},_loc.get("etapas") or ""))
     linhas.append(globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
     linhas.append(globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
+    linhas.append(globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -7271,6 +7273,125 @@ def _conversao39(texto,contexto=None):
       "dados":{"de":ro,"para":rd,"valor":str(valor),"resultado":str(res)}}
 
 
+# bloco40 calculo de datas: datetime.date/timedelta oficiais
+# (https://docs.python.org/3/library/datetime.html) - subtrair
+# datas da timedelta, somar timedelta da data, weekday() seg=0.
+# Hoje no fuso America/Sao_Paulo via _agora_sp (bloco34).
+_DAT40_DIAG={}
+_MESES40={"janeiro":1,"fevereiro":2,"marco":3,"abril":4,"maio":5,
+ "junho":6,"julho":7,"agosto":8,"setembro":9,"outubro":10,
+ "novembro":11,"dezembro":12}
+_DIAS40=("segunda-feira","terca-feira","quarta-feira","quinta-feira",
+ "sexta-feira","sabado","domingo")
+def _dat40_estado_path():
+    return os.getenv("ZEUS_DATAS40_ESTADO","/tmp/zeus_datas40_estado.json")
+def _dat40_estado_ler():
+    try:
+        with open(_dat40_estado_path(),encoding="utf-8") as _f: d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception: return {}
+def _dat40_diag_linha():
+    mem=dict(globals().get("_DAT40_DIAG") or {})
+    arq=dict(_dat40_estado_ler().get("diag") or {})
+    d=arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+    return "- datas40: tipo=%s fonte=%s etapas=%s" % (
+        d.get("tipo"),d.get("fonte"),
+        d.get("etapas") or "sem_registro_neste_host")
+def _diag40_update(**kw):
+    try:
+        kw["ts"]=time.time(); _DAT40_DIAG.clear(); _DAT40_DIAG.update(kw)
+        d=_dat40_estado_ler(); d["diag"]=dict(_DAT40_DIAG)
+        p=_dat40_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception: pass
+def _conceitual_datas40(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if not re.search(r"\b(o que e|o que significa|significado de|por que)\b[^.?!]*\b(ano bissexto|bissexto)\b",n):
+        return None
+    return {"resposta":("Ano bissexto e o ano com 366 dias, Danilo: "
+      "fevereiro ganha o dia 29. A regra gregoriana: ano divisivel "
+      "por 4 e bissexto, exceto se divisivel por 100 sem ser por "
+      "400. Por isso 2028 e bissexto e 2100 nao e."),
+      "acao":"conceitual_datas40","fonte":"interna","aprendeu":False}
+def _datas40_extrair(n,hoje):
+    import datetime as _dt40
+    ach=[]
+    for m in re.finditer(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b",n):
+        d,mes,ano=int(m.group(1)),int(m.group(2)),m.group(3)
+        ano=int(ano) if ano else hoje.year
+        if ano<100: ano+=2000
+        try: ach.append((m.start(),_dt40.date(ano,mes,d)))
+        except ValueError: ach.append((m.start(),None))
+    for m in re.finditer(r"\b(\d{1,2}) de (%s)(?: de (\d{4}))?\b"%"|".join(_MESES40),n):
+        d,mes=int(m.group(1)),_MESES40[m.group(2)]
+        ano=int(m.group(3)) if m.group(3) else hoje.year
+        try: ach.append((m.start(),_dt40.date(ano,mes,d)))
+        except ValueError: ach.append((m.start(),None))
+    return [x for _,x in sorted(ach)]
+def _fmt40(d):
+    return "%s, %02d/%02d/%04d"%(_DIAS40[d.weekday()],d.day,d.month,d.year)
+def _datas40(texto,contexto=None,agora=None):
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva|vencimento|validade|boleto|fatura)\b",n):
+        return None
+    if _conceitual_datas40(texto,contexto): return None
+    agora=agora or _agora_sp()
+    hoje=agora.date()
+    datas=_datas40_extrair(n,hoje)
+    import datetime as _dt40
+    def _resp(resp,tipo):
+        _diag40_update(tipo=tipo,fonte="datetime_stdlib",
+                       etapas="date_timedelta_weekday")
+        return {"resposta":resp,"acao":"datas40","fonte":"datetime_stdlib",
+                "aprendeu":False,"dados":{"tipo":tipo}}
+    if datas and any(d is None for d in datas):
+        return _resp("Essa data nao existe no calendario, Danilo "
+          "(confere dia e mes: fevereiro so tem 29 em ano bissexto). "
+          "Me passa a data certa que eu calculo na hora.","data_invalida")
+    if datas and re.search(r"\b(idade|quantos anos|nasceu|nascimento)\b",n):
+        nasc=datas[0]
+        if nasc>hoje:
+            return _resp("Essa data de nascimento esta no futuro, Danilo "
+              "(%s); confere o ano que eu calculo a idade."%_fmt40(nasc),
+              "idade_futura")
+        anos=hoje.year-nasc.year-((hoje.month,hoje.day)<(nasc.month,nasc.day))
+        return _resp("Quem nasceu em %s tem %d anos hoje, Danilo "
+          "(%s, America/Sao_Paulo)." % (_fmt40(nasc),anos,_fmt40(hoje)),
+          "idade")
+    if len(datas)>=2 and re.search(r"\b(quantos dias|diferenca|entre|faltam|falta)\b",n):
+        dif=(datas[1]-datas[0]).days
+        return _resp("De %s ate %s sao %d dias, Danilo." % (
+            _fmt40(datas[0]),_fmt40(datas[1]),dif),"diferenca")
+    if datas and re.search(r"\b(quantos dias (faltam|falta)|falta quanto|em quantos dias)\b",n):
+        alvo=datas[0]; dif=(alvo-hoje).days
+        if dif>0:
+            return _resp("Faltam %d dias para %s, Danilo (hoje e %s, "
+              "America/Sao_Paulo)." % (dif,_fmt40(alvo),_fmt40(hoje)),
+              "faltam")
+        if dif==0:
+            return _resp("E hoje, Danilo: %s (America/Sao_Paulo)."
+              % _fmt40(alvo),"faltam_hoje")
+        return _resp("%s ja passou ha %d dias, Danilo (hoje e %s)."
+          % (_fmt40(alvo),-dif,_fmt40(hoje)),"ja_passou")
+    m=re.search(r"\b(\d{1,4}) dias? (depois|antes|a partir)\b",n)
+    m2=re.search(r"\b(mais|menos) (\d{1,4}) dias?\b",n)
+    if datas and (m or m2):
+        if m:
+            qtd=int(m.group(1)); sinal=-1 if m.group(2)=="antes" else 1
+        else:
+            qtd=int(m2.group(2)); sinal=1 if m2.group(1)=="mais" else -1
+        alvo=datas[0]+_dt40.timedelta(days=sinal*qtd)
+        return _resp("%s %s %d dias e %s, Danilo." % (
+            _fmt40(datas[0]),"mais" if sinal>0 else "menos",qtd,
+            _fmt40(alvo)),"somar_dias")
+    if datas and re.search(r"\b(que dia( da semana)? (cai|e)|cai (em )?que dia|dia da semana)\b",n):
+        return _resp("%s cai numa %s, Danilo." % (
+            "%02d/%02d/%04d"%(datas[0].day,datas[0].month,datas[0].year),
+            _DIAS40[datas[0].weekday()]),"dia_semana")
+    return None
+
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -7305,6 +7426,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
     if _func34_v108 is not None:
         return _func34_v108
+    _conc40v=_conceitual_datas40(t, contexto)  # bloco40 conceitual antes datas
+    if _conc40v is not None:
+        return _conc40v
+    _dat40v=_datas40(t, contexto)  # bloco40 datas antes externo
+    if _dat40v is not None:
+        _dat40v=dict(_dat40v); _dat40v["interpretacao"]={"intencao":"datas","fonte_entendimento":"datas40_antes_externo"}; return _dat40v
     _rel34_v108=_relogio34(t, contexto)  # bloco34 antes externo
     if _rel34_v108 is not None:
         _rel34_v108=dict(_rel34_v108)
@@ -9359,7 +9486,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus", "diag": _not38_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta", "diag": _dat40_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12690,6 +12817,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
     if _func34 is not None:
         return _func34
+    _conc40=_conceitual_datas40(t, contexto)  # bloco40 conceitual antes datas/relogio
+    if _conc40 is not None:
+        return _conc40
+    _dat40=_datas40(t, contexto)  # bloco40 datas explicitas antes relogio34
+    if _dat40 is not None:
+        return _dat40
     _rel34=_relogio34(t, contexto)  # bloco34 relogio/data fuso certo
     if _rel34 is not None:
         return _rel34
