@@ -842,6 +842,29 @@ pub fn clima_offset33(texto: &str) -> Option<i64> {
     else if t.contains("amanha") { Some(1) } else { Some(0) }
 }
 
+
+// bloco34 paridade: relogio/data offset hoje=0 amanha=1 depois=2
+// daqui a N dias=N; None fora (hora extra/abre/clima nao captura).
+pub fn relogio_offset34(texto: &str) -> Option<i64> {
+    let t = crate::norm(texto);
+    if ["hora extra", "que horas abre", "que horas fecha",
+        "data de vencimento", "clima", "chuva", "temperatura"]
+        .iter().any(|x| t.contains(x)) { return None; }
+    if let Some(pos) = t.find("daqui a ") {
+        let resto = &t[pos + 8..];
+        let num: String = resto.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !num.is_empty() && resto[num.len()..].trim_start().starts_with("dia") {
+            return num.parse::<i64>().ok();
+        }
+    }
+    let quer = ["que horas", "hora agora", "horas agora", "qual a hora",
+        "que dia", "qual a data", "data de hoje", "data de amanha",
+        "dia da semana", "relogio"].iter().any(|x| t.contains(x));
+    if !quer { return None; }
+    if t.contains("depois de amanha") { Some(2) }
+    else if t.contains("amanha") { Some(1) } else { Some(0) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -965,5 +988,17 @@ mod tests {
         assert_eq!(clima_offset33("e depois de amanha, como fica o tempo em Ipatinga?"), Some(2));
         assert_eq!(clima_offset33("como fica o tempo hoje em Ipatinga?"), Some(0));
         assert_eq!(clima_offset33("me explica fotossintese"), None);
+    }
+
+    #[test]
+    fn relogio34_offset_fuso_certo() {
+        assert_eq!(relogio_offset34("que horas sao agora em Ipatinga?"), Some(0));
+        assert_eq!(relogio_offset34("que dia e hoje?"), Some(0));
+        assert_eq!(relogio_offset34("amanha e que dia?"), Some(1));
+        assert_eq!(relogio_offset34("depois de amanha cai que dia?"), Some(2));
+        assert_eq!(relogio_offset34("que data cai daqui a 10 dias?"), Some(10));
+        assert_eq!(relogio_offset34("que horas abre a farmacia?"), None);
+        assert_eq!(relogio_offset34("como fica o tempo amanha?"), None);
+        assert_eq!(relogio_offset34("me explica fotossintese"), None);
     }
 }
