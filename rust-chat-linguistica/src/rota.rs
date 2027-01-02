@@ -97,7 +97,8 @@ pub fn ordem(texto: &str) -> String {
 pub fn gate_compra(texto: &str, resposta: &str) -> String {
     let t = crate::norm(texto);
     let compra = palavra(&t, &["comprar", "compra", "preco", "precos",
-        "loja", "oferta", "promocao", "aluguel", "anuncio", "anuncios"])
+        "loja", "oferta", "promocao", "aluguel", "anuncio", "anuncios",
+        "roteador", "imovel", "betania", "bethania", "vagalume"])
         || has(&t, &["quanto custa",
         "onde compro", "melhor preco", "vale a pena comprar"]);
     let r = resposta.to_lowercase();
