@@ -663,11 +663,19 @@ pub fn estado(texto: &str, contexto: Option<&J>) -> Estado {
                                    c.novo, if c.antigo.is_empty() { "-" } else { &c.antigo }));
             e.correcao = Some(c);
         }
-        let segs = sequencia_segmentos(&fala.texto);
+        // bloco27: fala injetada "... Faixas: nome1 depois nome2"
+        // virava segmentos de artista com cauda grudada; nomes
+        // das faixas sao a fila quando presentes.
+        let segs = if let Some(pos) = norm(&fala.texto).find("faixas:") {
+            let cauda: String = fala.texto.chars().skip(pos + 7).collect();
+            sequencia_segmentos(&format!("item zero depois {}", cauda.trim()))
+                .into_iter().filter(|x| norm(x) != "item zero")
+                .collect::<Vec<_>>()
+        } else { sequencia_segmentos(&fala.texto) };
         // bloco24: lista com "depois" nao vira fila: exige sinal
         // musical E verbo/fila (antes "toca"/"fila" soltos bastavam).
         if segs.len() >= 2
-            && tem_frase(&n, &["curtidas", "musica", "spotify"])
+            && tem_frase(&n, &["curtidas", "musica", "spotify", "faixas:"])
             && tem_frase(&n, &["toca", "fila", "monta", "coloca"]) {
             e.fila = segs;
             e.fila_guardada_sem_aparelho = e.aparelho_spotify.is_empty();

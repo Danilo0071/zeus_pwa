@@ -36,6 +36,24 @@ fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
             esc2(resposta)) // bloco15 voz=texto sempre
 }
 
+fn fila_resp27(segs: &[String], toca: bool) -> String {
+    // bloco27: segmentos vazios nunca viram "nessa ordem: ."
+    if segs.is_empty() {
+        return "Sua fila segue guardada, Danilo, mas os nomes das \
+                faixas nao voltaram do restart; nao vou inventar a \
+                lista. Me fala 'toca' que executo a ordem guardada."
+            .replace("                ", "");
+    }
+    if toca {
+        format!("Tocando sua fila guardada nessa ordem, Danilo: {}.",
+                segs.join(" -> "))
+    } else {
+        format!("Sua fila segue guardada nessa ordem, Danilo: {}. Me \
+                 fala 'toca' que executo essa mesma ordem.",
+                segs.join(" -> ")).replace("                 ", "")
+    }
+}
+
 pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
             pendente_texto: &str, lista_rust: bool) -> Option<String> {
     let n = norm(texto);
@@ -112,9 +130,7 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
                              "como ta a fila", "como esta a fila"]) {
         let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
                    else { sequencia_segmentos(pendente_texto) };
-        let resp = format!(
-            "Sua fila segue guardada nessa ordem, Danilo: {}. Me \
-             fala 'toca' que executo essa mesma ordem.", segs.join(" -> "));
+        let resp = fila_resp27(&segs, false);
         return Some(saida("fila_estado", &resp,
             "spotify_fila_pendente_v162", false, &segs,
             &resp)); // bloco17 voz=texto, sem afirmar aparelho
@@ -129,9 +145,7 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
             "toca"|"pode tocar"|"confirma"|"confirmo"|"sim"|"vai") {
         let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
                    else { sequencia_segmentos(pendente_texto) };
-        let resp = format!(
-            "Tocando sua fila guardada nessa ordem, Danilo: {}.",
-            segs.join(" -> "));
+        let resp = fila_resp27(&segs, true);
         return Some(saida("fila_toca", &resp,
             "spotify_fila_pendente_v162", false, &segs, &resp));
     }
@@ -148,7 +162,7 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
             "minhas musicas", "quais faixas", "quais musicas"]) {
         let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
                    else { sequencia_segmentos(pendente_texto) };
-        let resp = format!("Sua fila segue guardada nessa ordem, Danilo: {}. Me fala 'toca' que executo essa mesma ordem.", segs.join(" -> "));
+        let resp = fila_resp27(&segs, false);
         return Some(saida("fila_estado", &resp,
             "spotify_fila_pendente_v162", false, &segs, &resp));
     }
@@ -347,6 +361,20 @@ mod tests {
         assert!(r.contains("\"tipo\":\"fila_estado\"") && !r.contains("moto"), "{}", r);
         let r2 = dono("quais as pendencias da fila ou da lista?", Some(&c), false, "", true).unwrap();
         assert!(r2.contains("desambiguar"), "{}", r2);
+    }
+    #[test]
+    fn bloco27_faixas_injetadas_e_vazio_honesto() {
+        let c = ctx(r#"{"ultimas":[
+          {"de":"danilo","texto":"toca raca negra antiga depois curtidas Faixas: Faixa Um depois Faixa Dois"},
+          {"de":"danilo","texto":"projeto farol azul, objetivo organizar a oficina, lista de tarefas: revisar a moto; comprar racao"}]}"#);
+        let r = dono("qual a lista de musicas?", Some(&c), true, "", true).unwrap();
+        assert!(r.contains("Faixa Um") && r.contains("Faixa Dois")
+            && !r.contains("moto"), "{}", r);
+        let r2 = dono("e a lista?", Some(&c), true, "", true).unwrap();
+        assert!(r2.contains("moto") && !r2.contains("Faixa Um"), "{}", r2);
+        let vazio = ctx(r#"{"ultimas":[]}"#);
+        let r3 = dono("qual a lista de musicas?", Some(&vazio), false, "", true).unwrap();
+        assert!(r3.contains("nomes das") && !r3.contains("ordem: ."), "{}", r3);
     }
     #[test]
     fn toca_sozinho_com_fila_guardada_e_executavel() {
