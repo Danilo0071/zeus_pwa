@@ -820,7 +820,15 @@ pub fn atender(pedido: &J) -> String {
 
 // bloco33 paridade (+correcao depois): offset hoje=0 amanha=1
 // depois de amanha=2; follow-up curto idem; None fora do clima.
+pub fn conceitual_chuva35(texto: &str) -> bool {
+    // correcao35 NWS PoP: probabilidade num ponto/periodo, nao
+    // fracao do dia; conceitual antes clima/calculadora.
+    let t = crate::norm(texto);
+    t.contains('%') && (t.contains("chance de chuva") || t.contains("probabilidade de chuva"))
+        && ["significa","quer dizer","o que e","como funciona","do dia","dia todo"].iter().any(|x| t.contains(x))
+}
 pub fn clima_offset33(texto: &str) -> Option<i64> {
+    if conceitual_chuva35(texto) { return None; }
     let t = crate::norm(texto);
     let curto = t.trim().trim_end_matches('?').trim();
     let follow = ["depois de amanha", "e depois de amanha",
@@ -1032,6 +1040,9 @@ mod tests {
         assert!(calculadora35("(2 + 3) * 4"));
         assert!(calculadora35("vinte mais quinze"));
         assert!(!calculadora35("70% de chance de chuva significa o que?"));
+        assert!(conceitual_chuva35("o que significa 70% de chance de chuva?"));
+        assert_eq!(clima_offset33("o que significa 70% de chance de chuva?"), None);
+        assert_eq!(clima_offset33("vai chover amanha em Ipatinga?"), Some(1));
         assert!(!calculadora35("que horas abre a farmacia?"));
         assert!(!calculadora35("me explica fotossintese"));
     }
