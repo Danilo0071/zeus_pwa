@@ -6326,6 +6326,102 @@ def _pesquisa_agente(texto):
                      "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]},
             "aprendeu":False})
 
+# bloco32: continuacao dono unico na rota viva (v156 nao chamava
+# resposta_continuacao; explicar simples so prefixava as mesmas
+# 5 frases). Melhoria real (linguagem simples oficial: frases
+# curtas, uma ideia por frase, palavra simples, omitir excesso --
+# archives.gov/federal-register/write/legal-docs/clear-writing.html
+# baseado nas Federal Plain Language Guidelines): quebra frase
+# longa em clausulas curtas, troca palavra dificil por simples,
+# mantem numero/nome/assunto, sem inventar fato novo.
+_ULTIMA_RESPOSTA32={"texto":"","acao":""}
+def _tipo_continuacao32(texto):
+    n=_sem_acento(str(texto or "")).strip().strip("?!.")
+    n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
+    if re.search(r"\b(spotify|musica|fila|lista|toca|tocando|curtidas)\b",n):
+        return ""  # dono fila/lista/Spotify, nao continuacao de texto
+    if re.search(r"\b(nao entendi|nao ficou claro|como assim|explica melhor|explica de novo|explica mais simples|fala mais simples|me explica isso|explica isso)\b",n):
+        tipo="explicar_simples"
+    elif re.search(r"\b(me fala de novo|fala de novo|diz de novo|me diz de novo|repete isso|repete ai)\b",n) or n=="repete":
+        tipo="repetir"
+    elif re.search(r"\b(releia|reler|le de novo|leia de novo|o que voce falou|o que vc falou)\b",n):
+        tipo="reler"
+    elif re.search(r"\b(resume isso|resumo disso|em resumo|resume ai)\b",n) or n=="resume":
+        tipo="resumir"
+    elif re.search(r"^me explica\b",n):
+        # "me explica" sozinho = continuacao; com assunto novo
+        # ("me explica buraco negro") NAO repete a anterior.
+        resto=re.sub(r"^me explica( direito)?( de novo| melhor| mais simples)?[ ,]*","",n).strip()
+        if resto and resto not in ("isso","ai","pra mim","para mim"):
+            return ""
+        tipo="explicar_simples"
+    else:
+        return ""
+    # assunto novo grudado na continuacao nao e continuacao pura
+    resto=re.sub(r"\b(nao entendi( direito)?|me explica( isso)?|explica( melhor| de novo| mais simples| isso melhor)?|fala mais simples|nao ficou claro|como assim|me fala de novo|fala de novo|diz de novo|me diz de novo|repete( isso| ai)?|releia( o que voce falou)?|reler|le de novo|leia de novo|o que voce falou|o que vc falou|resume( isso| ai)?|resumo disso|em resumo|direito|pra mim|para mim|por favor|zeus)\b"," ",n)
+    resto=[w for w in resto.split() if w not in ("e","o","a","de","do","da","isso","ai")]
+    return tipo if len(resto)<=2 else ""
+def _anterior32(contexto=None):
+    hist=[]
+    if isinstance(contexto,dict):
+        hist=contexto.get("ultimas") or contexto.get("historico") or []
+    for item in reversed(hist if isinstance(hist,list) else []):
+        if not isinstance(item,dict): continue
+        quem=str(item.get("de") or item.get("quem") or item.get("role") or "").lower()
+        txt=str(item.get("texto") or item.get("resposta") or item.get("content") or "").strip()
+        if quem in ("zeus","assistant","assistente") and txt and not txt.startswith(("Isso de novo","Prova da busca","Prova da ultima","Explicando mais simples","Mesmo anuncio conferido","Um instante")):
+            return txt
+    return str(_ULTIMA_RESPOSTA32.get("texto") or "").strip()
+def _simples32(anterior):
+    txt=re.sub(r"\n+Fontes?:.*$","",anterior,flags=re.S).strip()
+    txt=re.sub(r"https?://\S+","",txt).strip()
+    trocas=[(r"\butilizar\b","usar"),(r"\butiliza\b","usa"),(r"\baproximadamente\b","mais ou menos"),
+      (r"\bentretanto\b","mas"),(r"\bportanto\b","entao"),(r"\bdevido a\b","por causa de"),
+      (r"\batraves de\b","por"),(r"\brealizar\b","fazer"),(r"\bverificar\b","conferir"),
+      (r"\biniciar\b","comecar"),(r"\bfinalizar\b","terminar"),(r"\badquirir\b","comprar"),
+      (r"\batualmente\b","hoje"),(r"\bposteriormente\b","depois"),(r"\banteriormente\b","antes"),
+      (r"\bnecessita\b","precisa"),(r"\bpossui\b","tem"),(r"\bobter\b","conseguir"),
+      (r"\bidentificar\b","achar"),(r"\bselecionar\b","escolher"),(r"\bremover\b","tirar")]
+    frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+",txt) if f.strip()]
+    curtas=[]
+    for frase in frases:
+        for pat,simples in trocas:
+            frase=re.sub(pat,simples,frase,flags=re.I)
+        partes=[x.strip(" ,;") for x in re.split(r";|\s+porque\s+|\s+mas\s+|\s+entao\s+|\s+ou seja,?\s+",frase) if x.strip(" ,;")]
+        for parte in partes:
+            palavras=parte.split()
+            while len(palavras)>20:
+                corte=20
+                for i in range(19,9,-1):
+                    if palavras[i-1].endswith(","): corte=i; break
+                curtas.append(" ".join(palavras[:corte]).strip(" ,")+".")
+                palavras=palavras[corte:]
+            if palavras: curtas.append(" ".join(palavras).strip(" ,"))
+        if len(curtas)>=4: break
+    curtas=[c if c.endswith((".","!","?")) else c+"." for c in curtas[:4] if c]
+    return " ".join(curtas)
+def _resposta_continuacao32(texto,contexto=None):
+    tipo=_tipo_continuacao32(texto)
+    if not tipo: return None
+    anterior=_anterior32(contexto)
+    if not anterior:
+        return {"resposta":"Danilo, nao tenho a resposta anterior aqui pra repetir. Me fala o assunto que eu respondo de novo, sem inventar.","acao":"continuacao_sem_anterior","fonte":"continuacao32","aprendeu":False,"falar":True,"stream_frases":True}
+    if tipo in ("repetir","reler"):
+        resp=anterior
+    elif tipo=="resumir":
+        frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+",_simples32(anterior)) if f.strip()]
+        resp="Resumindo, Danilo: "+" ".join(frases[:2])
+    else:
+        resp="Explicando mais simples, Danilo: "+_simples32(anterior)
+    return {"resposta":resp,"acao":"continuacao_"+tipo,"fonte":"continuacao32","aprendeu":False,"falar":True,"stream_frases":True,"falar_texto":resp}
+def _guardar_ultima32(r):
+    try:
+        if isinstance(r,dict) and r.get("resposta") and not str(r.get("acao") or "").startswith(("continuacao","prova")):
+            txt=str(r["resposta"]).strip()
+            if txt and not txt.startswith(("Isso de novo","Prova da","Um instante")):
+                _ULTIMA_RESPOSTA32.update(texto=txt[:4000],acao=str(r.get("acao") or ""))
+    except Exception: pass
+    return r
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -6339,7 +6435,7 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     if _zl is not None:
         # contexto CHEGA aqui (antes: NameError contexto/iid derrubava
         # toda rota deterministica e a continuacao nunca respondia)
-        _cont = _zl.resposta_continuacao(t, contexto)
+        _cont = _resposta_continuacao32(t, contexto)  # bloco32 dono unico
         if _cont is not None:
             if interaction_id:
                 _cont["interaction_id"] = interaction_id
@@ -8398,7 +8494,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "continuacao32": {"correcao": "bloco32_continuacao_rota_viva_simples", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -11535,6 +11631,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cache16=_resposta_cache_anuncio31(t)  # correcao16 antes dedup/dono
     if _cache16 is not None:
         return _cache16
+    _cont32=_resposta_continuacao32(t, contexto)  # bloco32 rota viva
+    if _cont32 is not None:
+        return _cont32
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
@@ -12850,6 +12949,7 @@ def entender_e_executar(*args, **kwargs):
                 r=dict(r); r["resposta"]=_resp147.strip() or 'Estou aqui, Danilo. Repete pra mim?'
     except Exception:
         pass
+    _guardar_ultima32(r)  # bloco32: continuacao sem contexto
     if isinstance(r,dict):
         r=dict(r); r.update(prova_servidor_v153())
     return r
