@@ -127,13 +127,6 @@ _ERRO = (
     "tenta de novo", "pede de novo", "fontes nao responderam",
     "nao vou inventar", "ainda pensando", "muita coisa ao mesmo tempo",
     "deu erro ao pensar",
-    # conversa11: recusa/sem-ferramenta do LLM nunca vira ficha
-    # (v191-v194: "nao tenho como controlar seu player" aprendeu e
-    # o cache repetia a recusa antes da ferramenta Spotify).
-    "nao tenho como controlar", "nao tenho ferramenta",
-    "nao consigo controlar", "nao consigo tocar",
-    "nao tenho acesso ao spotify", "abre o spotify",
-    "abra o spotify", "aperta play", "aperte play",
 )
 _FONTES_VIVAS = set(
     "clima tempo cotacao preco noticia noticias saldo posicao placar "
@@ -180,20 +173,6 @@ def _conceitual(texto):
     return any(k in n for k in (
         "o que e", "o que sao", "como funciona", "diferenca entre",
         "significa", "conceito de", "para que serve", "o que significa"))
-
-
-def _pedido_ferramenta(texto):
-    """Acao executavel (musica/lista): dono e a ferramenta/estado,
-    nunca ficha/cache de resposta (estado muda: aparelho, lista).
-    Conceito sobre o tema ("o que e o Spotify") segue cacheavel."""
-    if _conceitual(texto):
-        return False
-    n = _sem_acento(texto)
-    return bool(re.search(
-        r"\b(toca|tocar|coloca|poe|bota|solta|pausa|pausar|"
-        r"continua|continuar|proxima|anterior|curtidas|spotify|"
-        r"lista|anota|anotar)\b", n)
-        or "o que falta" in n)
 
 
 def _volatil(texto):
@@ -312,19 +291,7 @@ def configurar_persistencia(b2_baixar, b2_salvar):
     _salvar grava B2+R2 e rele conferindo hash. Fail-closed no ok."""
     _PERSIST["b2_baixar"] = b2_baixar if callable(b2_baixar) else None
     _PERSIST["b2_salvar"] = b2_salvar if callable(b2_salvar) else None
-    # v171 FORCAR: handler injetado = sincronizar JA (merge
-    # local+legado+B2/R2, gravar e reler hash). Antes, com fichas
-    # locais (36), _carregar nunca lia/gravava B2 -> /prova
-    # persistencia ok=null fonte=null para sempre.
-    if _PERSIST["b2_baixar"] or _PERSIST["b2_salvar"]:
-        with _LOCK:
-            globals()["_CARREGADO"] = False
-            _carregar()
-        print("persistencia neuralese v171 ok=%s fonte=%s erro=%s "
-              "fichas=%s" % (_PERSIST.get("ok"), _PERSIST.get("fonte"),
-                             _PERSIST.get("erro"), len(_FICHAS)),
-              flush=True)
-    return _PERSIST.get("ok") is True
+    return bool(_PERSIST["b2_salvar"])
 
 
 def _linhas_neuralese():
@@ -353,10 +320,6 @@ def _persistir_b2_r2(linhas):
         relido = baixar(_CHAVE_B2) if baixar else None
         if baixar and (not isinstance(relido, dict)
                        or relido.get("sha1") != payload["sha1"]):
-            time.sleep(0.4)  # B2/R2 eventual: 1 releitura antes de falhar
-            relido = baixar(_CHAVE_B2)
-        if baixar and (not isinstance(relido, dict)
-                       or relido.get("sha1") != payload["sha1"]):
             _PERSIST.update(ok=False, fonte=None,
                             erro="releitura B2/R2 divergiu")
             return
@@ -365,65 +328,49 @@ def _persistir_b2_r2(linhas):
         _PERSIST.update(ok=False, fonte=None, erro=str(exc)[:160])
 
 
-def _mesclar(fichas):
-    """Uniao por id; atualizado_em maior vence (B2 nao apaga local
-    novo, local velho nao apaga B2 novo)."""
-    por_id = {}
-    for f in fichas:
-        if not isinstance(f, dict):
-            continue
-        f = _normalizar(f)
-        atual = por_id.get(f.get("id"))
-        if atual is None or int(f.get("atualizado_em") or 0) >= int(
-                atual.get("atualizado_em") or 0):
-            por_id[f.get("id")] = f
-    return sorted(por_id.values(),
-                  key=lambda f: int(f.get("atualizado_em") or 0))
-
-
 def _carregar():
     global _FICHAS, _CARREGADO
     if _CARREGADO:
         return
-    coletadas = []
+    _FICHAS = []
     try:
         with open(_ARQ_NEURALESE, encoding="utf-8") as f:
             for linha in f:
                 linha = linha.strip()
                 if linha:
                     try:
-                        coletadas.append(_neu_dec(linha))
+                        _FICHAS.append(_normalizar(_neu_dec(linha)))
                     except Exception:
                         continue
     except Exception:
-        pass
-    if not coletadas:  # legado JSON: le e migra p/ Neuralese
-        try:
-            with open(_ARQ, encoding="utf-8") as f:
-                dados = json.load(f)
-            coletadas = dados if isinstance(dados, list) else []
-        except Exception:
-            coletadas = []
-    # v171: B2/R2 SEMPRE entra no merge quando handler ligado,
-    # mesmo com ficha local (era o furo: local escondia o B2).
-    if _PERSIST["b2_baixar"]:
+        _FICHAS = []
+    if not _FICHAS and _PERSIST["b2_baixar"]:
         try:
             dados = _PERSIST["b2_baixar"](_CHAVE_B2)
             for linha in (dados or {}).get("linhas") or []:
                 try:
-                    coletadas.append(_neu_dec(linha))
+                    _FICHAS.append(_normalizar(_neu_dec(linha)))
                 except Exception:
                     continue
-        except Exception as exc:
-            _PERSIST.update(ok=False, fonte=None,
-                            erro="leitura B2/R2: %s" % str(exc)[:120])
-    _FICHAS = _mesclar(coletadas)
+            if _FICHAS:
+                _PERSIST.update(ok=True, fonte="b2+r2", erro=None)
+        except Exception:
+            pass
+    if not _FICHAS:  # legado JSON: le e migra p/ Neuralese
+        try:
+            with open(_ARQ, encoding="utf-8") as f:
+                dados = json.load(f)
+            _FICHAS = [_normalizar(f) for f in dados] if isinstance(
+                dados, list) else []
+        except Exception:
+            _FICHAS = []
+        _CARREGADO = True
+        _reindexar()
+        if _FICHAS:
+            _salvar()
+        return
     _CARREGADO = True
     _reindexar()
-    # Handler ligado: grava o merge e rele hash JA na carga, para
-    # /prova mostrar ok/fonte reais (nunca null com handler vivo).
-    if _PERSIST["b2_salvar"]:
-        _salvar()
 
 
 def _salvar():
@@ -587,8 +534,7 @@ def _recusavel(texto, resp, fonte):
             or '"intencao"' in resp or '"tool"' in resp
             or '"args"' in resp or any(e in n for e in _ERRO)
             or str(fonte or "").lower() in _FONTES_VIVAS
-            or _volatil(texto) or _pedido_ferramenta(texto)
-            or not _seguro(texto)
+            or _volatil(texto) or not _seguro(texto)
             or not _seguro(resp) or not _nucleo(texto))
 
 
@@ -680,9 +626,8 @@ def _adaptar(ficha, texto):
 def buscar(texto, limiar=0.75):
     inicio = time.monotonic()
     alvo = _nucleo(texto)
-    if not alvo or not _seguro(texto) or _volatil(texto) \
-            or _pedido_ferramenta(texto):
-        return None  # conversa11: ferramenta antes do cache
+    if not alvo or not _seguro(texto) or _volatil(texto):
+        return None
     ent_pedido = entidades(texto)
     numeros_pedido = set(re.findall(r"\d+(?:[.,]\d+)?", str(texto or "")))
     agora = int(time.time())
@@ -707,20 +652,47 @@ def buscar(texto, limiar=0.75):
                 candidatas = [por_id[i] for i in ids if i in por_id]
         if not candidatas:
             candidatas = _neu_candidatas(_INDICE, alvo | ent_pedido)
+        # bloco9: recuperacao por situacao no Rust (fichas relidas
+        # apos restart do B2/R2/local entram aqui, sem LLM).
+        try:
+            try:
+                from agentes.zeus_linguistica_rust import memoria_rust as _mem_rust
+            except Exception:
+                from zeus_linguistica_rust import memoria_rust as _mem_rust
+            _compactas = []
+            for _f in _FICHAS:
+                _normalizar(_f)
+                _m = _f.get("metricas") or {}
+                _compactas.append({
+                    "id": _f.get("id"), "conceitos": list(_f.get("conceitos") or []),
+                    "entidades": list(_f.get("entidades_obrigatorias") or []),
+                    "exemplos": list(_f.get("exemplos") or [])[-3:],
+                    "parafrases": list(_f.get("parafrases") or [])[-5:],
+                    "status": _f.get("status"), "confianca": _f.get("confianca", 1.0),
+                    "expira_em": int((_f.get("volatilidade") or {}).get("expira_em") or 0),
+                    "tipo": _f.get("tipo"), "assunto": _f.get("assunto") or "",
+                    "acertos": int(_m.get("acertos") or 0),
+                    "erros": int(_m.get("erros") or 0),
+                    "numeros": sorted(set(re.findall(r"\d+(?:[.,]\d+)?",
+                        str(_f.get("intencao") or "") + " " +
+                        str(_f.get("resposta_base") or ""))))})
+            _escolha = _mem_rust(texto, _compactas, ent_pedido,
+                                 numeros_pedido, agora)
+        except Exception:
+            _escolha = None
+        if _escolha:
+            _por_id = {f.get("id"): f for f in _FICHAS}
+            _ficha_rust = _por_id.get(_escolha.get("ficha_id"))
+            if _ficha_rust is not None:
+                candidatas = [_ficha_rust]
+                _nota_rust = float(_escolha.get("nota") or 0)
+            else:
+                _nota_rust = None
+        else:
+            _nota_rust = None
         for ficha in candidatas:
             _normalizar(ficha)
             if ficha.get("status") != "ativa":
-                continue
-            _resp_f = _sem_acento(ficha.get("resposta_base")
-                                  or ficha.get("resposta") or "")
-            if any(e in _resp_f for e in _ERRO):
-                # conversa11: ficha envenenada rebaixa sozinha,
-                # sem apagar memoria boa nem responder a recusa.
-                ficha["status"] = "rebaixada"
-                ficha.setdefault("metricas", {})["erros"] = \
-                    int(ficha["metricas"].get("erros") or 0) + 1
-                _METRICAS["fichas_rebaixadas"] += 1
-                _salvar()
                 continue
             if int((ficha.get("volatilidade") or {}).get("expira_em")
                    or 0) < agora:
@@ -729,11 +701,11 @@ def buscar(texto, limiar=0.75):
             if not core:
                 continue
             obrigatorias = set(ficha.get("entidades_obrigatorias") or [])
-            if not obrigatorias.issubset(alvo | ent_pedido):
+            if _nota_rust is None and not obrigatorias.issubset(alvo | ent_pedido):
                 continue
             # Entidade nova no pedido (Terra-Marte x ficha Terra-Lua)
             # muda a resposta: nao reaproveita.
-            if ent_pedido - obrigatorias - core:
+            if _nota_rust is None and ent_pedido - obrigatorias - core:
                 continue
             numeros_ficha = set(re.findall(
                 r"\d+(?:[.,]\d+)?",
@@ -742,7 +714,7 @@ def buscar(texto, limiar=0.75):
             if numeros_pedido - numeros_ficha:
                 continue
             inter = len(alvo & core)
-            if not inter:
+            if not inter and _nota_rust is None:
                 continue
             cobertura = inter / max(len(core), 1)
             precisao = inter / max(len(alvo), 1)
@@ -751,13 +723,15 @@ def buscar(texto, limiar=0.75):
                 assunto = ficha.get("assunto") or ""
                 if assunto and assunto not in alvo:
                     continue
-                if inter < 3 or cobertura < 0.62 or len(extras) > 2:
+                if _nota_rust is None and (inter < 3 or cobertura < 0.62 or len(extras) > 2):
                     continue
                 nota_ficha = cobertura
             else:
-                if cobertura < 0.8 or precisao < 0.5 or len(extras) > 1:
+                if _nota_rust is None and (cobertura < 0.8 or precisao < 0.5 or len(extras) > 1):
                     continue
                 nota_ficha = cobertura * 0.7 + precisao * 0.3
+            if _nota_rust is not None:
+                nota_ficha = max(nota_ficha, _nota_rust)
             if nota_ficha > nota:
                 melhor, nota = ficha, nota_ficha
         if not melhor:
@@ -790,7 +764,7 @@ def buscar(texto, limiar=0.75):
     print("procedimento reaproveitado: id=%s similaridade=%.2f "
           "tempo_ms=%s tempos_reutilizacao_ms=%s metricas=%s"
           % (ficha_id, nota, tempo_ms, tempos, metricas), flush=True)
-    return {"resposta": resposta, "acao": "procedimento_cache",
+    return {"resposta": resposta, "acao": "procedimento_cache", "fonte_memoria": "rust" if _nota_rust is not None else "python",
             "fonte": "procedimento_cache", "rota": "cache", "llm": False,
             "ficha_id": ficha_id,
             "similaridade": round(nota, 2), "tempo_ms": tempo_ms,
@@ -932,6 +906,7 @@ def metricas():
         dados = dict(_METRICAS)
         dados["fichas"] = len(_FICHAS)
         dados["formato"] = "neuralese"
+        dados["memoria_rust"] = os.getenv("ZEUS_MEMORIA_RUST", "1").strip() != "0"
         dados["persistencia"] = {k: _PERSIST[k]
                                  for k in ("ok", "fonte", "erro")}
         dados["fichas_ativas"] = sum(

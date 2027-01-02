@@ -411,3 +411,31 @@ def dono_rust(texto, contexto=None, pendente=False, pendente_texto=""):
             and d["resultado"].get("resposta"):
         return d["resultado"]
     return None
+
+
+# --- bloco 9: memoria Neuralese uso vivo no Rust ---
+def memoria_rust(texto, fichas, entidades=None, numeros=None, agora=None):
+    """Escolhe ficha por situacao/parafrase sem LLM. fichas =
+    lista compacta (id/conceitos/entidades/exemplos/parafrases/
+    status/confianca/expira_em/tipo/assunto/numeros/acertos/erros).
+    None/falha = buscar Python segue. Rollback: ZEUS_MEMORIA_RUST=0."""
+    if not _ligado() or os.getenv("ZEUS_MEMORIA_RUST", "1").strip() == "0":
+        return None
+    pedido = {"op": "memoria_fichas", "texto": texto or "",
+              "entidades": list(entidades or []),
+              "numeros": list(numeros or []),
+              "agora": int(agora or time.time()),
+              "fichas": list(fichas or [])[:300]}
+    try:
+        chave = json.dumps(pedido, ensure_ascii=False, sort_keys=True,
+                           default=str)
+    except Exception:
+        return None
+    # sem cache: fichas mudam apos restart/uso; chave ja e o estado
+    _CACHE_CTX.pop(chave, None)
+    d = _rust_ctx(chave, _TIMEOUT_DONO_S)
+    res = (d or {}).get("resultado")
+    _DIAG.update(op="memoria_fichas", chamadas=_DIAG["chamadas"] + 1,
+                 tipo=(res or {}).get("ficha_id") if isinstance(res, dict)
+                 else None)
+    return res if isinstance(res, dict) and res.get("ficha_id") else None
