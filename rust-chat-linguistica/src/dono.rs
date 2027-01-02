@@ -18,13 +18,13 @@ fn esc2(s: &str) -> String {
     esc(s).replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
-         segmentos: &[String], falar_texto: &str) -> String {
+         segmentos: &[String], _falar_texto: &str) -> String {
     format!("{{\"tipo\":\"{}\",\"resposta\":\"{}\",\"acao\":\"{}\",\
              \"fonte\":\"rust-dono\",\"aprendeu\":false,\"falar\":true,\
              \"stream_frases\":true,\"guardar_fila\":{},\"segmentos\":{},\
              \"falar_texto\":\"{}\"}}",
             tipo, esc2(resposta), acao, guardar, lista_json(segmentos),
-            esc2(falar_texto))
+            esc2(resposta)) // bloco15 voz=texto sempre
 }
 
 pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
@@ -34,7 +34,9 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
     let quebrada = tv && tem(&n, &["sem luzinha", "nem a luzinha",
         "luzinha nao acende", "nao acende", "nao liga", "nem liga",
         "sem energia", "apagada de vez", "queimou", "nao responde",
-        "sem sinal de vida"]);
+        "sem sinal de vida", "tela preta", "sem imagem",
+        "nao aparece nada", "standby", "desligou e nao volta",
+        "nao liga mais", "apagou de vez"]); // bloco15 variantes
     let fila_ctx = estado("", contexto).fila;
     let tem_fila = pendente || !fila_ctx.is_empty();
 
@@ -188,6 +190,15 @@ mod tests {
         assert!(r.contains("\"tipo\":\"tv_quebrada\""), "{}", r);
         assert!(r.contains("tomada") && r.contains("assistencia"));
         assert!(!r.contains("abre o Spotify na TV"));
+    }
+    #[test]
+    fn tv_tela_preta_standby_completa() {
+        let r = dono("a tv ficou tela preta, so standby, nao liga mais",
+                     None, false, "", true).unwrap();
+        assert!(r.contains("\"tipo\":\"tv_quebrada\""), "{}", r);
+        assert!(r.contains("assistencia") && r.contains("falar_texto"));
+        // voz = texto: falar_texto repete a resposta inteira
+        assert_eq!(r.matches("assistencia").count(), 2, "{}", r);
     }
     #[test]
     fn tv_spotify_sem_hardware() {
