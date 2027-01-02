@@ -25,7 +25,9 @@ Binario: ZEUS_LINGUISTICA_RUST_BIN ou agentes/zeus-chat-linguistica-sombra
 ao lado deste modulo. Nao toca trade, nao grava nada, sem rede.
 """
 import functools
+import hashlib
 import json
+import time
 import os
 import subprocess
 
@@ -220,21 +222,55 @@ def _contexto_enxuto(contexto):
     return enxuto
 
 
-@functools.lru_cache(maxsize=256)
+# bloco6 instrumentacao: ultimo dono/lista (op/tipo/ms/erro) p/
+# /prova; cache SO de sucesso (None de timeout envenenava a rota
+# viva: mesma pergunta nunca mais chamava o Rust no processo).
+_DIAG = {"op": None, "tipo": None, "ms": None, "erro": None,
+         "chamadas": 0, "falhas": 0}
+_CACHE_CTX = {}
+
+
+def diag():
+    b = _binario()
+    def _sha(caminho):
+        try:
+            with open(caminho, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()[:16]
+        except Exception:
+            return None
+    return dict(_DIAG, chamador_sha256_16=_sha(os.path.abspath(__file__)),
+                binario_sha256_16=_sha(b),
+                binario_executavel=os.access(b, os.X_OK))
+
+
 def _rust_ctx(pedido_json, timeout_s=_TIMEOUT_S):
     """Pedido JSON de uma linha ao binario; dict ou None (fallback)."""
     if not _contexto_ligado():
         return None
+    if pedido_json in _CACHE_CTX:
+        return _CACHE_CTX[pedido_json]
+    t0 = time.monotonic()
     try:
         r = subprocess.run([_binario()], input=pedido_json + "\n",
                            capture_output=True, text=True,
                            timeout=timeout_s)
         if r.returncode != 0:
-            return None
+            raise RuntimeError("exit %s" % r.returncode)
         dados = json.loads(r.stdout.strip().splitlines()[0])
-        return dados if isinstance(dados, dict) else None
-    except Exception:
+        if not isinstance(dados, dict):
+            raise RuntimeError("json nao-dict")
+    except Exception as e:
+        _DIAG.update(ms=int((time.monotonic() - t0) * 1000),
+                     erro=type(e).__name__, falhas=_DIAG["falhas"] + 1)
         return None
+    if len(_CACHE_CTX) > 256:
+        _CACHE_CTX.clear()
+    _CACHE_CTX[pedido_json] = dados
+    _DIAG.update(ms=int((time.monotonic() - t0) * 1000), erro=None)
+    return dados
+
+
+_rust_ctx.cache_clear = _CACHE_CTX.clear  # compat testes
 
 
 def _ctx(op, texto, contexto=None, extra=None):
@@ -247,9 +283,14 @@ def _ctx(op, texto, contexto=None, extra=None):
                            default=str)
     except Exception:
         return None
-    return _rust_ctx(chave, _TIMEOUT_DONO_S if op in
-                     ("dono", "lista", "resposta_lista_contexto")
-                     else _TIMEOUT_S)
+    d = _rust_ctx(chave, _TIMEOUT_DONO_S if op in
+                  ("dono", "lista", "resposta_lista_contexto")
+                  else _TIMEOUT_S)
+    if op in ("dono", "lista", "resposta_lista_contexto"):
+        res = (d or {}).get("resultado") or {}
+        _DIAG.update(op=op, chamadas=_DIAG["chamadas"] + 1,
+                     tipo=res.get("tipo") or res.get("acao"))
+    return d
 
 
 def estado_dialogo(texto, contexto=None):

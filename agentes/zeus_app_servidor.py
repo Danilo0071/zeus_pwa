@@ -7349,6 +7349,15 @@ def _prova_persistencia_v168():
             return {"fonte": "ausente"}
     m = metricas() or {}
     return {"fichas": m.get("fichas"), "formato": m.get("formato"), "persistencia": m.get("persistencia")}
+def _diag_linguistica_rust():
+    try:
+        _zl = _linguistica()
+        _d = getattr(_zl, "diag", None)
+        return _d() if _d else {"erro": "sem diag (chamador velho)"}
+    except Exception as e:
+        return {"erro": type(e).__name__}
+
+
 def prova_servidor_v154():
     return {"versao_servidor": VERSAO_SERVIDOR_V154,
              "arquivo_sha256_16": _ARQUIVO_SERVIDOR_SHA,
@@ -7389,7 +7398,12 @@ def prova_servidor_v154():
                  # sem hash dele no /prova, bot velho no host passava
                  # como publicado (fila erro seco sem aparelho).
                  "bot_telegram_loop.py": _sha16_arquivo_raiz("bot_telegram_loop.py"),
-                 "zeus_roteador_rust.py": _sha16_modulo("zeus_roteador_rust")},
+                 "zeus_roteador_rust.py": _sha16_modulo("zeus_roteador_rust"),
+                 # bloco6: sem hash chamador/binario, host velho
+                 # passava como publicado (lista qual/nome viva).
+                 "zeus_linguistica_rust.py": _sha16_modulo(
+                     "zeus_linguistica_rust")},
+             "linguistica_rust_diag": _diag_linguistica_rust(),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -9388,6 +9402,12 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                               "pendente": True},
                 "uris": [], "texto": t, "plano": {}})
             return _r3
+        if _r3 and re.search(r"falta, Danilo: (qual|o nome|o objetivo)\b",
+                             str(_r3.get("resposta") or "")):
+            # bloco6: eco de pergunta nunca sai; fallback anti-eco
+            print("[bloco6] dono eco descartado tipo=%s" % _r3.get("tipo"),
+                  flush=True)
+            _r3 = None
         if _r3:
             return _r3
     # --- TV / Spotify sem aparelho: passo completo, sem LLM ---
@@ -9455,9 +9475,14 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                     achados = [i for i in achados
                                if 1 < len(i) < 90 and i != "danilo"]
             achados = [i for i in achados if not re.match(
-                r"(qual|quais|o que|como|quando|onde|quem)\b", i)
-                and "?" not in i]  # bloco5 anti-eco pergunta-item
-            if achados:
+                r"(qual|quais|o que|como|quando|onde|quem|o nome|o objetivo)\b", i)
+                and "?" not in i
+                and i.strip() not in ("qual", "o nome", "o objetivo")]  # bloco5 anti-eco pergunta-item
+            # bloco6: fonte que e so pergunta nao substitui a lista
+            # boa (ultima fonte sobrescrevia moto/racao no vivo).
+            _fonte_n = _sem_acento(fonte)
+            if achados and (re.search(r"\b(lista|tarefas)\s*[:\-]", _fonte_n)
+                            or not re.search(r"\b(o que falta|faltantes|pendencias|qual o nome)\b", _fonte_n)):
                 itens = achados
         if itens and _zl is not None:
             for fonte in [t] + fontes:
