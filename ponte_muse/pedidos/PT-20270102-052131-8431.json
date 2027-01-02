@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-052131-8431",
+  "criado_em": "2027-01-02T05:21:31-03:00",
+  "criado_ts": 1798878091.834718,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao FARTCOINUSDT #2 1798878091",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, FARTCOINUSDT): nenhum plano na zona, vaga(s) livre(s) 1/3: SELL FARTCOINUSDT preco_demo 0.0649 zona 0.0645706-0.0648294 dist +0.11% | BUY MONUSDT preco_demo 0.00905 zona 0.0089685-0.0090315 dist +0.20%",
+  "dados": {
+    "preco": null,
+    "simbolo": "FARTCOINUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 1/3: SELL FARTCOINUSDT preco_demo 0.0649 zona 0.0645706-0.0648294 dist +0.11% | BUY MONUSDT preco_demo 0.00905 zona 0.0089685-0.0090315 dist +0.20%",
+    "job_id": "PLANO-FARTCOINUSDT-1798878078",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798878091,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:FARTCOINUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
