@@ -6542,6 +6542,8 @@ def _calculadora35(texto,contexto=None):
     if not valor.is_finite() or abs(valor)>Decimal("1000000000000000"): return None
     return {"resposta":f"Da {_fmt35(valor)}, Danilo. Conta fechada.","acao":"calculadora35","fonte":"calculadora35","aprendeu":False,"dados":{"calculadora35":{"expressao":expr,"resultado":str(valor)}}}
 
+_COT36_DIAG={}
+_COT36_CACHE={}
 def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
     """Bloco36 cotacao dolar/ouro dono unico rota viva, sem modulo
     externo duplicado v156/v164/v165. Dolar: BCB PTAX oficial
@@ -6571,6 +6573,11 @@ def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
         grupos.insert(0,inteiro)
         return sinal+".".join(grupos)+((","+frac) if casas else "")
     def _payload():
+        # correcao36: so o necessario, em paralelo (sequencial
+        # 3x6s estourava prazo e uma perna fora derrubava o ouro).
+        # Ouro: gold-api XAU/BRL direto (sem perna USD) >
+        # AwesomeAPI XAU-BRL/XAU-USD/USD-BRL > gold-api XAU +
+        # cambio BCB PTAX venda/er-api, tudo rotulado reserva.
         if payload_fn is not None: return payload_fn() or {}
         from datetime import timedelta as _td36
         fim=(agora or _agora_sp()); ini=fim-_td36(days=7)
@@ -6578,10 +6585,32 @@ def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
              "CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)"
              "?@dataInicial='%s'&@dataFinalCotacao='%s'&$top=10&$orderby=dataHoraCotacao%%20desc&$format=json"
              %(ini.strftime("%m-%d-%Y"),fim.strftime("%m-%d-%Y")))
-        dados={}
-        for chave,u in (("bcb",url),("awesome","https://economia.awesomeapi.com.br/json/last/XAU-USD,USD-BRL"),("gold","https://api.gold-api.com/price/XAU")):
-            try: dados[chave]=_http_get_json(u,timeout=6) or {}
-            except Exception: dados[chave]={}
+        alvos=[("bcb",url)]
+        if quer_ouro:
+            alvos+= [("goldbrl","https://api.gold-api.com/price/XAU/BRL"),
+                     ("awesome","https://economia.awesomeapi.com.br/json/last/XAU-BRL,XAU-USD,USD-BRL"),
+                     ("gold","https://api.gold-api.com/price/XAU"),
+                     ("erapi","https://open.er-api.com/v6/latest/USD")]
+        elif quer_dolar:
+            alvos+= [("awesome","https://economia.awesomeapi.com.br/json/last/USD-BRL")]
+        dados={}; erros={}
+        def _busca(par):
+            chave,u=par
+            try: return chave,_http_get_json(u,timeout=5) or {},""
+            except Exception as e:
+                cod=getattr(e,"code","")
+                return chave,{},"http%s_%s"%(cod,type(e).__name__)
+        try:
+            from concurrent.futures import ThreadPoolExecutor as _TPE36
+            with _TPE36(max_workers=len(alvos)) as ex:
+                for chave,val,erro in ex.map(_busca,alvos):
+                    dados[chave]=val
+                    if erro: erros[chave]=erro
+        except Exception:
+            for par in alvos:
+                chave,val,erro=_busca(par); dados[chave]=val
+                if erro: erros[chave]=erro
+        dados["_erros"]=erros
         return dados
     try: dados=_payload()
     except Exception: dados={}
@@ -6602,14 +6631,55 @@ def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
                 partes.append("Dolar reserva AwesomeAPI: R$ %s, carimbo %s, Danilo. BCB PTAX nao respondeu agora, nao vou chamar de oficial."%(_fmt(usd,4),quando))
                 info["dolar"]={"venda":str(usd),"quando":quando,"fonte":"AwesomeAPI reserva"}
     if quer_ouro:
-        xau=_dec(((dados.get("awesome") or {}).get("XAUUSD") or {}).get("bid")) or _dec((dados.get("gold") or {}).get("price"))
-        usd=_dec(((dados.get("awesome") or {}).get("USDBRL") or {}).get("bid"))
-        if xau and usd:
-            grama=xau*usd/_D36("31.1034768")
-            partes.append("Ouro: US$ %s a onca troy, dolar R$ %s, da R$ %s a grama e R$ %s em 10 gramas, Danilo. Fonte: XAU/USD e USD/BRL AwesomeAPI/gold-api, conversao 31,1034768 g/onca troy."%(_fmt(xau),_fmt(usd,4),_fmt(grama),_fmt(grama*10)))
-            info["ouro"]={"xau_usd":str(xau),"usd_brl":str(usd),"grama_brl":str(grama.quantize(_D36("0.01")))}
+        # correcao36 reservas rotuladas, nunca oficial: 1) gold-api
+        # XAU/BRL direto; 2) AwesomeAPI XAU-BRL; 3) XAU/USD
+        # (gold-api/AwesomeAPI) x USD/BRL (BCB PTAX venda oficial
+        # ja buscado, AwesomeAPI ou er-api reserva).
+        aw=dados.get("awesome") or {}; gb=dados.get("goldbrl") or {}
+        brl_troy=_dec(gb.get("price")); fonte_ouro="gold-api XAU/BRL direto (reserva, nao oficial)"
+        xau=_dec((dados.get("gold") or {}).get("price")) or _dec((aw.get("XAUUSD") or {}).get("bid"))
+        usd=_dec(gb.get("exchangeRate")) or _dec((aw.get("USDBRL") or {}).get("bid"))
+        fonte_usd="gold-api/AwesomeAPI (reserva)"
+        if not brl_troy:
+            brl_troy=_dec((aw.get("XAUBRL") or {}).get("bid"))
+            fonte_ouro="AwesomeAPI XAU-BRL (reserva, nao oficial)"
+        if not brl_troy and xau and usd:
+            brl_troy=xau*usd
+            fonte_ouro="gold-api/AwesomeAPI XAU/USD (reserva) x dolar %s"%fonte_usd
+        if not brl_troy and xau:
+            vals=(dados.get("bcb") or {}).get("value") or []
+            venda=_dec((vals[0] if vals else {}).get("cotacaoVenda"))
+            if venda: usd,fonte_usd=venda,"BCB PTAX venda oficial"
+            elif not usd:
+                usd=_dec(((dados.get("erapi") or {}).get("rates") or {}).get("BRL"))
+                fonte_usd="open.er-api (reserva, nao oficial)"
+            if usd:
+                brl_troy=xau*usd
+                fonte_ouro="gold-api/AwesomeAPI XAU/USD (reserva) x dolar %s"%fonte_usd
+        if brl_troy:
+            grama=brl_troy/_D36("31.1034768")
+            xau_txt=("US$ %s a onca troy, "%_fmt(xau)) if xau else ""
+            usd_txt=("dolar R$ %s, "%_fmt(usd,4)) if usd else ""
+            partes.append("Ouro: %s%sda R$ %s a grama e R$ %s em 10 gramas, Danilo. Fonte: %s, conversao 31,1034768 g/onca troy."%(xau_txt,usd_txt,_fmt(grama),_fmt(grama*10),fonte_ouro))
+            info["ouro"]={"xau_usd":str(xau or ""),"usd_brl":str(usd or ""),"brl_troy":str(brl_troy),"grama_brl":str(grama.quantize(_D36("0.01"))),"fonte":fonte_ouro}
+            try:
+                import time as _t36; _COT36_CACHE["ouro"]=( _t36.time(),partes[-1],dict(info["ouro"]))
+            except Exception: pass
+        else:
+            # cache da ultima cotacao boa (30 min), rotulado idade
+            try:
+                import time as _t36
+                ts,txt,inf=_COT36_CACHE.get("ouro",(0,"",{}))
+                idade=int(_t36.time()-ts)
+                if txt and idade<=1800:
+                    partes.append(txt+" (cache de %ds, fonte nao respondeu agora)"%idade)
+                    info["ouro"]=dict(inf,cache_idade_s=idade)
+            except Exception: pass
+    try:
+        _COT36_DIAG.clear(); _COT36_DIAG.update(erros=dados.get("_erros") or {},fontes=sorted(k for k,v in dados.items() if v and not k.startswith("_")),ok=bool(partes))
+    except Exception: pass
     if not partes:
-        return {"resposta":"Nao conferi a cotacao agora, Danilo: a fonte nao respondeu e nao vou inventar numero. Quer que eu tente de novo?","acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":{"erro":"fonte_sem_resposta"}}}
+        return {"resposta":"Nao conferi a cotacao agora, Danilo: a fonte nao respondeu e nao vou inventar numero. Quer que eu tente de novo?","acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":{"erro":"fonte_sem_resposta","erros":dados.get("_erros") or {}}}}
     return {"resposta":" ".join(partes),"acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":info}}
 
 
@@ -8683,7 +8753,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_cotacao_dolar_bcb_ptax_ouro_troy_nist"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
