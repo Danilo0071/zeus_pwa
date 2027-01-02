@@ -7218,17 +7218,25 @@ def _fmt39(v):
     t=format(q.normalize(),"f") if q==q.to_integral() or abs(q)>=1 else format(q,"f").rstrip("0").rstrip(".")
     return t.replace(".",",")
 def _conversao39(texto,contexto=None):
+    # correcao39: conversao explicita ("100 graus Fahrenheit sao
+    # quantos graus Celsius?") e dono ANTES do clima33 na rota
+    # viva; "graus" entre numero e escala nao quebra a origem.
+    # Mencao de tempo sem pista de conversao segue sendo clima.
     n=_sem_acento(texto or "")
     if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva)\b",n): return None
     if _conceitual_conversao39(texto,contexto): return None
+    _pista39=bool(re.search(r"\b(converte|converter|conversao|quantos|quantas|quanto|equivale|equivalem)\b",n))
+    if not _pista39 and re.search(r"\b(hoje|amanha|ontem|tempo|previsao|chuva|faz|fazer)\b",n): return None
     n2=n.replace("km/h","kmh").replace("km por hora","kmh").replace("milhas por hora","mph")
-    toks=re.findall(r"[a-z]+|\d+(?:[.,]\d+)?",n2)
+    n2=re.sub(r"\bmenos\s+(?=\d)","-",n2)
+    toks=[t for t in re.findall(r"(?<![\d.,])-\d+(?:[.,]\d+)?|[a-z]+|\d+(?:[.,]\d+)?",n2)
+          if t not in ("grau","graus")]
     unidades=[(i,t) for i,t in enumerate(toks) if t in _CONV39_UNIDADES]
     if len(unidades)<2: return None
     # origem = unidade logo apos o numero; destino = outra unidade
     num=None; origem=None
     for i,t in enumerate(toks):
-        if re.fullmatch(r"\d+(?:[.,]\d+)?",t) and i+1<len(toks) and toks[i+1] in _CONV39_UNIDADES:
+        if re.fullmatch(r"-?\d+(?:[.,]\d+)?",t) and i+1<len(toks) and toks[i+1] in _CONV39_UNIDADES:
             num=t; origem=(i+1,toks[i+1]); break
     if num is None and unidades:
         for i,t in enumerate(toks):
@@ -9351,7 +9359,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal", "diag": _not38_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus", "diag": _not38_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12688,6 +12696,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _conc35=_conceitual_chuva35(t, contexto)  # correcao35 antes clima/calculadora
     if _conc35 is not None:
         return _conc35
+    _conc39=_conceitual_conversao39(t, contexto)  # correcao39 conceitual antes conversao/clima
+    if _conc39 is not None:
+        return _conc39
+    _conv39v=_conversao39(t, contexto)  # correcao39 conversao explicita antes clima33
+    if _conv39v is not None:
+        return _conv39v
     _cl33=_clima33(t, contexto)  # bloco33 clima data certa
     if _cl33 is not None:
         return _cl33
@@ -12709,12 +12723,6 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _not38v=_noticia38(t, contexto)  # bloco38 noticia manchete data fonte link
     if _not38v is not None:
         return _not38v
-    _conc39=_conceitual_conversao39(t, contexto)  # bloco39 conceitual antes conversao
-    if _conc39 is not None:
-        return _conc39
-    _conv39v=_conversao39(t, contexto)  # bloco39 conversao unidades NIST rota viva
-    if _conv39v is not None:
-        return _conv39v
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
