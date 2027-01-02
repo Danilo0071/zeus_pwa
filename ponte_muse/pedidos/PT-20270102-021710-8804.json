@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-021710-8804",
+  "criado_em": "2027-01-02T02:17:10-03:00",
+  "criado_ts": 1798867030.280804,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao ZECUSDT #1 1798867030",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, ZECUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3: SELL ZECUSDT preco_demo 932.86 zona 960.385-964.235 dist +2.95% | SELL DASHUSDT preco_demo 31.47 zona 31.6266-31.7534 dist +0.50% | SELL HEMIUSDT preco_demo",
+  "dados": {
+    "preco": null,
+    "simbolo": "ZECUSDT",
+    "lado": "SELL",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3: SELL ZECUSDT preco_demo 932.86 zona 960.385-964.235 dist +2.95% | SELL DASHUSDT preco_demo 31.47 zona 31.6266-31.7534 dist +0.50% | SELL HEMIUSDT preco_demo 0.00212 zona 0.0020958-0.0021042 dist +0.75%",
+    "job_id": "PLANO-ZECUSDT-1798867007",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798867030,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:ZECUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
