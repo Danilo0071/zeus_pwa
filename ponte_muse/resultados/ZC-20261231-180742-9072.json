@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20261231-180742-9072",
+  "tipo": "tarefa_navegador",
+  "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, adiciona em Python um registro de erros em arquivo de log num programa de exemplo, provoca um erro de propósito sem derrubar o programa, roda e me mostra a saída real e o conteúdo do log gerado.",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T07:41:28.606609+00:00",
+  "status": "erro",
+  "resumo": "pedido sem plano executável"
+}
