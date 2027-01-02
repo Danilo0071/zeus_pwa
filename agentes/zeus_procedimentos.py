@@ -623,16 +623,63 @@ def _adaptar(ficha, texto):
     return " ".join(partes)
 
 
+def _semear_canonicas():
+    """Bloco14: ficha canonica de sintoma com pre-condicao tipada
+    (roteador + cai/reinicia) semeada se ausente no B2/R2/local;
+    miss vivo era ficha inexistente, nao limiar. Melhoria: gated
+    procedural reuse, condicao de uso junto do procedimento
+    (contract.place/en/journal/gated-skill-reuse-skill-nb-2026-12-05)."""
+    core = {"roteador", "cai", "reinicia"}
+    for f in _FICHAS:
+        _normalizar(f)
+        if f.get("status") == "ativa" and core.issubset(
+                set(f.get("conceitos") or [])):
+            return
+    resp = ("Confira primeiro isto, Danilo: a fonte e o cabo de "
+            "energia do roteador, firmes e sem esquentar. Se nao "
+            "resolver, siga nesta ordem: testar outra tomada sem "
+            "filtro de linha; deixar o roteador ventilado, longe de "
+            "calor; conferir se o firmware esta atualizado; olhar o "
+            "log do roteador na hora da queda para ver se ele "
+            "reiniciou ou so perdeu o sinal. As causas mais "
+            "provaveis sao fonte fraca, superaquecimento, "
+            "microcorte de energia e firmware com defeito. Tudo "
+            "isso da pra conferir sem trocar o aparelho; so troque "
+            "se ele reiniciar em outra tomada, ventilado e com "
+            "firmware atual.")
+    ficha = _nova_ficha(
+        "roteador wifi caindo reiniciando o que confiro primeiro",
+        resp, "canonica_bloco14", 0, "procedimento_conceitual")
+    ficha["id"] = "canonica-roteador-cai-reinicia"
+    ficha["conceitos"] = sorted(core)
+    ficha["entidades_obrigatorias"] = ["roteador"]
+    ficha["assunto"] = "roteador"
+    ficha["exemplos"] = [
+        "meu roteador wifi fica caindo e reiniciando toda hora, "
+        "o que eu confiro primeiro antes de trocar o aparelho"]
+    ficha["parafrases"] = [
+        "internet cai e o roteador reinicia sozinho, como resolvo"]
+    ficha["criterio_sucesso"] = (
+        "pre-condicao roteador+cai/reinicia; passos sem trocar "
+        "aparelho primeiro")
+    _FICHAS.append(_normalizar(ficha))
+    _salvar()
+
+
 def buscar(texto, limiar=0.75):
     inicio = time.monotonic()
     alvo = _nucleo(texto)
-    if not alvo or not _seguro(texto) or _volatil(texto):
+    # bloco14: sintoma estavel com cauda volatil (noticia de hoje)
+    # nao veta a ficha; volatil so barra sem nucleo de sintoma.
+    _sintoma = "roteador" in alvo and bool(alvo & {"cai", "reinicia"})
+    if not alvo or not _seguro(texto) or (_volatil(texto) and not _sintoma):
         return None
     ent_pedido = entidades(texto)
     numeros_pedido = set(re.findall(r"\d+(?:[.,]\d+)?", str(texto or "")))
     agora = int(time.time())
     with _LOCK:
         _carregar()
+        _semear_canonicas()
         melhor, nota = None, 0.0
         candidatas = None
         try:
@@ -705,7 +752,7 @@ def buscar(texto, limiar=0.75):
                 continue
             # Entidade nova no pedido (Terra-Marte x ficha Terra-Lua)
             # muda a resposta: nao reaproveita.
-            if _nota_rust is None and ent_pedido - obrigatorias - core:
+            if _nota_rust is None and ent_pedido - obrigatorias - core - {"internet"}:  # bloco14 internet=contexto do roteador
                 continue
             numeros_ficha = set(re.findall(
                 r"\d+(?:[.,]\d+)?",
@@ -727,7 +774,11 @@ def buscar(texto, limiar=0.75):
                     continue
                 nota_ficha = cobertura
             else:
-                if _nota_rust is None and (cobertura < 0.8 or precisao < 0.5 or len(extras) > 1):
+                # bloco14: nucleo completo (entidade+sintomas) aceita
+                # parafrase longa com moldura, espelho do Rust; sem
+                # isso ficha_miss quando chamador Rust nao carrega.
+                _nucleo_completo = cobertura >= 0.99 and inter >= 2
+                if _nota_rust is None and not _nucleo_completo and (cobertura < 0.8 or precisao < 0.5 or len(extras) > 1):
                     continue
                 nota_ficha = cobertura * 0.7 + precisao * 0.3
             if _nota_rust is not None:

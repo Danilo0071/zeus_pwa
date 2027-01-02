@@ -8759,7 +8759,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         return {"resposta": resp, "acao": "spotify_fila_v162",
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
-                "falar_texto": resp.split("\n")[-1]}
+                "falar_texto": resp}  # bloco14 voz=texto completo
     tipo = iris160.classificar_v162(t)
     if tipo is None:
         return None
@@ -8932,7 +8932,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         return {"resposta": resp, "acao": "spotify_fila_v162",
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
-                "falar_texto": resp.split("\n")[-1]}
+                "falar_texto": resp}  # bloco14 voz=texto completo
     try:
         resultados = _buscar_v162(t, contexto)
     except Exception:
@@ -9490,9 +9490,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
         return {"resposta": resp, "acao": "spotify_tv_desligada",
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
-                "falar_texto": ("A TV nao esta ligada no Spotify, "
-                                "Danilo. Liga a TV, abre o Spotify "
-                                "nela e me fala toca que eu executo.")}
+                "falar_texto": resp}  # bloco14 TV completa falada
     # --- Faltantes da lista: criacao pode nao dizer "lista" ---
     if re.search(r"\b(o que falta|o que ainda falta|ainda falta|o que esta faltando|ficou faltando|falta o que|quais faltam|faltantes|pendentes|pendencias|quais tarefas|minhas tarefas|o que resta)\b", n):
         _zl = _linguistica()
