@@ -105,11 +105,34 @@ pub fn gate_compra(texto: &str, resposta: &str) -> String {
     let tem_fonte = r.contains("http://") || r.contains("https://");
     // bloco31: preco e link do MESMO anuncio (linha do preco ou a
     // seguinte); preco solto + link de outro anuncio nao completa.
+    // bloco31 correcao: preco truncado "r$ 2..." e link de
+    // noticia/busca nao completam anuncio.
+    fn preco_completo(l: &str) -> bool {
+        let mut resto = l;
+        while let Some(i) = resto.find("r$") {
+            let depois = resto[i + 2..].trim_start();
+            let digitos: String = depois.chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+                .collect();
+            let fim = &depois[digitos.len()..];
+            let n = digitos.chars().filter(|c| c.is_ascii_digit()).count();
+            if n >= 2 && !fim.starts_with("...") && !fim.starts_with("\u{2026}") {
+                return true;
+            }
+            resto = &resto[i + 2..];
+        }
+        false
+    }
+    fn link_direto(l: &str) -> bool {
+        l.contains("http") && !l.contains("news.google")
+            && !l.contains("google.com/search") && !l.contains("/search?")
+            && !l.contains("g1.globo") && !l.contains("/noticias/")
+    }
     let linhas: Vec<&str> = r.lines().collect();
     let junto = linhas.iter().enumerate().any(|(i, l)| {
-        l.contains("r$") && l.chars().any(|c| c.is_ascii_digit())
-            && (l.contains("http") || linhas.get(i + 1)
-                .map(|n| n.contains("http")).unwrap_or(false))
+        preco_completo(l)
+            && (link_direto(l) || linhas.get(i + 1)
+                .map(|n| link_direto(n)).unwrap_or(false))
     });
     let completo = !compra || (tem_preco && tem_fonte && junto);
     let mut faltando: Vec<&str> = vec![];
@@ -161,6 +184,13 @@ mod tests {
             "- Casa Betania | R$ 1.200 (conferido em portal.exemplo)\n  https://portal.exemplo/1");
         assert!(g.contains("\"completo\":true"));
         assert!(gate_compra("o que e pix", "Pagamento instantaneo.").contains("\"compra\":false"));
+        // bloco31 correcao: truncado/noticia nao completa
+        let g = gate_compra("preco roteador",
+            "- Roteador | R$ 2... (news.google.com)\n  https://news.google.com/rss/abc");
+        assert!(g.contains("\"completo\":false") && g.contains("anuncio_preco_link"));
+        let g = gate_compra("aluguel betania ipatinga",
+            "- Kitnet Bethania | R$ 600 (chavesnamao.com.br)\n  https://www.chavesnamao.com.br/imovel/x-RS600/id-1/");
+        assert!(g.contains("\"completo\":true"));
     }
     #[test] fn sintoma_rede_sem_roteador() {
         assert!(ordem("meu wi-fi fica sem sinal toda noite, vi noticia de hoje comparando aparelhos, o que confiro primeiro antes de trocar")
