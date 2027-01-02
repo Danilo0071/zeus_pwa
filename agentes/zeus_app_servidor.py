@@ -4225,6 +4225,16 @@ def _consultas_intencao(texto):
      (r"trabalhar de casa|home office|escritorio",["home office vs escritorio produtividade estudo","trabalho remoto vantagens desvantagens pesquisa opiniao"]),
      (r"produto qualquer|loja grande",["smartphone preco magazine luiza avaliacao compradores","fone bluetooth preco amazon brasil avaliacao entrega"]),
     ]
+    if re.search(r"aluguel|alugar|imovel",n):
+        # bloco31: Betania Ipatinga = Bethania nos portais; consulta
+        # generica trazia BH/busca sem preco. Bairro+cidade+portal.
+        bairros=[b for b in ("bethania","vagalume") if b in n or (b=="bethania" and "betania" in n)]
+        cidade="ipatinga" if "ipatinga" in n or bairros else ""
+        qs=[]
+        for b in (bairros or [""]):
+            qs.append(("aluguel %s %s anuncio preco chavesnamao vivareal zapimoveis"%(b,cidade)).strip())
+            qs.append(("imovel alugar %s %s ate 1500 preco"%(b,cidade)).strip())
+        return qs[:4]
     for pat,qs in regras:
         if re.search(pat,n): return qs
     base=_consulta_curta(texto)
@@ -4265,7 +4275,95 @@ def _rank_resultados(texto,resultados):
     return [r for r in out if r["_score"]>0][:6]
 
 
-def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
+# bloco31 correcao (prova viva falhou): aluguel so busca sem preco,
+# produto noticia preco truncado. Anuncio real = dominio de
+# portal/loja (Exa includeDomains/excludeDomains, Tavily
+# include_domains/exclude_domains topic=general country=brazil),
+# link direto do anuncio (nunca noticia/busca/listagem) e preco
+# completo do trecho OU do slug do anuncio (chavesnamao/vivareal
+# -RS600/); preco truncado "R$ 2..." nunca entra.
+_DOM_NOTICIA31=["news.google.com","google.com","g1.globo.com",
+ "uol.com.br","terra.com.br","r7.com","cnnbrasil.com.br"]
+_DOM_ALUGUEL31=["chavesnamao.com.br","vivareal.com.br",
+ "zapimoveis.com.br","olx.com.br","imovelweb.com.br",
+ "quintoandar.com.br","rentberry.com"]
+_DOM_LOJA31=["kabum.com.br","magazineluiza.com.br","amazon.com.br",
+ "mercadolivre.com.br","zoom.com.br","buscape.com.br",
+ "casasbahia.com.br","pontofrio.com.br","pichau.com.br",
+ "terabyteshop.com.br"]
+def _dominios_anuncio31(texto):
+    n=_sem_acento(texto or "")
+    if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume|casa.*venda",n):
+        return list(_DOM_ALUGUEL31)
+    if re.search(r"preco|comprar|produto|roteador|fone|loja|oferta|quanto custa",n):
+        return list(_DOM_LOJA31)
+    return None
+def _preco_url31(url):
+    m=re.search(r"[-_/]RS(\d{2,7})(?:[-_/]|$)",str(url or ""),re.I)
+    if not m: return None
+    try: v=float(m.group(1))
+    except ValueError: return None
+    return v if 50<=v<=100000 else None
+def _link_direto31(url):
+    u=str(url or "").strip()
+    if not u.startswith("http"): return False
+    host=re.sub(r"^https?://(www\.)?","",u).split("/")[0].lower()
+    caminho="/"+u.split("://",1)[1].split("/",1)[1] if "/" in u.split("://",1)[1] else "/"
+    if any(host==d or host.endswith("."+d) for d in _DOM_NOTICIA31):
+        return False
+    if re.search(r"/(search|busca|noticias?|news)(/|\?|$)|[?&]q=",caminho):
+        return False
+    if any(host.endswith(d) for d in _DOM_ALUGUEL31):
+        return bool(re.search(r"/imovel/|/anuncio|/propriedades/|/imovel-",caminho))
+    segmentos=[x for x in caminho.split("?")[0].split("/") if x]
+    return bool(segmentos) and (max(len(x) for x in segmentos)>=8 or re.search(r"/(imovel|produto|anuncio)/",caminho))
+def _preco_completo31(bruto):
+    for m in re.finditer(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{2,}(?:,[0-9]{2})?)",bruto or ""):
+        depois=(bruto or "")[m.end():m.end()+4]
+        if depois.startswith("...") or depois.startswith("\u2026"):
+            continue
+        antes=_sem_acento((bruto or "")[max(0,m.start()-28):m.start()])
+        if re.search(r"\d+\s*x\s*(de)?\s*$|parcela|frete|entrega|condominio|iptu",antes):
+            continue
+        try: v=float(m.group(1).replace(".","").replace(",","."))
+        except ValueError: continue
+        if 10<=v<=100000: return v,"R$ "+m.group(1)
+    return None,None
+def _confirmar_anuncios31(resultados, loc, texto):
+    # preco conferido do trecho ou slug; teto e cidade errada fora
+    # (Betania BH nao e Bethania Ipatinga); bairro pedido primeiro.
+    n=_sem_acento(texto or "")
+    teto=None
+    try: teto=float((loc or {}).get("preco_max") or 0) or None
+    except Exception: teto=None
+    if not teto:
+        m=re.search(r"(?:ate|maximo|teto)\s*(?:r\$\s*)?([0-9]{3,5})",n)
+        teto=float(m.group(1)) if m else None
+    bairros=[b for b in ("bethania","betania","vagalume") if b in n]
+    out=[]
+    for r in resultados or []:
+        url=str(r.get("url_final") or r.get("url") or "")
+        if not _link_direto31(url): continue
+        alvo=_sem_acento(str(r.get("titulo") or "")+" "+str(r.get("trecho") or "")+" "+url)
+        if "ipatinga" in n and "belo-horizonte" in alvo: continue
+        if "ipatinga" in n and "ipatinga" not in alvo: continue
+        preco,_txt=_preco_completo31(str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or ""))
+        fonte_preco="trecho"
+        if not preco:
+            preco=_preco_url31(url); fonte_preco="slug_anuncio"
+        r=dict(r)
+        if preco and (not teto or preco<=teto):
+            r["_preco"]=preco; r["_preco_conferido"]=True
+            r["_preco_fonte31"]=fonte_preco
+        elif preco and teto and preco>teto:
+            continue
+        r["_bairro31"]=0 if any(b in alvo for b in bairros) else 1
+        out.append(r)
+    out.sort(key=lambda r:(0 if r.get("_preco_conferido") else 1,
+                           r.get("_bairro31",1), r.get("_preco") or 9e9))
+    return out[:6]
+
+def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, excluir=None):
     """v126: Tavily traz trecho real+URL real (Google News so titulo
     e pagina nao abre: debug vivo 1/2/6/14 trecho=titulo+veiculo,
     enriquecer 0 chars). Sem chave/falha = []."""
@@ -4273,7 +4371,9 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
     if not chave: return []
     try:
         corpo={"api_key":chave,"query":consulta,"max_results":maximo,
+               "topic":"general",  # bloco31 anuncio nunca topic news
                "search_depth":"advanced" if profundo else "basic"}  # v155 advanced=2 creditos, so preco/produto
+        if profundo: corpo["country"]="brazil"
         if profundo:
             # bloco31 oficial Tavily Extract best practices: search
             # com include_raw_content markdown + chunks rerankeados
@@ -4281,6 +4381,7 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
             corpo["include_raw_content"]="markdown"
             corpo["chunks_per_source"]=3
         if dominios: corpo["include_domains"]=dominios
+        if excluir: corpo["exclude_domains"]=excluir
         d=_http_json("https://api.tavily.com/search",corpo,{},timeout=6)  # v154 casa com onda 6s
         out=[]
         for r in (d.get("results") or [])[:maximo]:
@@ -4294,7 +4395,7 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
     except Exception as e:
         print("pesquisa tavily falhou:",_erro_http(e),flush=True); return []
 
-def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False):
+def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=None):
     """v140: Exa principal (trecho highlights+URL). Chave so env
     EXA_API_KEY (Secrets/cofre), nunca chat/GitHub. Sem chave=[] e
     Tavily confirma sozinho. Teto 4s na onda paralela."""
@@ -4310,6 +4411,7 @@ def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False):
         corpo={"query":consulta,"numResults":maximo,"type":"auto",
                "contents":_cont}  # v155 preco/specs fora do topo
         if dominios: corpo["includeDomains"]=dominios
+        if excluir: corpo["excludeDomains"]=excluir
         d=_http_json("https://api.exa.ai/search",corpo,
                      {"x-api-key":chave},timeout=6)  # v155 onda 8s
         out=[]
@@ -4555,7 +4657,8 @@ def _buscar_rank(texto):
     else:
         _dom = None
     qs = _consultas_intencao(texto)
-    chave = ("v155|"+"|".join(qs), tuple(_dom or ()))  # v155 cache versionado
+    _dom_anuncio=_dominios_anuncio31(texto) if not _dom else None
+    chave = ("b31|"+"|".join(qs), tuple(_dom or _dom_anuncio or ()))
     cache = _cache_evidencia_get(chave)
     if cache is not None:
         _PESQUISA_TELEMETRIA_ULTIMA.clear()
@@ -4583,9 +4686,19 @@ def _buscar_rank(texto):
         return saida
     # v140 1a onda paralela teto 4s: Exa principal + Tavily confirma
     provedores += ["exa", "tavily"]
-    _prof = bool(re.search(r"roteador|preco|comprar|produto|fone|porcelanato|aluguel|anuncio|imovel|casa.*venda", n))  # bloco31
-    todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
-                   + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
+    _prof = bool(re.search(r"roteador|preco|comprar|produto|fone|porcelanato|aluguel|anuncio|imovel|casa.*venda|betania|bethania|vagalume", n))  # bloco31
+    if _dom_anuncio:
+        # 1a onda so portal/loja, noticia excluida; sem anuncio com
+        # preco direto, 2a onda aberta (specs/fabricante) sem noticia
+        todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom_anuncio, fresco=True, excluir=_DOM_NOTICIA31) for q in qs]
+                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom_anuncio, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 8)
+        _com_preco=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or "")+" "+str(_r.get("trecho_pagina") or ""))[0] or _preco_url31(_r.get("url"))))
+        if _com_preco<2:
+            todos += _onda([lambda q=q: _exa_resultados(q, 5, fresco=True, excluir=_DOM_NOTICIA31) for q in qs]
+                           + [lambda q=q: _tavily_resultados(q, 5, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 8)
+    else:
+        todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
+                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
     # v154 Iris: dedupe funde trechos da mesma URL (Exa+Tavily),
     # fica o conjunto mais rico, nao so a 1a ocorrencia.
     _por_url={}; _dedup=[]
@@ -4604,7 +4717,7 @@ def _buscar_rank(texto):
     todos=_dedup
     r = _rank_resultados(texto, todos)
     # 2a onda so se evidencia fraca: Google News (sem DDG/Bing)
-    if len(r) < 3 and not re.search(r"roteador|preco|comprar|produto", n):
+    if len(r) < 3 and not _dom_anuncio and not re.search(r"roteador|preco|comprar|produto", n):
         # v155 Google News so titulo: em produto custa +6s e nao traz campo
         provedores.append("google_news")
         todos += _onda([lambda q=q: _google_news_resultados(q, 5) for q in qs], 6)
@@ -4624,8 +4737,8 @@ def _buscar_rank(texto):
                 except Exception:
                     pass
         r = _rank_resultados(texto, todos)
-    if not (re.search(r"roteador|preco|comprar", n)
-            and not any(re.search(r"R\$\s*[0-9]", str(x.get("trecho") or "")) for x in r)):
+    if not (_dom_anuncio
+            and not any(_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")) for x in r)):
         _cache_evidencia_put(chave, r)  # v155 evidencia sem preco nao congela 300s
     _PESQUISA_TELEMETRIA_ULTIMA.clear()
     _PESQUISA_TELEMETRIA_ULTIMA.update(
@@ -5293,20 +5406,22 @@ def _sintese_pesquisa_hedge(prompt, tokens=800):
     return "", tele
 
 
-def _anuncios_linhas31(resultados):
-    """Bloco31: anuncio+preco+link clicavel+fonte na mesma linha
-    (preco extraido do trecho/pagina da propria fonte; sem preco
-    conferido nao entra, nunca inventa)."""
+def _anuncios_linhas31(resultados, teto=None):
+    """Bloco31 correcao: so anuncio direto com preco completo
+    (trecho ou slug -RS600/), nunca noticia/busca/truncado."""
     linhas=[]; vistos=set()
     for r in resultados or []:
         url=str(r.get("url_final") or r.get("url") or "")
-        if not url.startswith("http") or url in vistos: continue
+        if url in vistos or not _link_direto31(url): continue
         bruto=str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or "")
-        m=re.search(r"R\$\s*[0-9][0-9.]*,[0-9]{2}|R\$\s*[0-9][0-9.]*", bruto)
-        if not m: continue
+        preco,txt=_preco_completo31(bruto)
+        if not preco:
+            preco=_preco_url31(url)
+            txt=("R$ %.0f"%preco) if preco else None
+        if not preco or (teto and preco>teto): continue
         vistos.add(url)
         linhas.append("- %s | %s (conferido em %s)\n  %s" % (
-            (r.get("titulo") or "anuncio")[:90], m.group(0),
+            (r.get("titulo") or "anuncio")[:90], txt,
             r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0], url))
         if len(linhas)>=3: break
     return "\n".join(linhas)
@@ -5331,8 +5446,8 @@ def _gate_compra_resposta(texto, r):
             n = _sem_acento(texto or ""); resp = str(r.get("resposta") or "")
             compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta|aluguel|anuncio)\b|quanto custa|onde compro", n))
             _linhas31=resp.splitlines()
-            _junto31=any(re.search(r"R\$\s*\d", _linhas31[i]) and
-                          "http" in "\n".join(_linhas31[i:i+2])
+            _junto31=any(_preco_completo31(_linhas31[i])[0] and
+                          any(_link_direto31(_u) for _u in re.findall(r"https?://\S+", "\n".join(_linhas31[i:i+2])))
                           for i in range(len(_linhas31)))
             falt = (["preco"] if compra and not re.search(r"R\$\s*\d", resp) else []) + \
                    (["fonte"] if compra and "http" not in resp else []) + \
@@ -7537,7 +7652,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "dominio_anuncio_link_direto_preco_slug_sem_noticia_truncado"},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -10219,7 +10334,7 @@ def _rota_cotidiano_local(t, contexto=None):
     resultados = []
     try:
         # Exa/Tavily com consulta curta, nao a frase enriquecida longa
-        resultados = _filtrar(_buscar_rank(consultas[0]) or [])
+        resultados = _filtrar(_buscar_rank(t) or [])  # bloco31 pedido inteiro: bairro/teto/domino anuncio
     except Exception:
         resultados = []
     if len(resultados) < 2:
@@ -10246,6 +10361,7 @@ def _rota_cotidiano_local(t, contexto=None):
                 resultados, t + " preco"))
         except Exception:
             pass
+    resultados = _confirmar_anuncios31(resultados, loc, t) or resultados
     dados = {"busca_local": {"categoria": loc["categoria"],
                              "cidade": cidade or loc.get("cidade"),
                              "bairros": loc.get("bairros") or [],
