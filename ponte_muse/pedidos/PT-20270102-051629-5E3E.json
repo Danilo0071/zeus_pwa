@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20270102-051629-5E3E",
+  "criado_em": "2027-01-02T05:16:29-03:00",
+  "criado_ts": 1798877789.7965484,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven HYPEUSDT #11 1798877789",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, HYPEUSDT): ",
+  "dados": {
+    "simbolo": "HYPEUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.31763371187028,
+    "stop_usdt": 0.881813,
+    "r_usdt": 3.527252,
+    "pico_pnl": 2.317634,
+    "evento": "breakeven",
+    "ts": 1798877789,
+    "seq": 11
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
