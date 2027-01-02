@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270101-220428-4B60",
+  "criado_em": "2027-01-01T22:04:28-03:00",
+  "criado_ts": 1798851868.855856,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao COLLECTUSDT #26 1798851868",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, COLLECTUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: COLLECTUSDT,DASHUSDT (armar plano na zona atual): SELL UNIUSDT preco_demo 4.562 zona 4.6407-4.6593 dist +1.73%",
+  "dados": {
+    "preco": null,
+    "simbolo": "COLLECTUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: COLLECTUSDT,DASHUSDT (armar plano na zona atual): SELL UNIUSDT preco_demo 4.562 zona 4.6407-4.6593 dist +1.73%",
+    "job_id": "PLANO-COLLECTUSDT-1798851848",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798851868,
+    "seq": 26
+  },
+  "chave_decisao": "dedupe:nao_execucao:COLLECTUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
