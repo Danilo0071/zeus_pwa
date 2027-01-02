@@ -566,26 +566,37 @@ pub fn resposta_continuacao(texto: &str, contexto: Option<&J>) -> Option<Respost
         return resp(format!("Resumindo, Danilo: {}", frases[..frases.len().min(2)].join(" ")),
                     "continuacao_resumir");
     }
-    // bloco32 linguagem simples oficial (frases curtas, uma
-    // ideia por frase, palavra simples): quebra clausula longa
-    // em ;/porque/mas/entao, troca palavra dificil, max 4 curtas.
+    // bloco32 correcao: simples curto de verdade (plain
+    // language oficial: uma ideia/frase, palavra comum, omitir
+    // excesso): teto 3 frases x 14 palavras, detalhe tardio fora.
     let mut curtas: Vec<String> = Vec::new();
+    let mut total = 0usize;
     for frase in &frases {
-        let mut f = frase.to_string();
-        for (dificil, simples) in [("utilizar", "usar"),
+        let mut f = frase.replace("**", "").replace('`', "");
+        for (dificil, simples) in [("horizonte de eventos", "limite sem volta"),
+            ("gravidade", "forca que puxa"), ("utilizar", "usar"),
             ("aproximadamente", "mais ou menos"), ("entretanto", "mas"),
             ("portanto", "entao"), ("verificar", "conferir"),
-            ("atualmente", "hoje"), ("posteriormente", "depois")] {
+            ("atualmente", "hoje"), ("posteriormente", "depois"),
+            ("supermassivo", "muito pesado"), ("extremamente", "muito")] {
             f = f.replace(dificil, simples);
         }
-        for parte in f.split(';') { // virgula decimal nao quebra
-            let parte = parte.trim().trim_end_matches(['.', '!', '?']);
-            if parte.split_whitespace().count() >= 3 {
-                curtas.push(format!("{}.", parte));
+        for parte in f.split([';', '—']) {
+            let mut parte = parte.trim().trim_end_matches(['.', '!', '?']).to_string();
+            if parte.split_whitespace().count() > 14 {
+                if let Some((cabeca, _)) = parte.split_once(',') {
+                    if cabeca.split_whitespace().count() >= 5 {
+                        parte = cabeca.trim().to_string();
+                    }
+                }
             }
-            if curtas.len() >= 4 { break; }
+            let palavras: Vec<&str> = parte.split_whitespace().take(14).collect();
+            if palavras.len() < 3 || total + palavras.len() > 40 { continue; }
+            total += palavras.len();
+            curtas.push(format!("{}.", palavras.join(" ").trim_end_matches(',')));
+            if curtas.len() >= 3 { break; }
         }
-        if curtas.len() >= 4 { break; }
+        if curtas.len() >= 3 { break; }
     }
     if curtas.is_empty() { curtas.push(frases[0].to_string()); }
     resp(format!("Explicando mais simples, Danilo: {}", curtas.join(" ")),
