@@ -1,7 +1,7 @@
 """Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
 Bloco31 correcao14: daemon COMPLETO com ferramenta anuncio31 neste
 arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
-import json, os, re, socket, subprocess, sys, time
+import html, json, os, re, socket, subprocess, sys, time, urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -304,6 +304,104 @@ def _executar_ferramenta_no_computador(dados):
             resp = seg.responder(dados.get("consulta") or "")
             return {"status": "ok" if resp else "erro",
                     "resumo": (resp or "sem resultado da varredura")[:3500]}
+
+        if ferramenta == "local37":
+            # correcao37: OSM sem cadastro (Ipatinga elements=[])
+            # nao prova ausencia; computador busca web, abre a
+            # pagina do negocio e extrai nome/telefone/endereco/
+            # horario da pagina (schema LocalBusiness/telefone/
+            # endereco), fonte reserva rotulada no servidor.
+            texto = dados.get("texto_local37") or dados.get("consulta") or ""
+            cat = dados.get("categoria37") or "chaveiro"
+            cidade = dados.get("cidade37") or ""
+            consulta = ("%s 24 horas %s MG telefone endereco" % (cat, cidade)).strip()
+            etapas = []
+            if not (_porta_aberta(5901) and _porta_aberta(6080)):
+                garantir_desktop()
+            if not _porta_aberta(9222):
+                abrir_no_navegador("about:blank")
+                for _ in range(20):
+                    if _porta_aberta(9222): break
+                    time.sleep(0.5)
+            from playwright.sync_api import sync_playwright
+            itens = []; vistos = set()
+            with sync_playwright() as pw:
+                nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+                ctx = nav.contexts[0] if nav.contexts else nav.new_context()
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                try:
+                    page.set_default_timeout(6000)
+                    page.set_default_navigation_timeout(10000)
+                except Exception:
+                    pass
+                candidatos = []
+                for nome_busca, url_busca in (
+                        ("brave", "https://search.brave.com/search?q=" + urllib.parse.quote_plus(consulta)),
+                        ("bing", "https://www.bing.com/search?q=" + urllib.parse.quote_plus(consulta) + "&setlang=pt-BR&cc=BR"),
+                        ("ddg", "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote_plus(consulta))):
+                    if candidatos: break
+                    try:
+                        page.goto(url_busca, wait_until="domcontentloaded", timeout=10000)
+                        page.wait_for_timeout(1200)
+                        html_busca = page.content()
+                        if re.search(r"captcha|nao sou um robo|verify you are human", html_busca, re.I):
+                            etapas.append(nome_busca + ":captcha_fora"); continue
+                        for m in re.finditer(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html_busca, re.S):
+                            link = html.unescape(m.group(1)).strip()
+                            if "uddg=" in link:
+                                link = urllib.parse.unquote(link.split("uddg=", 1)[1].split("&")[0])
+                            mu = re.search(r"[?&]u=a1([^&]+)", link)
+                            if mu:
+                                try:
+                                    import base64 as _b64
+                                    b = mu.group(1)
+                                    link = _b64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode("utf-8", "replace")
+                                except Exception:
+                                    continue
+                            titulo = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.group(2)))).strip()
+                            if not link.startswith("http") or link in vistos: continue
+                            if any(x in link for x in ("brave.com", "bing.com", "duckduckgo.com", "google.com", "facebook.com", "instagram.com", "youtube.com")): continue
+                            alvo = (titulo + " " + link).lower()
+                            if cat not in alvo and "chave" not in alvo and "guincho" not in alvo: continue
+                            vistos.add(link)
+                            candidatos.append({"titulo": titulo[:120], "url": link})
+                            if len(candidatos) >= 8: break
+                        etapas.append("%s:cand%d" % (nome_busca, len(candidatos)))
+                    except Exception as e:
+                        etapas.append("%s:erro_%s" % (nome_busca, type(e).__name__))
+                for cand in candidatos[:5]:
+                    if len(itens) >= 3: break
+                    try:
+                        page.goto(cand["url"], wait_until="domcontentloaded", timeout=10000)
+                        page.wait_for_timeout(800)
+                        html_pag = page.content(); url_final = page.url
+                        if re.search(r"captcha|nao sou um robo|verify you are human", html_pag, re.I):
+                            etapas.append("pagina_captcha_fora"); continue
+                        texto_pag = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", html_pag)))
+                        if cidade and cidade.lower() not in texto_pag.lower() and cidade.lower() not in url_final.lower():
+                            etapas.append("pagina_sem_cidade"); continue
+                        tel = None
+                        mt = re.search(r"(?:\+?55\s*)?\(?31\)?\s*9?\d{4}[- ]?\d{4}", texto_pag)
+                        if mt: tel = mt.group(0).strip()
+                        end = None
+                        me = re.search(r"((?:Av\.?|Avenida|Rua|R\.)\s+[^,;]{3,60},?\s*(?:n[ºo.]?\s*)?\d{1,6}[^,;]{0,60})", texto_pag)
+                        if me: end = me.group(1).strip()[:120]
+                        horario = "24 horas" if re.search(r"24\s*(horas|h)\b", texto_pag, re.I) else None
+                        nome = cand["titulo"]
+                        nome = re.split(r"\s*[|\-–—]\s*", nome)[0].strip() or cand["url"]
+                        if cat not in nome.lower() and "chave" not in nome.lower():
+                            nome = (cat.capitalize() + " " + nome)[:120]
+                        itens.append({"nome": nome[:120], "url": url_final,
+                                      "telefone": tel, "endereco": end,
+                                      "horario": horario,
+                                      "fonte": re.sub(r"^https?://(www\.)?", "", url_final).split("/")[0]})
+                        etapas.append("pagina_item%d" % len(itens))
+                    except Exception as e:
+                        etapas.append("pagina_erro_%s" % type(e).__name__)
+            return {"status": "ok" if itens else "sem_local",
+                    "executor": "codespace", "itens37": itens[:5],
+                    "etapas": ";".join(etapas)[:500],
+                    "resumo": "; ".join(i["nome"] for i in itens)[:500]}
         if ferramenta == "anuncio31":
             os.environ["ZEUS_EXECUTOR31"] = "codespace"
             try:
@@ -556,7 +654,7 @@ def daemon(intervalo=3):  # correcao9: fila ZC responde dentro do orcamento do c
                 if res.exists():
                     feitos.add(pid); continue
                 dados = p.get("dados") or {}
-                if dados.get("ferramenta")=="anuncio31":
+                if dados.get("ferramenta") in ("anuncio31","local37"):
                     # correcao11: job despachado com start403 e daemon
                     # dormindo nao executa velho quando acordar.
                     _criado=str(dados.get("criado_em") or p.get("criado_em") or p.get("created_at") or "")
