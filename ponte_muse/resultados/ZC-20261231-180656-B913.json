@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20261231-180656-B913",
+  "tipo": "tarefa_navegador",
+  "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar: Zeus, faz um script em Python que apaga só arquivos temporários de uma pasta de teste, sem tocar nos outros arquivos; cria arquivos falsos temporários e normais, roda, lista a pasta antes e depois e me prova na saída real que só os temporários sumiram.",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T07:41:27.327245+00:00",
+  "status": "erro",
+  "resumo": "pedido sem plano executável"
+}
