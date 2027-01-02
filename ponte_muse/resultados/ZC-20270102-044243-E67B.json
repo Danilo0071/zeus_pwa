@@ -1,0 +1,66 @@
+{
+  "id": "ZC-20270102-044243-E67B",
+  "tipo": "tarefa_navegador",
+  "consulta": "Procura aluguel na Betânia e no Vagalume, em Ipatinga, até 1500, com anúncio, preço, link e fonte",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T07:42:52.286529+00:00",
+  "status": "ok",
+  "executor": "codespace",
+  "anuncios": [
+    {
+      "titulo": "Apartamento para Aluguel com 2 Quartos, 1 Suíte e 1 Vaga de Garagem – Bethânia, Ipatinga/MG Localização aproxi",
+      "url": "https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-2-quartos-com-garagem-mg-ipatinga-bethania-80m2-RS1300/id-48699548/",
+      "trecho": "Preco R$ 1.300. 7s18.667 7.289 27.2 12.267c-10.667 9.955-20.267 20.8-28.8 32.533s-16 24.355-22.4 37.867c-10.667-4.978-21.867-8.711-33.6-11.2s-23.646-3.733-35.733-3.733c-46.933 0-87.111 16.711-120.533 50.133s-50.133 73.6-50.133 120.533v298.667h341.333v-119.467c12.8 7.821 26.313 14.221 40.533 19.2s29.154 8.887 44.8 1",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 1300.0,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "Sala Comercial para Alugar no Bethânia a partir de 65 m² – Ipatinga/MG Localização aproximada Bethânia, Ipatin",
+      "url": "https://www.chavesnamao.com.br/imovel/sala-comercial-para-alugar-mg-ipatinga-bethania-65m2-RS2500/id-10389278/",
+      "trecho": "Preco R$ 2.500. 24-80.896 37.208-32.768 73.388-67.928 108.544-105.472 35.16-37.548 65.368-76.288 90.624-116.224 25.26-39.936 37.888-77.654 37.888-113.153 0-40.96-13.652-75.093-40.96-102.4-27.304-27.307-61.44-40.96-102.4-40.96-32.084 0-59.392 7.339-81.92 22.016s-43.688 36.011-63.488 64c-4.776 6.827-10.58 11.947-17.4",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 2500.0,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "Código 4847 - Aluga galpão na Avenida Selim José de Sales, nº2593, bairro Bethânia,360m², 12 metros de frente ",
+      "url": "https://www.chavesnamao.com.br/imovel/galpao-para-alugar-1-sala-mg-ipatinga-bethania-RS6000/id-48688149/",
+      "trecho": "Preco R$ 6.000. 0.624-116.224 25.26-39.936 37.888-77.654 37.888-113.153 0-40.96-13.652-75.093-40.96-102.4-27.304-27.307-61.44-40.96-102.4-40.96-32.084 0-59.392 7.339-81.92 22.016s-43.688 36.011-63.488 64c-4.776 6.827-10.58 11.947-17.408 15.36-6.824 3.413-13.992 5.12-21.504 5.12-7.508 0-14.676-1.707-21.504-5.12-6.82",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 6000.0,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "Apartamento para aluguel, 3 suítes, 2 vagas, Cidade Nobre - Ipatinga/MG - AP1470 Localização aproximada Cidade",
+      "url": "https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-3-quartos-com-garagem-mg-ipatinga-cidade-nobre-RS7500/id-49562169/",
+      "trecho": "Preco R$ 7.500. 0.704c8.192-8.192 17.748-12.116 28.672-11.776s20.48 4.608 28.672 12.8c7.508 8.192 11.436 17.748 11.776 28.672s-3.584 20.48-11.776 28.672l-270.336 270.336c-4.096 4.096-8.532 6.996-13.312 8.704s-9.9 2.56-15.36 2.56c-5.46 0-10.58-0.852-15.36-2.56s-9.216-4.608-13.312-8.704l-270.336-270.336c-7.509-7.508-",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 7500.0,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "Apartamento para aluguel, 3 quartos, 1 suíte, 2 vagas, Cidade Nobre - Ipatinga/MG - AP1460 Localização aproxim",
+      "url": "https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-3-quartos-com-garagem-mg-ipatinga-cidade-nobre-RS6500/id-49368925/",
+      "trecho": "Preco R$ 6.500. aria-hidden=\"true\"> Apartamento para aluguel, 3 quartos, 1 suíte, 2 vagas, Cidade Nobre - Ipatinga/MG - AP1460 Localização aproximada Cidade Nobre, Ipatinga/MG 107 m² 3 2 2 R$ 6.500 <path d=\"M525.804 859.82c-9.556 0-19.284-1.708-29.184-5.12-9.896-3.416-18.6-8.876-26.112-16.384l-70.654-64.512c-72.363",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 6500.0,
+      "_preco_conferido": true
+    },
+    {
+      "titulo": "Casa para aluguel, 4 quartos, 2 suítes, 2 vagas, Condomínio Village Nobre - Ipatinga/MG - CA1451 Localização a",
+      "url": "https://www.chavesnamao.com.br/imovel/casa-para-alugar-4-quartos-com-garagem-mg-ipatinga-cidade-nobre-RS15000/id-49132865/",
+      "trecho": "Preco R$ 15.000. 2.768 73.388-67.928 108.544-105.472 35.16-37.548 65.368-76.288 90.624-116.224 25.26-39.936 37.888-77.654 37.888-113.153 0-40.96-13.652-75.093-40.96-102.4-27.304-27.307-61.44-40.96-102.4-40.96-32.084 0-59.392 7.339-81.92 22.016s-43.688 36.011-63.488 64c-4.776 6.827-10.58 11.947-17.408 15.36-6.824 3.4",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 15000.0,
+      "_preco_conferido": true
+    }
+  ],
+  "resumo": "- Apartamento para Aluguel com 2 Quartos, 1 Suíte e 1 Vaga de Garagem – Bethânia, Ipatinga/M | R$ 1.300 (conferido em chavesnamao.com.br)\n  https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-2-quartos-com-garagem-mg-ipatinga-bethania-80m2-RS1300/id-48699548/\n- Sala Comercial para Alugar no Bethânia a partir de 65 m² – Ipatinga/MG Localização aproxim | R$ 2.500 (conferido em chavesnamao.com.br)\n  https://www.chavesnamao.com.br/imovel/sala-comercial-para-alugar-mg-ipatinga-bethania-65m2-RS2500/id-10389278/\n- Código 4847 - Aluga galpão na Avenida Selim José de Sales, nº2593, bairro Bethânia,360m²,  | R$ 6.000 (conferido em chavesnamao.com.br)\n  https://www.chavesnamao.com.br/imovel/galpao-para-alugar-1-sala-mg-ipatinga-bethania-RS6000/id-48688149/"
+}
