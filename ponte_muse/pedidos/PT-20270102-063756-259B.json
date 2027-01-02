@@ -1,0 +1,163 @@
+{
+  "job_id": "PT-20270102-063756-259B",
+  "criado_em": "2027-01-02T06:37:56-03:00",
+  "criado_ts": 1798882676.883494,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada HYPEUSDT SELL score-4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia SHORT / SELL (score -4 de 4; limiar SELL 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +2.48% | 1 cruz./24h | ATR 0.544% | vol x2.34): RSI15m=32.4, ATR15m=0.544%, momentum 2h=-1.37%, tendência 1h=baixa, funding=0.01%.\nPlano: stop 1.20%, alvo 2.40% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme SELL SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance HYPEUSDT: preço=67.53600 | var24h=-4.401% | máx24h=73.74000 | mín24h=67.25000 | vol24h=4149535.97 | Mark=67.54211520 | FundingRate=+0.0100%\n📈 Vigia HYPE: spike volume (SHORT) — padrão spike volume; RSI15m 32.5; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-2.47%, 3 cruz./24h); suporte 67.29 (+0.13%); resistência 73.872 (+9.64%). Score técnico -4/4.Leque atual: FARTCOINUSDT + HYPEUSDT + ZENUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): HYPEUSDT SHORT (-4/4, RSI 32.4, ATR 0.544%) | ZENUSDT SHORT (-3/4, RSI 31.4, ATR 0.559%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nLições dos últimos trades neste par/lado: Alerta de erro HYPEUSDT (SELL): Como NÃO agir (SELL @ 65.96): líquido -0.7679 USDT (taxas -0.1564 USDT). Evitar entrada apressada ou excesso de giro.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +1.0156 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 115.47 vol 0.97x funding +0.0100% RRliq 2.96x); SELL +1.0977 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 68.199 vol 0.92x funding +0.0050% RRliq 3.38x (vaga trocada de ZECUSDT)); SELL +2.0216 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.471 vol 1.43x funding -0.0036% RRliq 2.27x (vaga trocada de DASHUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))\nPreço atual do HYPEUSDT: 67.53 | Saldo Demo: 4715.24 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"SELL\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "HYPEUSDT",
+    "lado": "SELL",
+    "score": -4,
+    "score_ajustado": -4,
+    "componentes": {
+      "ema15m": -1,
+      "ema1h": -1,
+      "rsi": -1,
+      "mom2h": -1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 2.4764,
+    "limiar_cruz_24h": 1,
+    "limiar_atr_pct": 0.544,
+    "limiar_vol_x": 2.34,
+    "rsi": 32.4,
+    "atr_pct": 0.544,
+    "mom_2h_pct": -1.37,
+    "tendencia_1h": "baixa",
+    "funding_pct": 0.01,
+    "ema200_1h": 69.0838,
+    "cruz_ema200": 1,
+    "vol_ratio": 2.34,
+    "stop_pct": 1.2,
+    "tp_alvo_pct": 2.4,
+    "custo_rt_pct": 0.1,
+    "preco": 67.53,
+    "saldo_usdt": 4715.24324277,
+    "capital_disp": 4715.24324277,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "FARTCOINUSDT",
+      "HYPEUSDT",
+      "ZENUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "FARTCOINUSDT",
+          "motivo": "FARTCOIN SELL score-4 zona0,0645706-0,0648294 vol0,88 RRliq2,67 stop1,55 tp4,5",
+          "decidido_ts": 1798876887,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "HYPEUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 68.221 vol 0.92x funding +0.0050% RRliq 3.38x); troca vaga mais fraca ZECUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798869499,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "ZENUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 3.47 vol 1.43x funding -0.0036% RRliq 2.27x); troca vaga mais fraca DASHUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798870618,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "FARTCOINUSDT",
+        "HYPEUSDT",
+        "ZENUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia HYPE: spike volume (SHORT) — padrão spike volume; RSI15m 32.5; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-2.47%, 3 cruz./24h); suporte 67.29 (+0.13%); resistência 73.872 (+9.64%). Score técnico -4/4.",
+    "vigia_opiniao": {
+      "ts": "2027-01-02T06:37:45-03:00",
+      "ts_epoch": 1798882665,
+      "simbolo": "HYPEUSDT",
+      "padrao": "spike_volume",
+      "vela": null,
+      "direcao": "SHORT",
+      "timeframes": {
+        "15m": {
+          "rsi": 32.5,
+          "ema9": 67.7144,
+          "ema21": 68.1139,
+          "tendencia": "baixa"
+        },
+        "1h": {
+          "ema9": 68.7139,
+          "ema21": 69.699,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 69.8563,
+          "ema21": 69.3773,
+          "tendencia": "lateral"
+        }
+      },
+      "score_tecnico": -4,
+      "componentes": {
+        "ema15m": -1,
+        "ema1h": -1,
+        "rsi": -1,
+        "mom2h": -1
+      },
+      "suporte": 67.29,
+      "resistencia": 73.872,
+      "dist_suporte_pct": 0.13,
+      "dist_resistencia_pct": 9.64,
+      "ema200_1h": 69.0816,
+      "ema200_dist_pct": -2.47,
+      "cruz_ema200_24h": 3,
+      "regime": "abaixo_ema200",
+      "vol_ratio": 1.63,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0015,
+      "atr_15m_pct": 0.528,
+      "resumo": "padrão spike volume; RSI15m 32.5; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-2.47%, 3 cruz./24h); suporte 67.29 (+0.13%); resistência 73.872 (+9.64%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "SELL",
+      "reutilizado": false,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): HYPEUSDT SHORT (-4/4, RSI 32.4, ATR 0.544%) | ZENUSDT SHORT (-3/4, RSI 31.4, ATR 0.559%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "Lições dos últimos trades neste par/lado: Alerta de erro HYPEUSDT (SELL): Como NÃO agir (SELL @ 65.96): líquido -0.7679 USDT (taxas -0.1564 USDT). Evitar entrada apressada ou excesso de giro.\n",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +1.0156 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 115.47 vol 0.97x funding +0.0100% RRliq 2.96x); SELL +1.0977 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 68.199 vol 0.92x funding +0.0050% RRliq 3.38x (vaga trocada de ZECUSDT)); SELL +2.0216 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.471 vol 1.43x funding -0.0036% RRliq 2.27x (vaga trocada de DASHUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))",
+    "dados_mercado": "Binance HYPEUSDT: preço=67.53600 | var24h=-4.401% | máx24h=73.74000 | mín24h=67.25000 | vol24h=4149535.97 | Mark=67.54211520 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:HYPEUSDT:SELL:score-4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
