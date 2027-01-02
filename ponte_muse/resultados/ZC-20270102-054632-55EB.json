@@ -1,0 +1,22 @@
+{
+  "id": "ZC-20270102-054632-55EB",
+  "tipo": "tarefa_navegador",
+  "consulta": "Procura aluguel na Betânia e no Vagalume, em Ipatinga, até 1500, com anúncio, preço, link e fonte",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T08:46:42.327869+00:00",
+  "status": "ok",
+  "executor": "codespace",
+  "anuncios": [
+    {
+      "titulo": "Apartamento para Aluguel com 2 Quartos, 1 Suíte e 1 Vaga de Garagem – Bethânia, Ipatinga/MG Localização aproxi",
+      "url": "https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-2-quartos-com-garagem-mg-ipatinga-bethania-80m2-RS1300/id-48699548/",
+      "trecho": "Preco R$ 1.300. 7s18.667 7.289 27.2 12.267c-10.667 9.955-20.267 20.8-28.8 32.533s-16 24.355-22.4 37.867c-10.667-4.978-21.867-8.711-33.6-11.2s-23.646-3.733-35.733-3.733c-46.933 0-87.111 16.711-120.533 50.133s-50.133 73.6-50.133 120.533v298.667h341.333v-119.467c12.8 7.821 26.313 14.221 40.533 19.2s29.154 8.887 44.8 1",
+      "fonte": "chavesnamao.com.br",
+      "_provedor": "codespace_navegador31",
+      "_preco": 1300.0,
+      "_preco_conferido": true
+    }
+  ],
+  "etapas": "chavesnamao.com.br:busca_cand12_anuncio6;orcamento31_usado_4s",
+  "resumo": "- Apartamento para Aluguel com 2 Quartos, 1 Suíte e 1 Vaga de Garagem – Bethânia, Ipatinga/M | R$ 1.300 (conferido em chavesnamao.com.br)\n  https://www.chavesnamao.com.br/imovel/apartamento-para-alugar-2-quartos-com-garagem-mg-ipatinga-bethania-80m2-RS1300/id-48699548/"
+}
