@@ -4366,7 +4366,7 @@ def _diag31_texto():
                 + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
-                + "\n" + (globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host"))
+                + "\n" + (globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host") + "\n" + (globals()["_comb44_diag_linha"]() if "_comb44_diag_linha" in globals() else "- combustivel44: tipo=None fonte=None etapas=sem_registro_neste_host"))
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4403,6 +4403,7 @@ def _diag31_texto():
     linhas.append(globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_pct42_diag_linha"]() if "_pct42_diag_linha" in globals() else "- porcentagem42: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_fin43_diag_linha"]() if "_fin43_diag_linha" in globals() else "- financiamento43: tipo=None fonte=None etapas=sem_registro_neste_host")
+    linhas.append(globals()["_comb44_diag_linha"]() if "_comb44_diag_linha" in globals() else "- combustivel44: tipo=None fonte=None etapas=sem_registro_neste_host")
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -7785,6 +7786,108 @@ def _financiamento43(texto,contexto=None):
             "fonte":"bcb_calculadora_cidadao","aprendeu":False,
             "dados":{"tipo":"prestacao_fixa","prestacao":str(prest)}}
 
+# --- bloco44: combustivel etanol x gasolina na rota viva ---
+# Regra dos 70% e precos ANP: levantamento oficial Semil-SP
+# com precos do Levantamento de Precos de Combustiveis da ANP
+# (https://semil.sp.gov.br/2026/12/abastecer-com-etanol-gerou-economia-media-de-r500-ao-motorista-paulista-em-2026/):
+# relacao etanol/gasolina abaixo de 70% favorece etanol; com
+# consumo real do carro, custo por km = preco / km-por-litro.
+_COMB44_DIAG={}
+def _comb44_estado_path():
+    return os.getenv("ZEUS_COMBUSTIVEL44_ESTADO","/tmp/zeus_combustivel44_estado.json")
+def _comb44_estado_ler():
+    try:
+        with open(_comb44_estado_path(),encoding="utf-8") as _f: d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception: return {}
+def _comb44_diag_linha():
+    mem=dict(globals().get("_COMB44_DIAG") or {})
+    arq=dict(_comb44_estado_ler().get("diag") or {})
+    d=arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+    return "- combustivel44: tipo=%s fonte=%s etapas=%s" % (
+        d.get("tipo"),d.get("fonte"),
+        d.get("etapas") or "sem_registro_neste_host")
+def _diag44_update(**kw):
+    try:
+        kw["ts"]=time.time(); _COMB44_DIAG.clear(); _COMB44_DIAG.update(kw)
+        d=_comb44_estado_ler(); d["diag"]=dict(_COMB44_DIAG)
+        p=_comb44_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception: pass
+def _conceitual_combustivel44(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if not re.search(r"\b(o que e|o que significa|me explica|explica|como funciona|regra dos 70)\b[^.?!]*\b(etanol|alcool|gasolina|combustivel|70)\b",n):
+        return None
+    if re.search(r"\b\d+[.,]\d+\b",n): return None
+    _diag44_update(tipo="conceitual_regra70",fonte="semil_sp_anp_regra70",
+                   etapas="regra70_antes_ficha_custo_km_consumo_real")
+    return {"resposta":("Regra dos 70%, Danilo: divida o preco do litro do "
+      "etanol pelo preco do litro da gasolina. Se der 0,70 ou menos, o "
+      "etanol tende a compensar; acima de 0,70, a gasolina tende a sair "
+      "mais barata por quilometro, porque o etanol rende menos por litro. "
+      "Com o consumo real do seu carro a conta fica exata: custo por km "
+      "e preco do litro dividido pelos km por litro de cada combustivel. "
+      "Fonte: levantamento oficial da Semil-SP com precos da ANP."),
+      "acao":"conceitual_combustivel44","fonte":"semil_sp_anp_regra70",
+      "aprendeu":False,"final":True}
+def _combustivel44(texto,contexto=None):
+    from decimal import Decimal
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(fotossintese|chance de chuva|cotacao|dolar|ouro|saldo|trade|posicao|feriado|noticia|clima|financiar|parcela|desconto)\b",n):
+        return None
+    if _conceitual_combustivel44(texto,contexto): return None
+    if not re.search(r"\b(etanol|alcool|gasolina|combustivel|abastecer|consumo do carro|km por litro|km/l)\b",n):
+        return None
+    NUM=r"(\d+(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)"
+    fonte=("Fonte: regra dos 70% do levantamento oficial da Semil-SP "
+           "com precos da ANP; conta em Decimal.")
+    def _resp(resp,tipo):
+        _diag44_update(tipo=tipo,fonte="semil_sp_anp_regra70",
+                       etapas="decimal_regra70_custo_km")
+        return {"resposta":resp,"acao":"combustivel44",
+                "fonte":"semil_sp_anp_regra70","aprendeu":False,
+                "dados":{"tipo":tipo}}
+    # precos: etanol/alcool X ... gasolina Y (e ordem inversa)
+    me=re.search(r"\b(?:etanol|alcool)\b[^.?!]*?(?:r\$\s*)?"+NUM,n)
+    mg=re.search(r"\bgasolina\b[^.?!]*?(?:r\$\s*)?"+NUM,n)
+    # consumo opcional: faz A km/l no etanol e B na gasolina
+    ce=re.search(NUM+r"\s*km\s*(?:/|por)\s*litro\s+(?:no|na|com|de)?\s*(?:etanol|alcool)\b",n) or re.search(r"\b(?:etanol|alcool)\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*litro",n)
+    cg=re.search(NUM+r"\s*km\s*(?:/|por)\s*litro\s+(?:no|na|com|de)?\s*gasolina\b",n) or re.search(r"\bgasolina\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*litro",n)
+    if me and mg:
+        pe=_num42(me.group(1)); pg=_num42(mg.group(1))
+        if pe<=0 or pg<=0: return None
+        rel=pe/pg*100
+        if ce and cg:
+            ke=_num42(ce.group(1)); kg=_num42(cg.group(1))
+            if ke>0 and kg>0:
+                c100e=pe/ke*100; c100g=pg/kg*100
+                vence="etanol" if c100e<c100g else ("gasolina" if c100g<c100e else "empate")
+                return _resp("Pelo consumo do seu carro, Danilo: etanol a R$ %s "
+                  "fazendo %s km/l custa R$ %s a cada 100 km; gasolina a R$ %s "
+                  "fazendo %s km/l custa R$ %s a cada 100 km. Compensa %s "
+                  "(etanol esta a %s%% do preco da gasolina). %s"%(
+                  _fmt42(pe),_fmt42(ke),_fmt42(c100e),_fmt42(pg),_fmt42(kg),
+                  _fmt42(c100g),vence,_fmt42(rel,1),fonte),"custo_km_consumo_real")
+        vence="etanol" if rel<=70 else "gasolina"
+        return _resp("Etanol a R$ %s e gasolina a R$ %s, Danilo: o etanol "
+          "esta a %s%% do preco da gasolina (%s / %s). Pela regra dos 70%%, "
+          "compensa %s. Se me passar quantos km/l seu carro faz em cada um, "
+          "eu faco a conta exata pelo custo por km. %s"%(
+          _fmt42(pe),_fmt42(pg),_fmt42(rel,1),_fmt42(pe),_fmt42(pg),vence,fonte),
+          "regra70_precos")
+    # custo de viagem: X km, carro faz Y km/l, litro Z
+    mv=re.search(NUM+r"\s*km\b[^.?!]*?"+NUM+r"\s*km\s*(?:/|por)\s*litro[^.?!]*?(?:r\$\s*)?"+NUM,n)
+    if mv and re.search(r"\b(viagem|gastar|custa|custo|litros?)\b",n):
+        dist=_num42(mv.group(1)); kml=_num42(mv.group(2)); preco=_num42(mv.group(3))
+        if dist>0 and kml>0 and preco>0:
+            litros=dist/kml; custo=litros*preco
+            return _resp("Viagem de %s km fazendo %s km/l, Danilo: gasta "
+              "%s litros e, a R$ %s o litro, custa R$ %s de combustivel. %s"%(
+              _fmt42(dist),_fmt42(kml),_fmt42(litros,1),_fmt42(preco),
+              _fmt42(custo),fonte),"custo_viagem")
+    return None
+
 
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
@@ -7820,6 +7923,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
     if _func34_v108 is not None:
         return _func34_v108
+    _conc44v=_conceitual_combustivel44(t, contexto)  # bloco44 conceitual antes combustivel
+    if _conc44v is not None:
+        return _conc44v
+    _comb44v=_combustivel44(t, contexto)  # bloco44 combustivel antes externo
+    if _comb44v is not None:
+        _comb44v=dict(_comb44v); _comb44v["interpretacao"]={"intencao":"combustivel","fonte_entendimento":"combustivel44_antes_externo"}; return _comb44v
     _conc43v=_conceitual_financiamento43(t, contexto)  # bloco43 conceitual antes financiamento
     if _conc43v is not None:
         return _conc43v
@@ -9898,7 +10007,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_correcao_conceitual_price_sac_antes_ficha_caixa_bcb", "diag": _fin43_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_correcao_conceitual_price_sac_antes_ficha_caixa_bcb", "diag": _fin43_estado_ler().get("diag") or {}}, "combustivel44": {"correcao": "bloco44_combustivel_etanol_gasolina_regra70_semil_anp", "diag": _comb44_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -13229,6 +13338,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
     if _func34 is not None:
         return _func34
+    _conc44=_conceitual_combustivel44(t, contexto)  # bloco44 conceitual antes combustivel
+    if _conc44 is not None:
+        return _conc44
+    _comb44=_combustivel44(t, contexto)  # bloco44 combustivel rota viva
+    if _comb44 is not None:
+        return _comb44
     _conc43=_conceitual_financiamento43(t, contexto)  # bloco43 conceitual antes financiamento
     if _conc43 is not None:
         return _conc43
