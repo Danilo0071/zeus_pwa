@@ -3748,7 +3748,8 @@ def _entendimento_local_v84(texto, contexto=None):
     soma("github", r"\b(github|repositorio|repositorios|issue|issues|pull request|pr)\b", 4)
     soma("slack", r"\b(slack|canal #?zeus|manda.*equipe|avisa.*equipe)\b", 4)
     soma("google", r"\b(gmail|google agenda|meu email|meus emails|agenda)\b", 3)
-    soma("hora", r"\b(que horas|hora agora|que dia|data de hoje|dia da semana)\b", 4)
+    if not _horario_funcionamento34(t):
+        soma("hora", r"\b(que horas|hora agora|que dia|data de hoje|dia da semana)\b", 4)  # correcao2 farmacia nao e relogio
     soma("busca", r"\b(pesquisa|pesquisar|procura|procurar|busca na web|quanto custa|onde fica|quem foi|o que e|o que significa)\b", 2)
     # follow-up curto de data: sentido vem do contexto; sem contexto,
     # 'e amanha?' depois de conversa de clima/trade nao vira web
@@ -6491,6 +6492,9 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
             # clima/calculadora/busca nao capturam (v186 repetia
             # previsao e puxava memoria antiga).
             return None
+    _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
+    if _func34_v108 is not None:
+        return _func34_v108
     _rel34_v108=_relogio34(t, contexto)  # bloco34 antes externo
     if _rel34_v108 is not None:
         _rel34_v108=dict(_rel34_v108)
@@ -7090,6 +7094,8 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
         return _clima_acao(ent.get("data_offset", 0), ent.get("lugar", ""))
     if ferramenta == "trade":
         return _trade_acao(t)
+    if ferramenta == "hora" and _horario_funcionamento34(t):
+        return _funcionamento34(t)
     if ferramenta == "hora":
         return {"resposta": _agora_sp().strftime("Agora são %H:%M de %d/%m/%Y."),
                 "acao": "relogio", "fonte": "relogio"}
@@ -8551,7 +8557,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao_cliente_cache_data_servidor_farmacia"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8725,6 +8731,37 @@ def _horario_funcionamento34(texto):
     # funcionamento (busca local), nunca relogio/Natal do externo.
     n=_sem_acento(texto or "")
     return bool(re.search(r"\b(que horas (abre|fecha|comeca|termina)|horario de (funcionamento|atendimento|abertura|fechamento)|hora extra|data de (vencimento|validade|nascimento|entrega))\b",n))
+def _funcionamento34(texto,contexto=None):
+    # correcao2 bloco34: horario de funcionamento e do lugar/servico
+    # (schema.org OpeningHoursSpecification: opens/closes/dayOfWeek),
+    # nunca hora atual/Natal. Dono ANTES de relogio/calculadora/externo
+    # na rota viva e no v108; generico sem nome/cidade = clarifica,
+    # nao inventa horario. https://www.schema.org/OpeningHoursSpecification
+    if not _horario_funcionamento34(texto):
+        return None
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(hora extra|data de (vencimento|validade|nascimento|entrega))\b",n):
+        return None
+    m=re.search(r"(?:que horas|horario de (?:funcionamento|atendimento|abertura|fechamento))\s+(?:abre|fecha|comeca|termina)?\s*(?:a|o|as|os)?\s*(.+?)\s*\??$",n)
+    lugar=(m.group(1).strip(" ?,.") if m else "")
+    generico=not lugar or lugar in ("farmacia","drogaria","mercado","loja","posto","banco","padaria","restaurante","a farmacia","o mercado")
+    if generico:
+        resp=("Isso e horario de funcionamento, Danilo, nao a hora de agora. "
+              "Qual farmacia e em qual bairro ou cidade? Me fala o nome "
+              "que eu confiro o horario na fonte, sem inventar.")
+        if "farmacia" not in n and "drogaria" not in n:
+            resp=("Isso e horario de funcionamento, Danilo, nao a hora de agora. "
+                  "Qual lugar e em qual bairro ou cidade? Me fala o nome "
+                  "que eu confiro o horario na fonte, sem inventar.")
+    else:
+        resp=("Isso e horario de funcionamento de %s, Danilo, nao a hora "
+              "de agora. Nao confirmei opens/closes desse lugar numa "
+              "fonte agora, entao nao vou inventar horario. Me fala a "
+              "cidade/bairro exato que eu confiro na fonte."%lugar)
+    return {"resposta":resp,"acao":"funcionamento34","fonte":"funcionamento34",
+        "aprendeu":False,"final":True,"falar":True,"stream_frases":True,
+        "falar_texto":resp,"dados":{"funcionamento34":{"lugar":lugar or None,
+        "generico":generico,"schema":"OpeningHoursSpecification"}}}
 def _relogio34(texto,contexto=None,agora=None):
     n=_sem_acento(texto or "").strip()
     n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
@@ -11835,6 +11872,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cont32=_resposta_continuacao32(t, contexto)  # bloco32 rota viva
     if _cont32 is not None:
         return _cont32
+    _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
+    if _func34 is not None:
+        return _func34
     _rel34=_relogio34(t, contexto)  # bloco34 relogio/data fuso certo
     if _rel34 is not None:
         return _rel34
