@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20261231-093604-D6C0",
+  "tipo": "tarefa_navegador",
+  "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: Zeus, abre uma página de documentação técnica de Python sobre listas, acha um exemplo de como ordenar uma lista de dicionários por uma chave, testa o exemplo no seu computador e me mostra a saída real do teste, não só o texto copiado da página.",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T07:41:24.676802+00:00",
+  "status": "erro",
+  "resumo": "pedido sem plano executável"
+}
