@@ -4319,6 +4319,11 @@ def _comando_prova31(texto):
                 "fonte":"interna","aprendeu":False,"final":True,
                 "dados":{"anuncio31_ultima_busca":dict(_ANUNCIO31_DIAG)}}
     return None
+def _eh_anuncio31(texto):
+    # bloco31 correcao4: anuncio (aluguel/roteador/produto) tem
+    # dono antes de ficha/memoria/atalho/cache generico.
+    try: return _dominios_anuncio31(texto) is not None
+    except Exception: return False
 def _diag31_chamada(provedor,n,erro=None,dominios=None):
     try: _ANUNCIO31_CHAMADAS.append({"provedor":provedor,"n":int(n or 0),
         "erro":str(erro)[:60] if erro else None,
@@ -4652,14 +4657,22 @@ def _extrair_anuncios31(pagina, url_base, categoria=None):
     import html as _html, urllib.parse
     out=[]; vistos=set()
     bruto=pagina or ""
-    for m in re.finditer(r'href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',bruto,re.S|re.I):
-        link=_html.unescape(m.group(1)).strip()
+    # correcao4: Jina devolve markdown [titulo](url), nao href=;
+    # portal JS guarda url em JSON. Os tres formatos entram.
+    _links=[(m.start(),m.end(),m.group(1),m.group(2)) for m in
+            re.finditer(r'href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',bruto,re.S|re.I)]
+    _links+=[(m.start(),m.end(),m.group(2),m.group(1)) for m in
+             re.finditer(r'\[([^\]]{3,140})\]\((https?://[^)\s]+)\)',bruto)]
+    _links+=[(m.start(),m.end(),m.group(1).replace("\\/","/"),"") for m in
+             re.finditer(r'"(?:url|link|href)"\s*:\s*"(https?:[^"]+)"',bruto)]
+    for _ini,_fim,_link_bruto,_tit_bruto in sorted(_links):
+        link=_html.unescape(str(_link_bruto)).strip()
         if link.startswith("/"):
             link=urllib.parse.urljoin(url_base,link)
         if not link.startswith("http") or link in vistos: continue
         if not _link_direto31(link): continue
-        titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",m.group(2)))).strip()
-        janela=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",bruto[m.end():m.end()+700]))).strip()
+        titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",str(_tit_bruto)))).strip()
+        janela=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",bruto[max(0,_ini-700):_fim+700]))).strip()
         preco,txt=_preco_completo31(janela)
         if not preco:
             preco=_preco_url31(link); txt=("R$ %.0f"%preco) if preco else None
@@ -4761,6 +4774,11 @@ def _buscar_rank(texto):
     _dom_anuncio=_dominios_busca31(texto) if not _dom else None
     chave = ("b31|"+"|".join(qs), tuple(_dom or _dom_anuncio or ()))
     cache = _cache_evidencia_get(chave)
+    if cache is not None and _dom_anuncio and not any(
+            _link_direto31(x.get("url")) and (_preco_completo31(
+                str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")))
+            for x in cache):
+        cache=None  # correcao4: cache sem preco nao congela anuncio
     if cache is not None:
         _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(
             consultas=qs, dominios_anuncio=_dom_anuncio or [],
@@ -7123,13 +7141,16 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
     resto roda em thread com prazo (padrao 1,2s). Estourou: fala curta
     (final=False) + pedido; a resposta completa sai em pedido_pronto().
     Falha na thread vira texto honesto, nunca tela muda."""
+    _cmd31=_comando_prova31(texto)  # correcao4: comando antes wrapper/cache
+    if _cmd31 is not None:
+        _cmd31=dict(_cmd31); _cmd31.update(prova_servidor_v153()); return _cmd31
     prazo = _PRAZO_CONVERSA_S if prazo is None else max(0.0, float(prazo))
     # conversa14: turno novo com anterior pendente na mesma conversa
     # nao pula a ordem por atalho sincrono; entra na sequencia.
     if owner and isinstance(contexto, dict) and not contexto.get("dono"):
         contexto = dict(contexto); contexto["dono"] = str(owner)
-    _pular_atalhos = _tem_pendente_anterior(owner, conversa_id, texto)
-    _pesq_longo = _pedido_pesquisa_longo(texto)
+    _pular_atalhos = _tem_pendente_anterior(owner, conversa_id, texto) or _eh_anuncio31(texto)
+    _pesq_longo = _pedido_pesquisa_longo(texto) or _eh_anuncio31(texto)
     # Danilo 30/12 21:01: clima falado caia em "servidor nao respondeu".
     # Clima e ferramenta deterministica (Open-Meteo, cache 10min): roda
     # direto no atalho, final na hora, sem ack/pedido/LLM/busca.
@@ -7783,7 +7804,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "diag_chat_exa_highlights_tavily_basic_prefer_fonte_direta_propria", "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao4_comando_topo_anuncio_antes_generico_fonte_markdown", "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -10897,9 +10918,25 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     # duplicada), lista criada sem a palavra "lista" sumia e fila
     # podia voltar erro seco de aparelho. Dono deterministico no
     # topo, antes de linguistica/gate/cadeia longa.
+    _cmd31=_comando_prova31(t)  # correcao4
+    if _cmd31 is not None:
+        return _cmd31
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
+    if _eh_anuncio31(t):
+        # correcao4: aluguel/roteador antes memoria/genérico;
+        # local sem categoria (roteador) -> pesquisa anuncio.
+        _loc31=_rota_cotidiano_local(t, contexto)
+        if _loc31 and (_loc31.get("dados") or {}).get("busca_local",{}).get("preco_confirmado"):
+            return _loc31
+        try:
+            _pesq31=_pesquisa_agente(t)
+        except Exception:
+            _pesq31=None
+        if _pesq31 and _pesq31.get("completo"):
+            return _pesq31
+        return _loc31 or _pesq31
     _zl = _linguistica()
     if _zl is not None:
         for _fn in ("resposta_lista_contexto", "resposta_memoria_contexto", "resposta_memoria_geral", "resposta_correcao_contexto"):
@@ -10931,9 +10968,6 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
                                  contexto=contexto)
         if _r_sp and _r_sp.get("resposta"):
             return _r_sp
-    _local = _rota_cotidiano_local(t, contexto)
-    if _local:
-        return _local
     # v166 ROLLBACK: base exata v162 (melhor vivo 27/12/6).
     # v163/164/165 regrediram memoria/pesquisa; nenhuma rota de
     # memoria nova. Topo = Hefesto v162 antes do gate, como v162.
@@ -11266,7 +11300,11 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
     pedido com dedupe por turno+texto, poll entrega sem duplicar."""
     prazo = float(os.getenv("ZEUS_DIRETA_PRAZO_S", "") or 8.0) \
         if prazo is None else float(prazo)
-    existente = _pedido_existente(owner, conversa_id, texto)
+    _cmd31=_comando_prova31(texto)  # correcao4: antes cache direta
+    if _cmd31 is not None:
+        _cmd31=dict(_cmd31); _cmd31.update(prova_servidor_v153())
+        _cmd31["final"]=True; return _com_marcador(_cmd31)
+    existente = None if _eh_anuncio31(texto) else _pedido_existente(owner, conversa_id, texto)
     if existente is not None:
         pid_ex, estado_ex, res_ex = existente
         if estado_ex == "completo" and res_ex and not (
@@ -11374,7 +11412,13 @@ def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id
     print("[zeus-app v153] rota direta marcador=%s sha=%s pid=%s chars=%d" % (
         VERSAO_SERVIDOR_V153, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
         len(str(texto or ""))), flush=True)
-    r = _resposta_foto_anexada(texto, contexto)
+    r = _comando_prova31(texto)  # correcao4: diag antes wrapper
+    if r is None and _eh_anuncio31(texto):
+        r = _v156_deterministico(texto, contexto, spotify_comando)
+        if r is None:
+            r = _pesquisa_agente(texto)
+    if r is None:
+        r = _resposta_foto_anexada(texto, contexto)
     # bloco11: ficha do sintoma ANTES do deterministico na rota
     # direta tambem (noticia/comparacao capturavam antes da ficha;
     # wrapper ja fazia). Miss segue fluxo normal.
@@ -11734,6 +11778,10 @@ def iniciar(spotify_comando=None, porta=None, token=None):
                 if isinstance(resp, dict) and "interaction_id" not in resp:
                     resp = dict(resp); resp["interaction_id"] = iid
                 return self._json(resp)
+            _cmd31=_comando_prova31(dados.get("texto",""))
+            if _cmd31 is not None:
+                _cmd31=dict(_cmd31); _cmd31.update(prova_servidor_v153())
+                return self._json(_cmd31)
             if self.path == "/comando" and _escopo_st:
                 # Bloco 3: dono fila/lista/TV antes do _so_spotify,
                 # senao "TV sem luzinha" virava busca Spotify.
