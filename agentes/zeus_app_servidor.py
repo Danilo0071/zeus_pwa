@@ -9525,7 +9525,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                     "fonte": "linguistica", "aprendeu": False}
     # --- Fila composta Spotify: dono direto, erro seco nao volta ---
     if spotify_comando is not None and re.search(
-            r"\b(toca|coloca|poe|bota|solta)\b", n) and re.search(
+            r"\b(toca|coloca|poe|bota|solta|monta|faz|cria|organiza)\b", n) and re.search(
             r"\bdepois\b", n) and re.search(
             r"curtidas|spotify|musica", n) and not re.search(
             r"\bnao (toca|coloca|poe|bota)\b", n):
@@ -9541,7 +9541,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 "Spotify esta ativo agora (a TV nao esta ligada "
                 "nele), entao nao toquei nada. Liga o Spotify na "
                 "TV ou no celular e me fala 'toca' que executo "
-                "essa mesma ordem." % re.sub(r"^(toca pra mim|coloca na fila|toca fila|fila|toca|coloca|poe|bota|solta)\s+", "", t.strip(" ."), flags=re.I))  # bloco7 prefixo nao gruda
+                "essa mesma ordem." % re.sub(r"^(?:zeus[, ]+)?(?:monta|faz|cria|organiza)\s+(?:uma\s+|a\s+|minha\s+)?fila\s*(?:pra mim\s*)?(?:assim|desse jeito|desta forma)?\s*:?\s*(?:toca\s+)?|^(toca pra mim|coloca na fila|toca fila|fila|toca|coloca|poe|bota|solta)\s+", "", t.strip(" ."), flags=re.I))  # bloco7 prefixo nao gruda; bloco8 moldura Zeus monta fila assim nao gruda
         return {"resposta": resp,
                 "acao": "spotify_fila_pendente_v162",
                 "fonte": "iris", "aprendeu": False, "falar": True,
