@@ -81,6 +81,37 @@ pub(crate) fn sequencia_segmentos(bruto: &str) -> Vec<String> {
     // "volta pras minhas curtidas" canoniza p/ "curtidas".
     let limpa = |s: &String| -> String {
         let mut t = s.trim_matches(|c| " ,.;".contains(c)).to_string();
+        // bloco8: moldura de comando nao e item da fila:
+        // "Zeus, monta fila assim: toca X" / "faz a fila desse
+        // jeito: X" -> "X". So corta se ha "fila" na moldura.
+        {
+            let n = norm(&t);
+            let moldura = n.starts_with("zeus") || n.starts_with("monta")
+                || n.starts_with("faz ") || n.starts_with("cria")
+                || n.starts_with("organiza");
+            if moldura && n.contains("fila") {
+                let mut corte = None;
+                for marca in ["assim:", "assim ", "desse jeito:",
+                              "desse jeito ", "desta forma:",
+                              "desta forma ", ":"] {
+                    if let Some(p) = n.find(marca) {
+                        let fim = p + marca.chars().count();
+                        if corte.map(|c| fim > c).unwrap_or(true) {
+                            corte = Some(fim);
+                        }
+                        if marca != ":" { break; }
+                    }
+                }
+                if corte.is_none() {
+                    corte = n.find(" toca ").map(|p| p + 1);
+                }
+                if let Some(c) = corte {
+                    t = t.chars().skip(c).collect::<String>()
+                        .trim_start_matches(|c| " ,.:;".contains(c))
+                        .to_string();
+                }
+            }
+        }
         loop {
             let n = norm(&t);
             let mut cortou = false;
@@ -102,8 +133,17 @@ pub(crate) fn sequencia_segmentos(bruto: &str) -> Vec<String> {
         }
         t
     };
+    // bloco8 melhoria fila-conjunto: item repetido nao duplica
+    // (curtidas/artista uma vez, ordem original preservada).
+    let mut vistos: Vec<String> = Vec::new();
     segs.iter().map(limpa)
-        .filter(|s| s.chars().count() > 3).take(6).collect()
+        .filter(|s| s.chars().count() > 3)
+        .filter(|s| {
+            let k = norm(s);
+            if vistos.contains(&k) { false }
+            else { vistos.push(k); true }
+        })
+        .take(6).collect()
 }
 
 fn analisar(bruto: &str) -> String {
@@ -281,6 +321,17 @@ mod tests {
         assert!(analisar("só desabafo").contains("\"restricao\":false"));
         assert!(analisar("beleza bora").contains("\"ack\":\"sim\""));
         assert!(analisar("deu pau no sinal").contains("\"ops\":\"erro\""));
+    }
+    #[test] fn fila_moldura_zeus_monta_assim() {
+        for f in ["Zeus, monta fila assim: toca Raça Negra antiga, depois Gian e Giovani antiga, depois volta pras minhas curtidas",
+                  "Zeus monta a fila assim toca Raça Negra antiga depois Gian e Giovani antiga depois curtidas",
+                  "Zeus, monta uma fila pra mim assim: Raça Negra antiga depois Gian e Giovani antiga depois minhas curtidas",
+                  "Zeus, faz a fila desse jeito: toca Raça Negra antiga depois Gian e Giovani antiga depois volta para as curtidas"] {
+            assert_eq!(sequencia_segmentos(f),
+                vec!["Raça Negra antiga", "Gian e Giovani antiga", "curtidas"], "{}", f);
+        }
+        // dedupe: curtidas repetida uma vez so
+        assert_eq!(sequencia_segmentos("toca curtidas depois curtidas depois Raça Negra antiga").len(), 2);
     }
     #[test] fn tv_e_lista() {
         assert!(analisar("minha TV não liga, o que faço?").contains("tv_desligada"));

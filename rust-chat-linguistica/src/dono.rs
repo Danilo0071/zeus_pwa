@@ -129,7 +129,11 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
     }
 
     // 4) Fila composta: repetida idempotente ou guardar nomeada.
-    let toca = palavra(&n, &["toca", "coloca", "poe", "bota", "solta"]);
+    let toca = palavra(&n, &["toca", "coloca", "poe", "bota", "solta"])
+        // bloco8: "monta/faz/cria fila assim: X depois curtidas"
+        // e fila mesmo sem verbo toca (intencao duravel nomeada).
+        || (palavra(&n, &["monta", "faz", "cria", "organiza"])
+            && n.contains("fila"));
     if toca && n.contains("depois")
         && tem(&n, &["curtidas", "spotify", "musica"])
         && !tem(&n, &["nao toca", "nao coloca", "nao poe", "nao bota"]) {
@@ -138,6 +142,10 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         let mesma = tem_fila && !tem(&n, &["de novo", "outra vez",
                                             "repete"]) && (
             norm(pendente_texto) == n
+            // bloco8: mesma fila com moldura diferente e repetida
+            || sequencia_segmentos(pendente_texto).iter()
+                   .map(|s| norm(s)).collect::<Vec<_>>()
+               == segs.iter().map(|s| norm(s)).collect::<Vec<_>>()
             || (!fila_ctx.is_empty()
                 && fila_ctx.iter().map(|s| norm(s)).collect::<Vec<_>>()
                    == segs.iter().map(|s| norm(s)).collect::<Vec<_>>()));
