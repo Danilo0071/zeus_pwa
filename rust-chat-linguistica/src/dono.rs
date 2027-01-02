@@ -27,12 +27,12 @@ fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
             tipo, esc2(resposta), acao, guardar, lista_json(segmentos),
             // bloco21: fila repetida/guardar/estado e intencao de
             // efeito nao executado: servidor reexecuta, nunca replay
-            matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"),
+            matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"|"fila_toca"),
             // bloco22: fila = efeito pendente: retry resolver 1x
             // (rate limit Spotify) e diag nomeado obrigatorio;
             // guardada sem diag era o vivo b21 (fila_diag20={}).
-            if matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado") {1} else {0},
-            matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"),
+            if matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"|"fila_toca") {1} else {0},
+            matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"|"fila_toca"),
             esc2(resposta)) // bloco15 voz=texto sempre
 }
 
@@ -116,6 +116,22 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         return Some(saida("fila_estado", &resp,
             "spotify_fila_pendente_v162", false, &segs,
             &resp)); // bloco17 voz=texto, sem afirmar aparelho
+    }
+
+    // 2d) Bloco23: "toca" sozinho com fila guardada (historico
+    // ou pendente) e intencao executavel tipada; servidor
+    // executa a pendente com URIs ou reconstroi do historico.
+    // Antes caia no fluxo normal e voltava sem_pendente seco
+    // quando a pendente tinha sumido no restart.
+    if tem_fila && matches!(n.trim().trim_end_matches(['.','!','?']),
+            "toca"|"pode tocar"|"confirma"|"confirmo"|"sim"|"vai") {
+        let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
+                   else { sequencia_segmentos(pendente_texto) };
+        let resp = format!(
+            "Tocando sua fila guardada nessa ordem, Danilo: {}.",
+            segs.join(" -> "));
+        return Some(saida("fila_toca", &resp,
+            "spotify_fila_pendente_v162", false, &segs, &resp));
     }
 
     // 3) Faltantes (bloco 4, lista.rs): fonte e o historico, nunca
@@ -253,6 +269,17 @@ mod tests {
         assert!(dono("o que falta pra receita de bolo?", None, false, "", true).is_none());
         assert!(dono("nao toca nada depois curtidas", None, false, "", true).is_none());
     }
+    #[test]
+    fn toca_sozinho_com_fila_guardada_e_executavel() {
+        let c = ctx(&format!(
+            "{{\"ultimas\":[{{\"de\":\"danilo\",\"texto\":\"{}\"}}]}}", FILA));
+        let r = dono("toca", Some(&c), false, "", true).unwrap();
+        assert!(r.contains("\"tipo\":\"fila_toca\""), "{}", r);
+        assert!(r.contains("\"executar\":true"), "{}", r);
+        assert!(r.contains("\"diag_obrigatorio\":true"), "{}", r);
+        // sem fila guardada, "toca" nao inventa pendente
+        assert!(dono("toca", None, false, "", true).is_none());
+    }
 }
 
 // Bloco20: plano de execucao da fila. Spotify oficial: transfer
@@ -284,4 +311,5 @@ pub fn fila_plano(pedido: &J) -> String {
              \"is_playing_item_device\",\"motivo\":\"{}\"}}",
         lista_json(&estrategias),
         if restrito { "aparelho_restrito" } else { "ok" })
+
 }
