@@ -2308,7 +2308,8 @@
     if(!ehCod141)seguro('calc',function(){calc=calcular(texto);});
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
     var _ehAnuncio31=/\b(aluguel|alugar|imovel|apartamento|casa|roteador|wi-?fi ?6|anuncio|preco|comprar|loja|oferta|betania|bethania|vagalume)\b/.test(nRoteia); /* correcao16 bloco31: repetir anuncio vai ao servidor/cache, nunca dedup cliente */
-    var _ehComandoRep=_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
+    var _ehCont32=/\b(nao entendi|me explica|explica melhor|explica de novo|como assim|me fala de novo|fala de novo|diz de novo|releia|leia de novo|o que voce falou|resume isso)\b/.test(nRoteia); /* bloco32: continuacao repetida vai ao servidor, nunca dedup cliente */
+    var _ehComandoRep=_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
     var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(!ehCod141&&repetida&&calc===null){
