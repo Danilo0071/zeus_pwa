@@ -9350,8 +9350,10 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     dono = _chave_pendente_v162(ctx)
     # Bloco 3 Rust: dono deterministico tipado (TV quebrada x
     # Spotify, lista faltantes sem contaminar a pergunta, fila
-    # repetida idempotente). None/falha = dono Python abaixo.
-    # Rollback: ZEUS_DONO_RUST=0.
+    # repetida idempotente). Bloco 4: lista/memoria estruturada
+    # (lista.rs; faltantes so pendentes, sem emenda de fila).
+    # None/falha = dono Python abaixo.
+    # Rollback: ZEUS_DONO_RUST=0; ZEUS_LISTA_RUST=0 so a lista.
     _zl3 = _linguistica()
     _dono_rust = getattr(_zl3, "dono_rust", None) if _zl3 else None
     if _dono_rust is not None:
@@ -9405,7 +9407,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                                 "Danilo. Liga a TV, abre o Spotify "
                                 "nela e me fala toca que eu executo.")}
     # --- Faltantes da lista: criacao pode nao dizer "lista" ---
-    if re.search(r"\b(o que falta|o que esta faltando|quais faltam|faltantes|pendentes|o que resta)\b", n):
+    if re.search(r"\b(o que falta|o que ainda falta|ainda falta|o que esta faltando|ficou faltando|falta o que|quais faltam|faltantes|pendentes|pendencias|quais tarefas|minhas tarefas|o que resta)\b", n):
         _zl = _linguistica()
         hist = []
         if _zl is not None:
@@ -9472,12 +9474,9 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             if feitos:
                 resp += (" Ja feito, fora da pendencia: "
                          + ", ".join(feitos) + ".")
-            pend = _pendente_v162_obter(dono)
-            if pend:
-                resp += ("\nFila do Spotify segue guardada nomeada; "
-                         "nenhum aparelho ativo agora (TV nao ligada "
-                         "nele). Liga o Spotify na TV e me fala "
-                         "'toca' que executo essa mesma ordem.")
+            # bloco 4: sem emenda de fila Spotify na resposta da
+            # lista (frame suspenso nao contamina; fila so em
+            # retomada explicita "e a fila?").
             return {"resposta": resp, "acao": "lista_contexto",
                     "fonte": "linguistica", "aprendeu": False}
     # --- Fila composta Spotify: dono direto, erro seco nao volta ---

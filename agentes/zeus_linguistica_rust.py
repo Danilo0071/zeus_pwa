@@ -18,6 +18,8 @@ o bug "nao e terca, e quinta" -> "fica terca").
 
 Rollback sem publicar codigo novo: ZEUS_LINGUISTICA_RUST=0 desliga
 tudo; ZEUS_CONTEXTO_RUST=0 desliga so o bloco 2 (volta troca 1);
+ZEUS_DONO_RUST=0 so o bloco 3; ZEUS_LISTA_RUST=0 so o bloco 4
+(lista estruturada; dono nao responde lista, Python puro nela);
 apagar este arquivo volta ao Python puro.
 Binario: ZEUS_LINGUISTICA_RUST_BIN ou agentes/zeus-chat-linguistica-sombra
 ao lado deste modulo. Nao toca trade, nao grava nada, sem rede.
@@ -234,7 +236,33 @@ def resposta_continuacao(texto, contexto=None):
                           _py.resposta_continuacao)
 
 
+def _lista_ligado():
+    return _ligado() and os.getenv("ZEUS_LISTA_RUST", "1").strip() != "0"
+
+
+def lista_rust(texto, contexto=None):
+    """Bloco 4: estado estruturado lista/projeto (tipo/resposta/
+    estado_lista com itens pendente|feito, pendentes, feitos,
+    eventos) ou None. Rollback so do bloco 4: ZEUS_LISTA_RUST=0
+    (resposta_lista_contexto volta ao Python puro e o dono Rust
+    nao responde lista; TV/fila do bloco 3 seguem)."""
+    if not _lista_ligado():
+        return None
+    d = _ctx("lista", texto, contexto)
+    if d and isinstance(d.get("resultado"), dict) \
+            and d["resultado"].get("resposta"):
+        return d["resultado"]
+    return None
+
+
 def resposta_lista_contexto(texto, contexto=None):
+    if not _lista_ligado():
+        return _py.resposta_lista_contexto(texto, contexto)
+    r = lista_rust(texto, contexto)
+    if r:
+        # mesma forma do Python (paridade): sem estado_lista extra
+        return {"resposta": r["resposta"], "acao": r["acao"],
+                "fonte": r["fonte"]}
     return _resposta_rust("resposta_lista_contexto", texto, contexto,
                           _py.resposta_lista_contexto)
 
@@ -294,7 +322,8 @@ def dono_rust(texto, contexto=None, pendente=False, pendente_texto=""):
         return None
     d = _ctx("dono", texto, contexto,
              extra={"pendente": bool(pendente),
-                    "pendente_texto": pendente_texto or ""})
+                    "pendente_texto": pendente_texto or "",
+                    "lista_rust": _lista_ligado()})
     if d and isinstance(d.get("resultado"), dict) \
             and d["resultado"].get("resposta"):
         return d["resultado"]
