@@ -754,6 +754,8 @@ pub fn atender(pedido: &J) -> String {
         }
         "memoria_fichas" => crate::memoria::buscar_ficha(pedido),
         "rota_ordem" => crate::rota::ordem(&texto),
+        "gate_compra" => crate::rota::gate_compra(&texto,
+            &pedido.get("resposta").map(|v| v.texto()).unwrap_or_default()),
         "estado" => "null".into(),
         _ => "null".into(),
     };

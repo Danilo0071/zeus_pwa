@@ -26,23 +26,26 @@ fn palavra(t: &str, pats: &[&str]) -> bool {
 pub fn ordem(texto: &str) -> String {
     let t = crate::norm(texto);
     let palavras = t.split_whitespace().count();
-    // Volatil / compra explicita: busca viva manda, sempre.
-    let volatil = palavra(&t, &["preco", "precos", "cotacao", "hoje",
-        "agora", "link", "links", "fonte", "fontes", "noticia",
-        "noticias", "comprar", "compra", "loja", "lojas", "oferta",
-        "ofertas", "promocao", "estoque", "entrega", "frete",
-        "aluguel", "alugueis", "vaga", "vagas"])
-        || has(&t, &["quanto custa", "onde compro", "onde fica",
+    // Bloco11: intencao mista decomposta. Volatil FORTE (preco/
+    // link/onde comprar/noticia datada/comparar preco-modelo) =
+    // busca viva. Noticia/compara/compra soltos sao fracos: nao
+    // capturam sintoma ja fichado antes da ficha (captura viva).
+    let volatil_forte = palavra(&t, &["preco", "precos", "cotacao",
+        "link", "links", "oferta", "ofertas", "promocao", "estoque",
+        "frete", "aluguel", "alugueis"])
+        || has(&t, &["quanto custa", "onde compro", "onde comprar",
             "perto de mim", "vale a pena comprar", "melhor preco",
-            "r$", "site oficial", "na internet", "no navegador"]);
-    // Pedido explicito de pesquisa com objeto volatil tambem.
+            "r$", "site oficial", "noticia de hoje", "noticias de hoje",
+            "ultimas noticias", "manchete", "o que aconteceu",
+            "compara preco", "comparar preco", "compara os precos",
+            "qual o melhor", "qual melhor", "onde fica a loja"]);
+    let volatil_fraco = palavra(&t, &["hoje", "agora", "fonte",
+        "fontes", "noticia", "noticias", "comprar", "compra",
+        "loja", "lojas", "entrega", "vaga", "vagas"]);
     let pesquisa_explicita = palavra(&t, &["pesquisa", "pesquisar",
         "busca", "buscar", "procura", "procurar", "compara",
         "comparar", "confere", "conferir"])
-        && (volatil || palavras >= 12);
-    if volatil {
-        return "{\"ordem\":\"pesquisa_primeiro\",\"motivo\":\"volatil_ou_compra\"}".into();
-    }
+        && (volatil_forte || volatil_fraco || palavras >= 12);
     // Sintoma / situacao conhecida / conceito: ficha primeiro.
     let sintoma = has(&t, &["caindo", "cai toda", "cai toda hora",
         "reiniciando", "reinicia sozinho", "desligando", "travando",
@@ -55,16 +58,38 @@ pub fn ordem(texto: &str) -> String {
     let conceito = has(&t, &["o que e", "o que significa",
         "como funciona", "me explica", "pra que serve",
         "qual a diferenca", "diferenca entre"]);
-    // sintoma vence verbo de busca solto (captura do bloco10);
-    // pesquisa explicita sem sintoma/volatil segue busca.
+    if volatil_forte {
+        return "{\"ordem\":\"pesquisa_primeiro\",\"motivo\":\"volatil_forte\"}".into();
+    }
+    // sintoma vence noticia/compara/compra fracos e verbo solto;
+    // miss da ficha segue fluxo normal (noticia/pesquisa inclusas).
     if sintoma || conceito {
         return format!("{{\"ordem\":\"memoria_primeiro\",\"motivo\":\"{}\"}}",
             esc(if sintoma { "sintoma_ou_situacao" } else { "conceito" }));
     }
-    if pesquisa_explicita {
-        return "{\"ordem\":\"pesquisa_primeiro\",\"motivo\":\"pesquisa_explicita\"}".into();
+    if volatil_fraco || pesquisa_explicita {
+        return "{\"ordem\":\"pesquisa_primeiro\",\"motivo\":\"volatil_ou_pesquisa\"}".into();
     }
     "{\"ordem\":\"normal\",\"motivo\":\"sem_sinal\"}".into()
+}
+
+/// Bloco11 gate de evidencia da compra (citation gate): preco
+/// afirmado precisa resolver numa fonte com URL na resposta;
+/// faltou um dos dois = parcial honesto, nunca completo.
+pub fn gate_compra(texto: &str, resposta: &str) -> String {
+    let t = crate::norm(texto);
+    let compra = palavra(&t, &["comprar", "compra", "preco", "precos",
+        "loja", "oferta", "promocao"]) || has(&t, &["quanto custa",
+        "onde compro", "melhor preco", "vale a pena comprar"]);
+    let r = resposta.to_lowercase();
+    let tem_preco = r.contains("r$") && r.chars().any(|c| c.is_ascii_digit());
+    let tem_fonte = r.contains("http://") || r.contains("https://");
+    let completo = !compra || (tem_preco && tem_fonte);
+    let mut faltando: Vec<&str> = vec![];
+    if compra && !tem_preco { faltando.push("\"preco\""); }
+    if compra && !tem_fonte { faltando.push("\"fonte\""); }
+    format!("{{\"compra\":{},\"tem_preco\":{},\"tem_fonte\":{},\"completo\":{},\"faltando\":[{}]}}",
+        compra, tem_preco, tem_fonte, completo, faltando.join(","))
 }
 
 #[cfg(test)]
@@ -85,6 +110,22 @@ mod tests {
         assert!(ordem("quanto custa um roteador wifi 6 hoje").contains("pesquisa_primeiro"));
         assert!(ordem("compara preco de fone bluetooth com fonte").contains("pesquisa_primeiro"));
         assert!(ordem("noticia de hoje sobre o pix").contains("pesquisa_primeiro"));
+    }
+    #[test] fn sintoma_vence_noticia_comparacao_fracas() {
+        assert!(ordem("meu roteador fica caindo e reiniciando, vi uma noticia             comparando com outro aparelho, o que eu confiro primeiro")
+            .contains("memoria_primeiro"));
+        assert!(ordem("pix encostando na maquininha, compara com a noticia             que saiu, o que faco se roubarem").contains("memoria_primeiro"));
+        // volatil forte segue pesquisa mesmo com sintoma
+        assert!(ordem("roteador caindo, compara preco de um novo com link onde comprar")
+            .contains("pesquisa_primeiro"));
+        assert!(ordem("noticia de hoje sobre pix").contains("pesquisa_primeiro"));
+    }
+    #[test] fn gate_compra_preco_fonte() {
+        let g = gate_compra("onde comprar roteador wifi 6", "Recomendo o modelo X.");
+        assert!(g.contains("\"completo\":false") && g.contains("preco") && g.contains("fonte"));
+        let g = gate_compra("onde comprar roteador", "Sai por R$ 299. Fontes: https://loja.exemplo/x");
+        assert!(g.contains("\"completo\":true"));
+        assert!(gate_compra("o que e pix", "Pagamento instantaneo.").contains("\"compra\":false"));
     }
     #[test] fn normal_sem_sinal() {
         assert!(ordem("beleza, fechou").contains("\"normal\""));
