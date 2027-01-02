@@ -6905,8 +6905,14 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
         _ex_fila = _pedido_existente(owner, conversa_id, texto)
         if _ex_fila is not None:
             _pid_f, _est_f, _res_f = _ex_fila
+            # bloco21: replay de cache so vale se o efeito ja
+            # aconteceu; fila guardada/pendente repetida reexecuta
+            # (idempotencia protege efeito feito, nao intencao
+            # pendente -- backendbytes.com/articles/
+            # idempotency-patterns-distributed-systems).
             if _est_f == "completo" and _res_f and str(
-                    _res_f.get("acao") or "").startswith("spotify"):
+                    _res_f.get("acao") or "").startswith("spotify") \
+                    and _res_f.get("acao") != "spotify_fila_pendente_v162":
                 _r_f = dict(_res_f); _r_f["final"] = True
                 _r_f["pedido"] = _pid_f
                 return _com_marcador(_r_f)
@@ -8464,6 +8470,19 @@ def _rota_iris_v163(t, contexto=None, spotify_comando=None):
                 resolucao = None
         validacao = iris163.validar_fila_v163(plano, resolucao)
         if validacao["pendente"]:
+            if validacao["uris"] and validacao.get("executavel") \
+                    and spotify_comando is not None:
+                # bloco21: executavel retornava guardado sem chamar
+                # executor (diag vazio no vivo). Executa primeiro.
+                _ex21 = _executar_fila20(spotify_comando,
+                                         validacao["uris"], resolucao)
+                if (_ex21 or {}).get("tocou"):
+                    _resp21 = iris160.resposta_execucao_v162(
+                        validacao, True, (_ex21 or {}).get("artista"))
+                    return {"resposta": _resp21,
+                            "acao": "spotify_fila_v162", "fonte": "iris",
+                            "aprendeu": False, "falar": True,
+                            "stream_frases": True, "falar_texto": _resp21}
             if validacao["uris"] and validacao.get("executavel"):
                 _SPOTIFY_FILA_PENDENTE_V163[sessao] = {
                     "validacao": validacao, "uris": validacao["uris"]}
@@ -8687,7 +8706,13 @@ def _executar_fila20(spotify_comando, uris, resolucao=None):
     transfer-a-users-playback). Retry do servidor so exclui
     aparelho que recusou; nunca repete o mesmo no escuro."""
     if spotify_comando is None or not uris:
-        return {}
+        # bloco21: diag nomeado mesmo sem chamar executor; diag
+        # vazio no vivo escondia onde a fila repetida parava.
+        _FILA_DIAG20.clear(); _FILA_DIAG20.update({
+            "tocou": False, "etapa": "antes_executor",
+            "erro": "sem_cliente_spotify" if spotify_comando is None
+                    else "sem_uri"})
+        return {"tocou": False, "erro": _FILA_DIAG20["erro"]}
     _dev = ""
     _ap = {}
     if isinstance(resolucao, dict):
@@ -8912,6 +8937,19 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "stream_frases": True,
                     "falar_texto": _resp}  # bloco16 voz=texto
         if validacao["pendente"]:
+            if validacao["uris"] and validacao.get("executavel") \
+                    and spotify_comando is not None:
+                # bloco21: executavel retornava guardado sem chamar
+                # executor (diag vazio no vivo). Executa primeiro.
+                _ex21 = _executar_fila20(spotify_comando,
+                                         validacao["uris"], resolucao)
+                if (_ex21 or {}).get("tocou"):
+                    _resp21 = iris160.resposta_execucao_v162(
+                        validacao, True, (_ex21 or {}).get("artista"))
+                    return {"resposta": _resp21,
+                            "acao": "spotify_fila_v162", "fonte": "iris",
+                            "aprendeu": False, "falar": True,
+                            "stream_frases": True, "falar_texto": _resp21}
             if validacao["uris"] and validacao.get("executavel"):
                 _pendente_v162_guardar(sessao, {
                     "validacao": validacao, "uris": validacao["uris"],
@@ -9054,6 +9092,19 @@ def _rota_iris_v161(t, contexto=None, spotify_comando=None):
                 resolucao = None
         validacao = iris160.validar_fila_v161(plano, resolucao)
         if validacao["pendente"]:
+            if validacao["uris"] and validacao.get("executavel") \
+                    and spotify_comando is not None:
+                # bloco21: executavel retornava guardado sem chamar
+                # executor (diag vazio no vivo). Executa primeiro.
+                _ex21 = _executar_fila20(spotify_comando,
+                                         validacao["uris"], resolucao)
+                if (_ex21 or {}).get("tocou"):
+                    _resp21 = iris160.resposta_execucao_v162(
+                        validacao, True, (_ex21 or {}).get("artista"))
+                    return {"resposta": _resp21,
+                            "acao": "spotify_fila_v162", "fonte": "iris",
+                            "aprendeu": False, "falar": True,
+                            "stream_frases": True, "falar_texto": _resp21}
             if validacao["uris"] and validacao.get("executavel"):
                 _SPOTIFY_FILA_PENDENTE_V161[sessao] = {
                     "validacao": validacao, "uris": validacao["uris"]}
@@ -9444,8 +9495,11 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             # bloco17: "e a fila?" tambem revalida aparelho (caixa
             # ativa vol70 e resposta dizia nenhum aparelho); estado
             # executa a pendente pelo "toca", repetida re-resolve.
+            # bloco21: repetida com URIs pendentes executa direto
+            # ("toca"); re-resolver o texto podia voltar pendente
+            # sem URI e nunca chamar o executor.
             _exec3 = _rota_iris_v162(
-                "toca" if _r3.get("tipo") == "fila_estado" and _pend3 else t,
+                "toca" if (_pend3 and _pend3.get("uris")) else t,
                 contexto, spotify_comando)
             if _exec3 and _exec3.get("acao") != "spotify_fila_pendente_v162" \
                     and "Abra o Spotify e" not in str(
