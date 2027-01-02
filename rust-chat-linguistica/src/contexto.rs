@@ -238,7 +238,7 @@ const MARCADORES_FEITO: &[&str] = &[
     "ja ta pronta", "ja esta pronta", "ja ta pronto", "ja esta pronto",
     "ja ta resolvida", "ja esta resolvida", "ja ta resolvido",
     "ja esta resolvido", "ja ta concluida", "ja esta concluida",
-    "ja ta concluido", "ja esta concluido", "ja entregue",
+    "ja ta concluido", "ja esta concluido", "ja entregue", "ja paga", "ja pago", "ja feita", "ja feito",
     "ja comprada", "ja comprado", "ja paguei", "ja fiz", "ja comprei",
     "ja revisei", "ja foi", "paguei", "ta paga", "ta pago",
     "concluido", "resolvido",

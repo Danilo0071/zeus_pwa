@@ -76,7 +76,33 @@ pub(crate) fn sequencia_segmentos(bruto: &str) -> Vec<String> {
         ini = *b;
     }
     segs.push(orig[ini..].iter().collect::<String>());
-    segs.iter().map(|s| s.trim_matches(|c| " ,.;".contains(c)).to_string())
+    // bloco7: prefixo de comando nao gruda no 1o segmento
+    // ("toca fila X"/"coloca na fila X"/"toca pra mim X" -> "X");
+    // "volta pras minhas curtidas" canoniza p/ "curtidas".
+    let limpa = |s: &String| -> String {
+        let mut t = s.trim_matches(|c| " ,.;".contains(c)).to_string();
+        loop {
+            let n = norm(&t);
+            let mut cortou = false;
+            for pre in ["toca pra mim ", "coloca na fila ", "poe na fila ",
+                        "bota na fila ", "toca fila ", "coloca fila ",
+                        "fila ", "toca ", "coloca ", "poe ", "bota ",
+                        "solta ", "pra mim "] {
+                if n.starts_with(pre) {
+                    t = t.chars().skip(pre.chars().count()).collect::<String>()
+                        .trim_start().to_string();
+                    cortou = true; break;
+                }
+            }
+            if !cortou { break; }
+        }
+        let n = norm(&t);
+        if n.contains("curtidas") && n.split_whitespace().count() <= 5 {
+            return "curtidas".to_string();
+        }
+        t
+    };
+    segs.iter().map(limpa)
         .filter(|s| s.chars().count() > 3).take(6).collect()
 }
 
@@ -244,7 +270,7 @@ mod tests {
         // nomes/campos iguais ao zeus_linguistica.py (troca 1)
         let r = analisar("fila Raça Negra antiga depois Gian e Giovani antiga depois curtidas");
         assert!(r.contains("\"intencoes\":[\"spotify\"]"));
-        assert!(r.contains("\"sequencia\":[\"fila Raça Negra antiga\",\"Gian e Giovani antiga\",\"curtidas\"]"));
+        assert!(r.contains("\"sequencia\":[\"Raça Negra antiga\",\"Gian e Giovani antiga\",\"curtidas\"]"));
         assert!(analisar("não entendi direito me explica").contains("\"continuacao\":\"explicar_simples\""));
         assert!(analisar("releia o que você falou").contains("\"recuperar\":true"));
         assert!(analisar("peraí segura a onda").contains("\"correcao\":true"));

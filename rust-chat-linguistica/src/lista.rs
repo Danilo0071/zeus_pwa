@@ -95,6 +95,24 @@ fn item_valido(nome: &str) -> bool {
             .iter().any(|p| t.starts_with(p))
 }
 
+/// bloco7: criacao+pergunta na MESMA mensagem nao e rejeitada:
+/// corta a cauda interrogativa ("... O que falta? Qual o nome?")
+/// e parseia so a criacao; pergunta sozinha continua sem mutar.
+/// Melhoria: ato de dialogo tipado (inform+request na mesma fala
+/// sao dois atos; valida cada um contra o estado).
+pub fn sem_cauda_pergunta(texto: &str) -> String {
+    let n = norm(texto);
+    let mut corte = texto.chars().count();
+    for marca in [". o que falta", ". quais", ". qual ", "? qual",
+                  "? quais", "? o que", " o que falta?", " quais sao os faltantes",
+                  " quais sao as pendencias"] {
+        if let Some(pos) = n.find(marca) {
+            corte = corte.min(n[..pos].chars().count());
+        }
+    }
+    texto.chars().take(corte).collect::<String>().trim().to_string()
+}
+
 fn canonico(nome: &str) -> String {
     norm(nome).trim_matches(|c| " ,;:-.".contains(c)).trim().to_string()
 }
@@ -112,7 +130,7 @@ const VERBOS_TAREFA: &[&str] = &["revisar", "comprar", "pagar", "fazer",
 /// com verbo de tarefa; feito sai do segmento (feitos_lista).
 fn itens_naturais(texto: &str) -> Vec<String> {
     let n = norm(texto);
-    let ancora = tem(&n, &["anota", "preciso", "tenho que", "precisa"])
+    let ancora = tem(&n, &["anota", "preciso", "tenho que", "precisa", "guarda ai", "guarda isso"])
         || VERBOS_TAREFA.iter().any(|v| n.contains(&format!("falta {}", v)));
     if !ancora { return Vec::new(); }
     let mut itens: Vec<String> = Vec::new();
@@ -122,7 +140,7 @@ fn itens_naturais(texto: &str) -> Vec<String> {
             if parte.is_empty() || parte.starts_with("objetivo") { continue; }
             let ws: Vec<&str> = parte.split_whitespace().collect();
             // verbo apos a ancora do segmento, senao verbo no inicio
-            let ini = ["preciso", "precisa", "falta", "anota"].iter()
+            let ini = ["preciso", "precisa", "falta", "anota", "tarefas"].iter()
                 .filter_map(|a| ws.iter().position(|w| w == a))
                 .min().map(|p| p + 1).unwrap_or(0);
             let pos = ws[ini..].iter().position(|w| VERBOS_TAREFA.contains(w))
@@ -138,6 +156,15 @@ fn itens_naturais(texto: &str) -> Vec<String> {
                 continue;
             }
             // feito dito como substantivo: "a conta de luz ja ta paga"
+            if tem(parte, &["ja paguei", "ja fiz", "ja comprei"]) {
+                let nome = parte.split(" ja ").next().unwrap_or("").trim();
+                let nome = nome.trim_start_matches("a ").trim_start_matches("o ");
+                let nucleo = nome.trim_end_matches(" eu").trim();
+                if nucleo.chars().count() > 3
+                    && !itens.iter().any(|i| canonico(i).contains(nucleo)) {
+                    itens.push(nucleo.to_string());
+                }
+            }
             if tem(parte, &["ja ta paga", "ja esta paga", "ja ta pago",
                             "ja esta pago", "ja ta feita", "ja ta feito"]) {
                 let nome = parte.split(" ja ").next().unwrap_or("").trim();
@@ -230,11 +257,12 @@ pub fn montar(falas: &[Fala]) -> ListaEstado {
     let mut e = ListaEstado::default();
     for (turno, fala) in falas.iter().enumerate() {
         if fala.de != "danilo" { continue; } // eco do Zeus nao muta
-        let n = norm(&fala.texto);
-        let mut achados: Vec<String> = itens_lista(&fala.texto)
+        let fonte = sem_cauda_pergunta(&fala.texto);
+        let n = norm(&fonte);
+        let mut achados: Vec<String> = itens_lista(&fonte)
             .into_iter().filter(|i| item_valido(i)).collect();
         let natural = achados.is_empty();
-        if natural { achados = itens_naturais(&fala.texto); }
+        if natural { achados = itens_naturais(&fonte); }
         let add = verbo_lista(&n, VERBOS_ADD)
             .or_else(|| verbo_lista(&n, &["continua a lista com", "continua com"]));
         let tira = verbo_lista(&n, VERBOS_TIRA);
@@ -246,7 +274,7 @@ pub fn montar(falas: &[Fala]) -> ListaEstado {
         if !achados.is_empty() && substitui {
             // criacao/substituicao: supersessao da lista inteira,
             // dedupe canonico, feito por segmento na mesma fala
-            let feitos = feitos_lista(&fala.texto, &achados);
+            let feitos = feitos_lista(&fonte, &achados);
             let mut novos: Vec<Item> = Vec::new();
             for nome in &achados {
                 if novos.iter().any(|i: &Item| canonico(&i.nome) == canonico(nome)) {
@@ -270,10 +298,10 @@ pub fn montar(falas: &[Fala]) -> ListaEstado {
                 } else { "ListaSubstituida".into() });
                 e.itens = novos;
             }
-            let (mut p, mut o) = projeto_objetivo(&fala.texto);
+            let (mut p, mut o) = projeto_objetivo(&fonte);
             if natural {
-                if p.is_empty() { p = projeto_natural(&fala.texto); }
-                if o.is_empty() { o = objetivo_natural(&fala.texto); }
+                if p.is_empty() { p = projeto_natural(&fonte); }
+                if o.is_empty() { o = objetivo_natural(&fonte); }
             }
             if !p.is_empty() { e.projeto = p; }
             if !o.is_empty() { e.objetivo = o; }
