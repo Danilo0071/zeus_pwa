@@ -5022,6 +5022,78 @@ def _cache_evidencia_put(chave, resultados):
             _CACHE_EVIDENCIA.pop(next(iter(_CACHE_EVIDENCIA)), None)
         _CACHE_EVIDENCIA[chave] = (time.monotonic(), copy.deepcopy(resultados))
 
+# correcao14 desenho: cache de anuncio CONFERIDO com validade
+# (freshness lifetime, RFC 9111 https://www.rfc-editor.org/info/rfc9111)
+# + job assincrono reaproveitavel. Timeout do chat nao descarta o
+# job: ele fica pendente por chave e a proxima chamada le o mesmo
+# resultado (sem despachar outro), populando o cache. Stale nao
+# serve como conferido: passou da validade, busca de novo.
+_CACHE_ANUNCIO31={}
+_JOB_ANUNCIO31={}
+def _chave_anuncio31(texto):
+    n=_sem_acento(texto or "")
+    if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n):
+        bairros=tuple(x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n))
+        teto=re.search(r"(?:ate|maximo|teto)\D{0,12}(\d{3,5})",n)
+        return ("aluguel","ipatinga" if "ipatinga" in n or bairros else "",bairros,teto.group(1) if teto else "")
+    if re.search(r"roteador|wi-?fi 6",n): return ("roteador_wifi6",)
+    return ("anuncio",_consulta_curta(texto))
+def _ttl_anuncio31(texto):
+    try:
+        v=float(os.getenv("ZEUS_ANUNCIO31_CACHE_TTL_S","") or 0)
+        if v>0: return max(60.0,min(86400.0,v))
+    except Exception: pass
+    return 21600.0 if _chave_anuncio31(texto)[0]=="aluguel" else 7200.0
+def _anuncio_conferido31(x):
+    u=str((x or {}).get("url") or "")
+    return bool(_link_direto31(u) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(u)))
+def _cache_anuncio31_get(texto):
+    import copy
+    chave=_chave_anuncio31(texto)
+    with _CACHE_EVIDENCIA_LOCK:
+        item=_CACHE_ANUNCIO31.get(chave)
+        if not item: return None
+        idade=time.time()-item["conferido_em"]
+        if idade>item["validade_s"]:
+            _CACHE_ANUNCIO31.pop(chave,None); return None
+        saida=copy.deepcopy(item["anuncios"])
+    for x in saida:
+        x["_cache_idade_s"]=int(idade); x["_cache_validade_s"]=int(item["validade_s"])
+    return saida
+def _cache_anuncio31_put(texto,anuncios):
+    import copy
+    bons=[dict(x) for x in (anuncios or []) if _anuncio_conferido31(x)]
+    if not bons: return []
+    chave=_chave_anuncio31(texto)
+    with _CACHE_EVIDENCIA_LOCK:
+        if len(_CACHE_ANUNCIO31)>=32: _CACHE_ANUNCIO31.pop(next(iter(_CACHE_ANUNCIO31)),None)
+        _item14={"conferido_em":time.time(),"validade_s":_ttl_anuncio31(texto),"anuncios":copy.deepcopy(bons[:6])}
+        _CACHE_ANUNCIO31[chave]=_item14
+        if chave[0]=="aluguel" and len(chave[2])>1:
+            for _b in chave[2]: _CACHE_ANUNCIO31[(chave[0],chave[1],(_b,),chave[3])]=_item14
+    return bons[:6]
+def _ler_resultado_job31(job):
+    try:
+        try:
+            from agentes.zeus_ponte_muse import adaptador_github as _ag
+        except Exception:
+            from zeus_ponte_muse import adaptador_github as _ag
+        gh=_ag()
+        if not gh: return False,[],None,"sem_adaptador"
+        lr=gh.ler_texto("ponte_muse/resultados/"+job+".json") or {}
+        if not lr.get("ok"): return False,[],None,None
+        d=json.loads(lr.get("texto") or lr.get("conteudo") or "{}")
+        res=d.get("resultado") or d; anuncios=[]
+        for x in (res.get("anuncios") or []):
+            if not isinstance(x,dict): continue
+            u=str(x.get("url") or "")
+            if _link_direto31(u) and (_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(u)):
+                x=dict(x); x.setdefault("_provedor","codespace_anuncio31")
+                x.setdefault("fonte",re.sub(r"^https?://(www\.)?","",u).split("/")[0]); anuncios.append(x)
+        return True,anuncios[:6],str(res.get("etapas") or "")[:500] or None,(None if anuncios else ("job_"+str(res.get("erro") or res.get("status") or "sem_anuncio"))[:60])
+    except Exception as _e:
+        return False,[],None,_erro_http(_e)
+
 def _codespace_anuncios31(texto, espera_s=None):
     """correcao8 troca de executor: host/Streamlit recusados
     (403) e provedores fora (401/432/429); quem busca anuncio
@@ -5039,11 +5111,28 @@ def _codespace_anuncios31(texto, espera_s=None):
     if str(os.getenv("ZEUS_ANUNCIO31_COMPUTADOR","1")).strip()=="0":
         _diag31_chamada("codespace_anuncio31",0,"desligado_env",None); return []
     try:
-        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","90") or 90)
+        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","45") or 45)
     except Exception: espera=28.0
     # correcao9 orcamento: acordar+enfileirar+espera cabe no
     # teto do chat; local nao empilha depois (ver _buscar_rank)
-    espera=max(0.0,min(110.0,espera))  # correcao10: frio cabe no pedido 180s
+    espera=max(0.0,min(55.0,espera))  # correcao14: teto servidor, job pendente reaproveitavel
+    _chave14=_chave_anuncio31(texto)
+    with _CACHE_EVIDENCIA_LOCK:
+        _pend14=dict(_JOB_ANUNCIO31.get(_chave14) or {})
+    if _pend14.get("job"):
+        _fim14=time.monotonic()+espera
+        while True:
+            _pronto14,_an14,_et14,_er14=_ler_resultado_job31(_pend14["job"])
+            if _pronto14:
+                with _CACHE_EVIDENCIA_LOCK: _JOB_ANUNCIO31.pop(_chave14,None)
+                if _et14: _ANUNCIO31_DIAG["codespace_etapas"]=_et14
+                if _an14: _cache_anuncio31_put(texto,_an14)
+                _diag31_chamada("codespace_anuncio31",len(_an14),_er14 or "job_reaproveitado",None)
+                return _an14
+            if time.monotonic()>=_fim14: break
+            time.sleep(1.0)
+        _diag31_chamada("codespace_anuncio31",0,"job_pendente_reaproveitavel",None)
+        return []
     try:
         zc=_importar_v108("zeus_codespace")
         if zc is None or not hasattr(zc,"pedir_ferramenta_computador"):
@@ -5066,40 +5155,30 @@ def _codespace_anuncios31(texto, espera_s=None):
         # o local nao empilha (orcamento do chat). Wake autonomo
         # continua exigindo token com escopo codespace.
         if not acordou:
-            espera=min(espera,60.0)
+            espera=min(espera,45.0)
         r=zc.pedir_ferramenta_computador(texto,"anuncio31",
             {"texto_anuncio31":texto},origem="app") or {}
         job=str(r.get("job_id") or "")
         if not job:
             _diag31_chamada("codespace_anuncio31",0,"sem_job_acordou_%s"%acordou,None); return []
-        from agentes.zeus_ponte_muse import adaptador_github as _ag31
+        with _CACHE_EVIDENCIA_LOCK:
+            _JOB_ANUNCIO31[_chave14]={"job":job,"criado_em":time.time()}
     except Exception as _e:
-        try:
-            from zeus_ponte_muse import adaptador_github as _ag31
-        except Exception:
-            _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
-    fim=time.monotonic()+espera; anuncios=[]; erro=("job_espera_%ss_start%s_estado_%s" if acordou else "job_start403_sem_daemon_%ss_start%s_estado_%s")%(int(espera),_diag_start.get("start_status") or _diag_start.get("get_status") or 0,_diag_start.get("estado") or "?")
+        _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
+    fim=time.monotonic()+espera; anuncios=[]
+    erro=("job_espera_%ss_start%s_estado_%s" if acordou else "job_start403_sem_daemon_%ss_start%s_estado_%s")%(int(espera),_diag_start.get("start_status") or _diag_start.get("get_status") or 0,_diag_start.get("estado") or "?")
     while True:
-        try:
-            gh=_ag31()
-            if gh:
-                lr=gh.ler_texto("ponte_muse/resultados/"+job+".json") or {}
-                if lr.get("ok"):
-                    d=json.loads(lr.get("texto") or lr.get("conteudo") or "{}")
-                    res=d.get("resultado") or d
-                    for x in (res.get("anuncios") or []):
-                        if not isinstance(x,dict): continue
-                        u=str(x.get("url") or "")
-                        if _link_direto31(u) and (_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(u)):
-                            x=dict(x); x.setdefault("_provedor","codespace_anuncio31")
-                            x.setdefault("fonte",re.sub(r"^https?://(www\.)?","",u).split("/")[0])
-                            anuncios.append(x)
-                    if res.get("etapas"): _ANUNCIO31_DIAG["codespace_etapas"]=str(res.get("etapas"))[:500]
-                    erro=None if anuncios else ("job_"+str(res.get("erro") or res.get("status") or "sem_anuncio"))[:60]
-                    break
-        except Exception as _e:
-            erro=_erro_http(_e)
-        if time.monotonic()>=fim: break
+        _pronto14,_an14,_et14,_er14=_ler_resultado_job31(job)
+        if _pronto14:
+            anuncios=_an14; erro=_er14
+            if _et14: _ANUNCIO31_DIAG["codespace_etapas"]=_et14
+            with _CACHE_EVIDENCIA_LOCK: _JOB_ANUNCIO31.pop(_chave14,None)
+            if anuncios: _cache_anuncio31_put(texto,anuncios)
+            break
+        if _er14: erro=_er14
+        if time.monotonic()>=fim:
+            erro="job_pendente_reaproveitavel"  # correcao14: nao descarta
+            break
         time.sleep(1.0)  # correcao13: poll 1s dentro do orcamento
     _diag31_chamada("codespace_anuncio31",len(anuncios),erro,None)
     return anuncios[:6]
@@ -5121,6 +5200,14 @@ def _buscar_rank(texto):
     qs = _consultas_intencao(texto)
     _dom_anuncio=_dominios_busca31(texto) if not _dom else None
     chave = ("b31|"+"|".join(qs), tuple(_dom or _dom_anuncio or ()))
+    if _dom_anuncio and _executor31()!="codespace":
+        _cache14=_cache_anuncio31_get(texto)
+        if _cache14:
+            _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(
+                consultas=qs,dominios_anuncio=_dom_anuncio,executor=_executor31(),
+                chamadas=[{"provedor":"cache_anuncio31","n":len(_cache14),"erro":"hit_idade_%ss_validade_%ss"%(_cache14[0].get("_cache_idade_s",0),_cache14[0].get("_cache_validade_s",0)),"dominios":_dom_anuncio}],
+                n_brutos=len(_cache14),cache="anuncio_hit",n_direto_preco=len(_cache14),n_rank=len(_cache14))
+            return _cache14
     cache = _cache_evidencia_get(chave)
     if cache is not None and _dom_anuncio and not any(
             _link_direto31(x.get("url")) and (_preco_completo31(
@@ -5265,6 +5352,7 @@ def _buscar_rank(texto):
                 except Exception:
                     pass
         r = _rank_resultados(texto, todos)
+    if _dom_anuncio: _cache_anuncio31_put(texto,r)
     if not (_dom_anuncio
             and not any(_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")) for x in r)):
         _cache_evidencia_put(chave, r)  # v155 evidencia sem preco nao congela 300s
@@ -6026,7 +6114,7 @@ def _pesquisa_agente(texto):
         try: resultados=_rank_resultados(t,_google_news_resultados(_consulta_curta(t) or t[:60],8))
         except Exception: resultados=[]
     if (_dominios_anuncio31(t) and not _anuncios_linhas31(resultados)
-            and "fonte_direta" not in str(_ANUNCIO31_DIAG.get("etapas") or "")):
+            and not _ANUNCIO31_DIAG.get("chamadas")):  # correcao14: nao repete fonte direta (timeout aluguel)
         try:
             _cat31="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
             _dir31,_cont31=_fonte_direta_resultados(t,{"categoria":_cat31,
@@ -8216,7 +8304,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao13_orcamento_daemon_50s_produto_intercalado", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao14_cache_validade_job_reaproveitavel_teto55", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),

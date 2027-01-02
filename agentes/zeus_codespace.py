@@ -1,5 +1,5 @@
 """Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
-Bloco31 correcao13: daemon COMPLETO com ferramenta anuncio31 neste
+Bloco31 correcao14: daemon COMPLETO com ferramenta anuncio31 neste
 arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
 import json, os, re, socket, subprocess, sys, time
 from datetime import datetime, timezone
@@ -9,7 +9,7 @@ from urllib.parse import quote_plus
 NOVNC_URL = os.environ.get("ZEUS_CODESPACES_NOVNC_URL", "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale")
 CLONE = Path(os.environ.get("ZEUS_PONTE_CLONE", "/tmp/zeus-ponte-codespace"))
 
-def _orcamento31(inicio, total_s=50.0):
+def _orcamento31(inicio, total_s=45.0):  # correcao14: cabe na sonda 55s + push
     # correcao13: orcamento unico do job anuncio31. Servidor sonda
     # o daemon por 60s (start403); daemon devolve em <=50s p/
     # sobrar fila/poll/push. Playwright oficial: timeout por
