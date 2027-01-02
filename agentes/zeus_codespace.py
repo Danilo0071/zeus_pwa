@@ -340,6 +340,62 @@ def _executar_ferramenta_no_computador(dados):
                 alvo=(titulo+" "+link).lower()
                 if cat not in alvo and "chave" not in alvo and "guincho" not in alvo: return
                 vistos.add(link); candidatos.append({"titulo":titulo[:120],"url":link})
+            def _extrair37(html_pag):
+                # correcao4: endereco/geo da pagina: schema.org
+                # LocalBusiness (address PostalAddress, geo,
+                # telephone, openingHours), meta geo, link Maps
+                # com coords, <address> e regex rua+numero.
+                # https://schema.org/LocalBusiness
+                tel=end=horario=None; lat=lon=None
+                def _walk37(o):
+                    nonlocal tel,end,horario,lat,lon
+                    if isinstance(o,dict):
+                        ad=o.get("address")
+                        if isinstance(ad,dict) and not end:
+                            end=", ".join(str(ad.get(k)) for k in ("streetAddress","addressLocality","addressRegion") if ad.get(k)) or None
+                        elif isinstance(ad,str) and len(ad)>8 and not end: end=ad[:120]
+                        geo=o.get("geo")
+                        if isinstance(geo,dict) and lat is None:
+                            try: lat,lon=float(geo["latitude"]),float(geo["longitude"])
+                            except Exception: pass
+                        if o.get("telephone") and not tel: tel=str(o["telephone"])[:30]
+                        oh=o.get("openingHours")
+                        if oh and not horario: horario="24 horas" if "00:00" in str(oh) and "23:59" in str(oh) else str(oh)[:60]
+                        for v in o.values(): _walk37(v)
+                    elif isinstance(o,list):
+                        for v in o: _walk37(v)
+                for _mj in re.finditer(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>',html_pag,re.S|re.I):
+                    try: _walk37(json.loads(_mj.group(1).strip()))
+                    except Exception: pass
+                if lat is None:
+                    _mg=re.search(r'geo\.position"[^>]+content="(-?\d+\.\d+)[;,](-?\d+\.\d+)"',html_pag) or re.search(r'!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)',html_pag) or re.search(r'[?&](?:q|query)=(-?\d+\.\d+),(-?\d+\.\d+)',html_pag)
+                    if _mg:
+                        try: lat,lon=float(_mg.group(1)),float(_mg.group(2))
+                        except Exception: lat=lon=None
+                texto_pag=re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",html_pag)))
+                if not tel:
+                    mt=re.search(r"(?:\+?55\s*)?\(?31\)?\s*9?\d{4}[- ]?\d{4}",texto_pag)
+                    if mt: tel=mt.group(0).strip()
+                if not end:
+                    ma=re.search(r"<address[^>]*>(.*?)</address>",html_pag,re.S|re.I)
+                    if ma: end=re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",ma.group(1)))).strip()[:120] or None
+                if not end:
+                    me=re.search(r"((?:Av\.?|Avenida|Rua|R\.|Rod\.?|Rodovia|Praca|Alameda|Travessa)\s+[^,;]{3,60},?\s*(?:n[\u00bao.]?\s*)?\d{1,6}(?:\s*[-,]\s*[^,;]{2,50}){0,2})",texto_pag)
+                    if me: end=me.group(1).strip()[:120]
+                if not horario and re.search(r"24\s*(horas|h)\b",texto_pag,re.I): horario="24 horas"
+                if end and not re.search(r"\d",end): end=None  # so cidade nao e endereco
+                if tel and re.search(r"0{5,}",re.sub(r"\D","",tel)): tel=None  # telefone falso de agregador
+                return tel,end,horario,lat,lon,texto_pag
+            def _score37(i):
+                # correcao4: item com endereco/geo e DDD local na
+                # frente; agregador/diretorio generico atras
+                sc=0
+                if i.get("endereco"): sc+=4
+                if i.get("lat") is not None: sc+=3
+                if i.get("telefone") and "31" in re.sub(r"\D","",i["telefone"])[:4]: sc+=2
+                if i.get("horario"): sc+=1
+                if any(x in i["url"] for x in ("locaisdobrasil","telelistas","guiamais","apontador","solutudo","cylex","hotfrog")): sc-=5
+                return -sc
             itens=[]; vistos=set(); candidatos=[]
             _q37=urllib.parse.quote_plus(consulta)
             for _nome37,_url37 in (("bing_rss","https://www.bing.com/search?format=rss&q="+_q37),
@@ -358,28 +414,24 @@ def _executar_ferramenta_no_computador(dados):
                     etapas.append("%s:cand%d"%(_nome37,len(candidatos)))
                 except Exception as _e37:
                     etapas.append("%s:erro_%s"%(_nome37,type(_e37).__name__))
-            for cand in candidatos[:6]:
-                if len(itens)>=3: break
+            for cand in candidatos[:8]:
+                if len(itens)>=5: break
                 try:
                     html_pag,url_final=_get37(cand["url"])
                     if re.search(r"captcha|verify you are human",html_pag,re.I):
                         etapas.append("pagina_captcha_fora"); continue
-                    texto_pag=re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]+>"," ",html_pag)))
+                    tel,end,horario,lat37,lon37,texto_pag=_extrair37(html_pag)
                     if cidade and cidade.lower() not in texto_pag.lower() and cidade.lower() not in url_final.lower():
                         etapas.append("pagina_sem_cidade"); continue
-                    tel=None; mt=re.search(r"(?:\+?55\s*)?\(?31\)?\s*9?\d{4}[- ]?\d{4}",texto_pag)
-                    if mt: tel=mt.group(0).strip()
-                    end=None; me=re.search(r"((?:Av\.?|Avenida|Rua|R\.)\s+[^,;]{3,60},?\s*(?:n[ºo.]?\s*)?\d{1,6}[^,;]{0,60})",texto_pag)
-                    if me: end=me.group(1).strip()[:120]
-                    horario="24 horas" if re.search(r"24\s*(horas|h)\b",texto_pag,re.I) else None
                     nome=re.split(r"\s*[|\-–—]\s*",cand["titulo"])[0].strip() or cand["url"]
                     if cat not in nome.lower() and "chave" not in nome.lower(): nome=(cat.capitalize()+" "+nome)[:120]
-                    itens.append({"nome":nome[:120],"url":url_final,"telefone":tel,"endereco":end,"horario":horario,
+                    itens.append({"nome":nome[:120],"url":url_final,"telefone":tel,"endereco":end,"horario":horario,"lat":lat37,"lon":lon37,
                                   "fonte":re.sub(r"^https?://(www\.)?","",url_final).split("/")[0]})
                     etapas.append("pagina_http_item%d"%len(itens))
                 except Exception as _e37:
                     etapas.append("pagina_http_erro_%s"%type(_e37).__name__)
             if itens:
+                itens.sort(key=_score37)
                 return {"status":"ok","executor":"codespace","itens37":itens[:5],
                         "etapas":";".join(etapas)[:500],
                         "resumo":"; ".join(i["nome"] for i in itens)[:500]}
@@ -442,27 +494,22 @@ def _executar_ferramenta_no_computador(dados):
                         html_pag = page.content(); url_final = page.url
                         if re.search(r"captcha|nao sou um robo|verify you are human", html_pag, re.I):
                             etapas.append("pagina_captcha_fora"); continue
-                        texto_pag = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", html_pag)))
+                        tel, end, horario, lat37, lon37, texto_pag = _extrair37(html_pag)
                         if cidade and cidade.lower() not in texto_pag.lower() and cidade.lower() not in url_final.lower():
                             etapas.append("pagina_sem_cidade"); continue
-                        tel = None
-                        mt = re.search(r"(?:\+?55\s*)?\(?31\)?\s*9?\d{4}[- ]?\d{4}", texto_pag)
-                        if mt: tel = mt.group(0).strip()
-                        end = None
-                        me = re.search(r"((?:Av\.?|Avenida|Rua|R\.)\s+[^,;]{3,60},?\s*(?:n[ºo.]?\s*)?\d{1,6}[^,;]{0,60})", texto_pag)
-                        if me: end = me.group(1).strip()[:120]
-                        horario = "24 horas" if re.search(r"24\s*(horas|h)\b", texto_pag, re.I) else None
                         nome = cand["titulo"]
                         nome = re.split(r"\s*[|\-–—]\s*", nome)[0].strip() or cand["url"]
                         if cat not in nome.lower() and "chave" not in nome.lower():
                             nome = (cat.capitalize() + " " + nome)[:120]
                         itens.append({"nome": nome[:120], "url": url_final,
                                       "telefone": tel, "endereco": end,
+                                      "lat": lat37, "lon": lon37,
                                       "horario": horario,
                                       "fonte": re.sub(r"^https?://(www\.)?", "", url_final).split("/")[0]})
                         etapas.append("pagina_item%d" % len(itens))
                     except Exception as e:
                         etapas.append("pagina_erro_%s" % type(e).__name__)
+            itens.sort(key=_score37)
             return {"status": "ok" if itens else "sem_local",
                     "executor": "codespace", "itens37": itens[:5],
                     "etapas": ";".join(etapas)[:500],

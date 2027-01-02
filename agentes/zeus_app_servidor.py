@@ -6863,7 +6863,15 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
     itens=[]
     for x in (dados.get("itens37") or []):
         if isinstance(x,dict) and x.get("nome") and str(x.get("url") or "").startswith("http"):
-            itens.append({"nome":str(x["nome"])[:120],"dist_km":x.get("dist_km"),
+            _d37p=x.get("dist_km")
+            if _d37p is None and latlon:
+                try:
+                    _la37,_lo37=float(x["lat"]),float(x["lon"]); _pp37=_m37.pi/180
+                    _aa37=_m37.sin((_la37-latlon[0])*_pp37/2)**2+_m37.cos(latlon[0]*_pp37)*_m37.cos(_la37*_pp37)*_m37.sin((_lo37-latlon[1])*_pp37/2)**2
+                    _d37p=round(12742*_m37.asin(_m37.sqrt(_aa37)),1)
+                    if _d37p>25: _d37p=None
+                except Exception: _d37p=None
+            itens.append({"nome":str(x["nome"])[:120],"dist_km":_d37p,
                 "telefone":x.get("telefone") or None,"endereco":x.get("endereco") or None,
                 "horario":x.get("horario") or None,"url":x["url"]})
     for el in (dados.get("elements") or []):
@@ -6885,7 +6893,7 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
             "url":"https://www.openstreetmap.org/%s/%s"%(el.get("type") or "node",el.get("id"))})
     itens.sort(key=lambda x:(x["dist_km"] is None,x["dist_km"] or 999))
     itens=itens[:5]
-    _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,executor=_executor31(),etapas="osm")
+    if itens: _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,executor=_executor31(),etapas="osm")
     if not itens:
         try:
             import time as _t37
@@ -6895,6 +6903,7 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
                 if len(_c37)==3: ts,txt,inf=_c37
             idade=int(_t37.time()-ts)
             if txt and idade<=1800:
+                _diag37_update(erros=dados.get("_erros") or {},fonte=inf.get("fonte") or "reserva_web_computador",n=len(inf.get("itens") or []),categoria=cat,cidade=cidade,executor="codespace",etapas="cache_sucesso_%ds"%idade)
                 return {"resposta":txt+" (cache de %ds, fonte nao respondeu agora)"%idade,
                     "acao":"local37","fonte":"local37","aprendeu":False,"final":True,
                     "dados":{"local37":dict(inf,cache_idade_s=idade)}}
@@ -6909,15 +6918,26 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
                 # oficial OSM, 1 req) ate o centro/coords; sem
                 # endereco, distancia omitida, nunca chutada
                 dist=x.get("dist_km")
-                if dist is None and x.get("endereco") and latlon:
-                    try:
-                        from urllib.parse import quote as _q37g
-                        _g=_http_get_json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+_q37g(str(x["endereco"])+" "+(cidade or "")),timeout=6)
-                        if _g:
-                            la,lo=float(_g[0]["lat"]),float(_g[0]["lon"]); pp=_m37.pi/180
-                            aa=_m37.sin((la-latlon[0])*pp/2)**2+_m37.cos(latlon[0]*pp)*_m37.cos(la*pp)*_m37.sin((lo-latlon[1])*pp/2)**2
-                            dist=round(12742*_m37.asin(_m37.sqrt(aa)),1)
-                    except Exception: dist=None
+                # correcao4: geo da pagina (schema LocalBusiness
+                # geo/meta) > endereco geocodificado > nome+cidade
+                # no Nominatim oficial OSM, so aceita <=25km do
+                # centro (nunca distancia chutada)
+                if dist is None and latlon:
+                    _pts37=[]
+                    try: _pts37.append((float(x["lat"]),float(x["lon"])))
+                    except Exception: pass
+                    for _q37t in ([str(x["endereco"])+" "+(cidade or "")] if x.get("endereco") else [])+[str(x["nome"])+" "+(cidade or "")]:
+                        if _pts37: break
+                        try:
+                            from urllib.parse import quote as _q37g
+                            _g=_http_get_json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+_q37g(_q37t),timeout=6)
+                            if _g: _pts37.append((float(_g[0]["lat"]),float(_g[0]["lon"])))
+                        except Exception: pass
+                    for la,lo in _pts37:
+                        pp=_m37.pi/180
+                        aa=_m37.sin((la-latlon[0])*pp/2)**2+_m37.cos(latlon[0]*pp)*_m37.cos(la*pp)*_m37.sin((lo-latlon[1])*pp/2)**2
+                        _d37=round(12742*_m37.asin(_m37.sqrt(aa)),1)
+                        if _d37<=25: dist=_d37; break
                 itens.append({"nome":str(x["nome"])[:120],"dist_km":dist,
                     "telefone":x.get("telefone") or None,"endereco":x.get("endereco") or None,
                     "horario":x.get("horario") or None,"url":x["url"]})
@@ -9026,7 +9046,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao3_daemon_urllib_html_diag_sempre", "diag": _loc37_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
