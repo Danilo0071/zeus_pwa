@@ -10058,6 +10058,8 @@ def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id
         print("[zeus-app v153] rota direta codigo erro=%r" % (_e,), flush=True)
         r = {"resposta": "Entendi o pedido de codigo, Danilo, mas a sandbox falhou no servidor agora. Nao vou inventar saida.",
               "acao": "codigo_erro_servidor", "aprendeu": False}
+    if r is None:
+        r = _ficha_antes_pesquisa(texto)
     if r is None and _pedido_pesquisa_longo(texto):
         try:
             r = dict(_pesquisa_agente(texto))
@@ -10432,6 +10434,39 @@ except Exception:
     from zeus_procedimentos import buscar as _proc_buscar, registrar as _proc_registrar, registrar_conversa as _proc_registrar_conversa, registrar_llm as _proc_llm, metricas as _proc_metricas, iniciar_pedido as _proc_pedido, finalizar_pedido as _proc_finalizar, rota_da_fonte as _proc_rota
     from zeus_ferramentas_internas import ferramenta_interna as _ferramenta_interna
 _entender_original_proc = entender_e_executar
+
+def _ordem_rota10(texto):
+    """Bloco10: ordem Rust memoria x pesquisa/compra. Falha/None =
+    ordem antiga. Fila/lista/TV/Spotify tem dono proprio: normal."""
+    try:
+        if re.search(r"\b(toca|tocar|spotify|curtidas|lista|tv)\b",
+                     _sem_acento(texto or "")):
+            return "normal"
+        try:
+            from agentes.zeus_linguistica_rust import rota_ordem_rust as _ro
+        except Exception:
+            from zeus_linguistica_rust import rota_ordem_rust as _ro
+        d = _ro(texto)
+        return (d or {}).get("ordem") or "normal"
+    except Exception:
+        return "normal"
+
+def _ficha_antes_pesquisa(texto):
+    """Sintoma/parafrase estavel: ficha Neuralese ANTES da captura
+    pesquisa/compra. Hit devolve sem LLM/busca; miss = None e o
+    fluxo normal (pesquisa inclusa) segue na mesma fala."""
+    try:
+        if _ordem_rota10(texto) != "memoria_primeiro":
+            return None
+        cache = _proc_buscar(texto)
+        if cache:
+            print("bloco10 ficha antes pesquisa: tempo_ms=%s metricas=%s"
+                  % (cache.get("tempo_ms"), cache.get("metricas")),
+                  flush=True)
+            return cache
+    except Exception:
+        pass
+    return None
 def _entender_proc_impl(*args, **kwargs):
     texto = args[0] if args else kwargs.get("texto", "")
     contexto = args[1] if len(args) > 1 else kwargs.get("contexto")
@@ -10564,6 +10599,9 @@ def _entender_proc_impl(*args, **kwargs):
                 return _rp
     except Exception:
         pass
+    _ficha10 = _ficha_antes_pesquisa(texto)
+    if _ficha10:
+        return _ficha10
     if _pedido_pesquisa_longo(texto) and "pesquisa" not in (_rota.get("negacoes") or []):
         try:
             _rp=_pesquisa_agente(texto)
@@ -10616,8 +10654,10 @@ def _entender_proc_impl(*args, **kwargs):
         _dono_ferr_c = bool(_plano_spotify_composto(texto)) or bool(
             re.search(r"\b(toca|tocar|spotify|curtidas|lista)\b",
                       _sem_acento(texto or "")))
-        cache = None if (_ic136(texto) or _pedido_pesquisa_longo(texto)
-                         or _dono_ferr_c) else _proc_buscar(texto)  # v146/conversa11: cache nunca antes da ferramenta
+        cache = None if (_ic136(texto) or _dono_ferr_c or (
+            _pedido_pesquisa_longo(texto)
+            and _ordem_rota10(texto) != "memoria_primeiro")
+            ) else _proc_buscar(texto)  # bloco10: sintoma nao veta ficha
     except Exception:
         cache = None
     if cache:
@@ -10686,9 +10726,10 @@ def entender_e_executar(*args, **kwargs):
         # pesquisa c/evidencia/Demeter 93-99/Mnemosine/Hefesto/Iris);
         # follow-up curto nao fura mais pro LLM. Codigo 44/45/49 nao
         # e capturado (negativos nos testes v156/v157).
-        r=None
+        r=_ficha_antes_pesquisa(texto)
         try:
-            r=_v156_deterministico(texto,contexto,_spotify_w)
+            if r is None:
+                r=_v156_deterministico(texto,contexto,_spotify_w)
         except Exception:
             r=None
         # v149: codigo forcado no wrapper (originais 44/45/49 vivo

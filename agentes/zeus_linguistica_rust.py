@@ -439,3 +439,20 @@ def memoria_rust(texto, fichas, entidades=None, numeros=None, agora=None):
                  tipo=(res or {}).get("ficha_id") if isinstance(res, dict)
                  else None)
     return res if isinstance(res, dict) and res.get("ficha_id") else None
+
+
+# --- bloco 10: ordem de rota memoria x pesquisa/compra no Rust ---
+def rota_ordem_rust(texto):
+    """Decisao tipada memoria_primeiro|pesquisa_primeiro|normal.
+    Sintoma/parafrase estavel consulta a ficha ANTES da captura
+    pesquisa/compra; volatil/preco/compra segue busca viva.
+    None/falha = ordem antiga (pesquisa primeiro).
+    Rollback so do bloco 10: ZEUS_ROTA_RUST=0."""
+    if not _ligado() or os.getenv("ZEUS_ROTA_RUST", "1").strip() == "0":
+        return None
+    d = _ctx("rota_ordem", texto)
+    res = (d or {}).get("resultado")
+    _DIAG.update(op="rota_ordem", chamadas=_DIAG["chamadas"] + 1,
+                 tipo=(res or {}).get("ordem") if isinstance(res, dict)
+                 else None)
+    return res if isinstance(res, dict) and res.get("ordem") else None
