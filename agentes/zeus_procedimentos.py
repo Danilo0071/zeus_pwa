@@ -165,7 +165,10 @@ def entidades(texto):
     for token in re.findall(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9]*", str(texto or "")):
         if token[:1].isupper() and len(token) > 2:
             canon = _SIN.get(_sem_acento(token), _sem_acento(token))
-            if canon not in _STOP and canon not in _FOCO:
+            # bloco16: vocativo (Zeus/Danilo) nao e entidade nova;
+            # barrava a parafrase longa do sintoma no gate.
+            if canon not in _STOP and canon not in _FOCO \
+                    and canon not in ("zeus", "danilo"):
                 achadas.add(canon)
     return achadas
 
@@ -600,8 +603,12 @@ def registrar_conversa(texto, resposta, fonte="conversa", tempo_ms=None,
 
 def _adaptar(ficha, texto):
     estrutura = ficha.get("estrutura") or {}
-    causas = [str(c).strip(" .") for c in estrutura.get("causas") or []]
-    testes = [str(t).strip(" .") for t in estrutura.get("testes") or []]
+    # bloco16: estrutura com item repetido duplicava frase na
+    # resposta (TV/sintoma vivo); dedupe preservando ordem.
+    causas = list(dict.fromkeys(
+        str(c).strip(" .") for c in estrutura.get("causas") or [] if str(c).strip()))
+    testes = list(dict.fromkeys(
+        str(t).strip(" .") for t in estrutura.get("testes") or [] if str(t).strip()))
     conclusao = str(estrutura.get("conclusao") or "").strip(" .")
     n = _sem_acento(texto)
     periodo = "de madrugada" if "madrugada" in n else (
@@ -637,9 +644,9 @@ def _adaptar(ficha, texto):
                           + "; ".join(testes) + ".")
     if "sem trocar" in n:
         partes.append("Tudo isso da pra conferir sem trocar o aparelho.")
-    if conclusao:
+    if conclusao and conclusao.lower() not in " ".join(partes).lower():
         partes.append(conclusao[0].upper() + conclusao[1:] + ".")
-    return " ".join(partes)
+    return " ".join(dict.fromkeys(partes))
 
 
 def _canonica_presente():
@@ -689,6 +696,18 @@ def _semear_canonicas():
     volta, rodar duas vezes nao muda nada
     (encore.dev/articles/seed-database-local-development)."""
     if _canonica_presente():
+        # bloco16: ficha viva ja semeada nao recebia exemplo novo;
+        # merge idempotente de exemplos/parafrases na canonica.
+        _extra_ex = ("zeus a internet cai toda noite e o roteador "
+                     "reinicia sozinho vi uma noticia comparando "
+                     "aparelhos o que confiro primeiro")
+        for _f in _FICHAS:
+            if _f.get("id") == _CANONICA_ID:
+                _ex = list(_f.get("exemplos") or [])
+                if _extra_ex not in _ex:
+                    _f["exemplos"] = (_ex + [_extra_ex])[-5:]
+                    _salvar()
+                break
         _PERSIST["canonica"] = True
         if not _PERSIST["canonica_persistida"]:
             _salvar()

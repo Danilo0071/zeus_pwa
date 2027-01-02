@@ -8874,7 +8874,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
+                    "falar_texto": _resp}  # bloco16 voz=texto
         if validacao["pendente"]:
             if validacao["uris"] and validacao.get("executavel"):
                 _pendente_v162_guardar(sessao, {
@@ -9422,17 +9422,23 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                              pendente_texto=str(_pend3.get("texto") or ""))
         except Exception:
             _r3 = None
-        if _r3 and _r3.get("tipo") == "fila_guardar" \
+        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida") \
                 and spotify_comando is not None:
-            # aparelho pode estar ativo: executa antes de guardar
+            # bloco16: repetida idempotente nao e no-op eterno;
+            # revalida aparelho ativo na hora de executar (caixa
+            # ativa vol70 no vivo e fila nao tocou). Melhoria:
+            # checar device ativo antes do comando de fila
+            # (skillmd.com/skills/framerslab/spotify-player).
             _exec3 = _rota_iris_v162(t, contexto, spotify_comando)
-            if _exec3 and "Abra o Spotify e" not in str(
+            if _exec3 and _exec3.get("acao") != "spotify_fila_pendente_v162" \
+                    and "Abra o Spotify e" not in str(
                     _exec3.get("resposta") or ""):
                 return _exec3
-            _pendente_v162_guardar(dono, {
-                "validacao": {"resposta": "", "uris": [],
-                              "pendente": True},
-                "uris": [], "texto": t, "plano": {}})
+            if _r3.get("tipo") == "fila_guardar":
+                _pendente_v162_guardar(dono, {
+                    "validacao": {"resposta": "", "uris": [],
+                                  "pendente": True},
+                    "uris": [], "texto": t, "plano": {}})
             return _r3
         if _r3 and re.search(r"falta, Danilo: (qual|o nome|o objetivo)\b",
                              str(_r3.get("resposta") or "")):
@@ -9602,7 +9608,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 "acao": "spotify_fila_pendente_v162",
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
-                "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
+                "falar_texto": resp}  # bloco16 voz=texto
     return None
 
 
@@ -10505,6 +10511,15 @@ def _ordem_rota10(texto):
     try:
         if re.search(r"\b(toca|tocar|spotify|curtidas|lista)\b",
                      _sem_acento(texto or "")):
+            return "normal"
+        # bloco16: TV hardware tem dono completo; ficha velha
+        # curta/duplicada vencia antes do dono (vivo bloco15).
+        _n16 = _sem_acento(texto or "")
+        if re.search(r"\b(tv|televisao)\b", _n16) and re.search(
+                r"sem luzinha|nem a luzinha|nao acende|nao liga|"
+                r"nem liga|sem energia|tela preta|sem imagem|"
+                r"standby|desligou e nao volta|nao liga mais|"
+                r"sem sinal de vida|apagou de vez|queimou", _n16):
             return "normal"
         try:
             from agentes.zeus_linguistica_rust import rota_ordem_rust as _ro
