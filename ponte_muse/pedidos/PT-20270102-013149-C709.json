@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-013149-C709",
+  "criado_em": "2027-01-02T01:31:49-03:00",
+  "criado_ts": 1798864309.8617618,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao STRKUSDT #2 1798864309",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, STRKUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: STRKUSDT (armar plano na zona atual): SELL IDOLUSDT preco_demo 0.02599 zona 0.0258482-0.0259518 dist +0.15% | SELL ZECUSDT preco_demo 948.2",
+  "dados": {
+    "preco": null,
+    "simbolo": "STRKUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: STRKUSDT (armar plano na zona atual): SELL IDOLUSDT preco_demo 0.02599 zona 0.0258482-0.0259518 dist +0.15% | SELL ZECUSDT preco_demo 948.24 zona 960.385-964.235 dist +1.28%",
+    "job_id": "PLANO-STRKUSDT-1798864298",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798864309,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:STRKUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
