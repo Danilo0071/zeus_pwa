@@ -1,4 +1,6 @@
-"""Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop."""
+"""Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
+Bloco31 correcao9: daemon COMPLETO com ferramenta anuncio31 neste
+arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
 import json, os, re, socket, subprocess, time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -157,9 +159,15 @@ def acordar_codespace():
     segredo do servidor, nunca no chat/resposta). Sem token/nome:
     False honesto, fila ZC continua valendo quando ele ligar."""
     import urllib.request
+    # correcao9 alias: host tem ZEUS_GITHUB_TOKEN (diag correcao8);
+    # so nome, valor nunca sai daqui. Oficial GitHub Codespaces:
+    # POST /user/codespaces/{name}/start (docs.github.com/en/rest/codespaces)
     token = (os.environ.get("ZEUS_CODESPACES_TOKEN", "")
+             or os.environ.get("ZEUS_GITHUB_TOKEN", "")
              or os.environ.get("GITHUB_API_KEY", "")
-             or os.environ.get("GITHUB_TOKEN", "")).strip()
+             or os.environ.get("GITHUB_TOKEN", "")).strip().strip('"').strip("'")
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
     nome = os.environ.get("ZEUS_CODESPACES_NAME", "").strip()
     if not token:
         return False
@@ -170,7 +178,7 @@ def acordar_codespace():
         if not nome:
             req = urllib.request.Request(
                 "https://api.github.com/user/codespaces", headers=headers)
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:
                 dados = json.loads(resp.read() or b"{}")
             lista = dados.get("codespaces") or []
             if not lista:
@@ -183,7 +191,7 @@ def acordar_codespace():
         req = urllib.request.Request(
             "https://api.github.com/user/codespaces/%s/start" % nome,
             data=b"{}", method="POST", headers=headers)
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=5) as resp:
             return resp.status in (200, 201, 202)
     except Exception:
         return False
@@ -249,6 +257,77 @@ def _executar_ferramenta_no_computador(dados):
             resp = seg.responder(dados.get("consulta") or "")
             return {"status": "ok" if resp else "erro",
                     "resumo": (resp or "sem resultado da varredura")[:3500]}
+        if ferramenta == "anuncio31":
+            os.environ["ZEUS_EXECUTOR31"] = "codespace"
+            try:
+                from agentes import zeus_app_servidor as srv
+            except Exception:
+                import zeus_app_servidor as srv
+            texto = dados.get("texto_anuncio31") or dados.get("consulta") or ""
+            def _ok(x):
+                u = str(x.get("url") or "")
+                return bool(srv._link_direto31(u) and (
+                    srv._preco_completo31(str(x.get("trecho") or "") + " " +
+                        str(x.get("trecho_pagina") or ""))[0]
+                    or srv._preco_url31(u)))
+            # correcao9 orcamento: navegador visivel PRIMEIRO
+            # (pagina publica do portal/loja); _buscar_rank sequencial
+            # so se o navegador nao trouxer anuncio (antes ele comia
+            # o prazo do chat e o navegador nem chegava).
+            anuncios = []
+            if len(anuncios) < 2:
+                # navegador visivel do computador, sequencial,
+                # max 3 paginas publicas de portal/loja
+                n = srv._sem_acento(texto)
+                cat = "aluguel" if re.search(
+                    r"aluguel|alugar|imovel|betania|bethania|vagalume", n) else "melhor_preco"
+                loc = {"categoria": cat,
+                       "cidade": "ipatinga" if "ipatinga" in n else None,
+                       "bairros": [x for x in ("bethania", "vagalume")
+                                   if x in n or (x == "bethania" and "betania" in n)]}
+                paginas = srv._paginas_diretas31(texto, loc)[:3]
+                if not (_porta_aberta(5901) and _porta_aberta(6080)):
+                    garantir_desktop()
+                if not _porta_aberta(9222):
+                    abrir_no_navegador("about:blank")
+                    for _ in range(20):
+                        if _porta_aberta(9222): break
+                        time.sleep(0.5)
+                from playwright.sync_api import sync_playwright
+                with sync_playwright() as pw:
+                    nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+                    ctx = nav.contexts[0] if nav.contexts else nav.new_context()
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    for pag in paginas:
+                        if len(anuncios) >= 2: break
+                        try:
+                            page.goto(pag["url"], wait_until="domcontentloaded", timeout=10000)
+                            page.wait_for_timeout(800)
+                            html = page.content()
+                        except Exception:
+                            continue
+                        if re.search(r"captcha|nao sou um robo|verify you are human",
+                                     html, re.I):
+                            continue  # nao contorna, nao resolve captcha
+                        for x in srv._extrair_anuncios31(html, pag["url"], cat):
+                            if _ok(x):
+                                anuncios.append(dict(x, _provedor="codespace_navegador31"))
+            if len(anuncios) < 2:
+                for x in (srv._buscar_rank(texto) or []):
+                    if _ok(x):
+                        anuncios.append(dict(x, _provedor="codespace_anuncio31"))
+                    if len(anuncios) >= 2: break
+            vistos, saida = set(), []
+            for x in anuncios:
+                if x.get("url") in vistos: continue
+                vistos.add(x.get("url")); saida.append({
+                    "titulo": str(x.get("titulo") or "")[:160],
+                    "url": x.get("url"), "trecho": str(x.get("trecho") or "")[:700],
+                    "fonte": x.get("fonte"), "_provedor": x.get("_provedor"),
+                    "_preco": x.get("_preco"), "_preco_conferido": True})
+            return {"status": "ok" if saida else "sem_anuncio",
+                    "executor": "codespace", "anuncios": saida[:6],
+                    "resumo": srv._anuncios_linhas31(saida)[:3500]}
     except Exception as e:
         return {"status": "erro",
                 "resumo": "falha executando %s no computador: %s"
@@ -293,7 +372,7 @@ def _preparar_clone():
     email = _git("config", "user.email").stdout.strip() or "Danilo0071@users.noreply.github.com"
     _git("config", "user.name", nome, cwd=CLONE); _git("config", "user.email", email, cwd=CLONE)
 
-def daemon(intervalo=10):
+def daemon(intervalo=3):  # correcao9: fila ZC responde dentro do orcamento do chat
     _preparar_clone(); garantir_desktop()
     print("ZEUS_CODESPACES_DAEMON_ON clone=" + str(CLONE), flush=True)
     feitos = set()

@@ -4341,7 +4341,8 @@ def _env31_diag():
     return {n:bool(_chaves31(n)) for n in
             ("EXA_API_KEY","exa_api_key","TAVILY_API_KEY","tavily_api_key",
              "MERCADOLIVRE_ACCESS_TOKEN","ZEUS_CODESPACES_TOKEN",
-             "ZEUS_CODESPACES_NAME","GITHUB_API_KEY","GITHUB_TOKEN")}
+             "ZEUS_GITHUB_TOKEN","ZEUS_CODESPACES_NAME",
+             "GITHUB_API_KEY","GITHUB_TOKEN")}
 def _diag31_texto():
     # bloco31 correcao: ultima_busca legivel no chat (/prova),
     # so contagens/consultas/erro traduzido, nunca chave nem
@@ -4970,9 +4971,11 @@ def _codespace_anuncios31(texto, espera_s=None):
     if str(os.getenv("ZEUS_ANUNCIO31_COMPUTADOR","1")).strip()=="0":
         _diag31_chamada("codespace_anuncio31",0,"desligado_env",None); return []
     try:
-        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","30") or 30)
-    except Exception: espera=30.0
-    espera=max(0.0,min(35.0,espera))
+        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","28") or 28)
+    except Exception: espera=28.0
+    # correcao9 orcamento: acordar+enfileirar+espera cabe no
+    # teto do chat; local nao empilha depois (ver _buscar_rank)
+    espera=max(0.0,min(30.0,espera))
     try:
         zc=_importar_v108("zeus_codespace")
         if zc is None or not hasattr(zc,"pedir_ferramenta_computador"):
@@ -4991,7 +4994,7 @@ def _codespace_anuncios31(texto, espera_s=None):
             from zeus_ponte_muse import adaptador_github as _ag31
         except Exception:
             _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
-    fim=time.monotonic()+espera; anuncios=[]; erro="espera_%ss_acordou_%s"%(int(espera),acordou)
+    fim=time.monotonic()+espera; anuncios=[]; erro="job_espera_%ss_acordou_%s"%(int(espera),acordou)
     while True:
         try:
             gh=_ag31()
@@ -5007,12 +5010,12 @@ def _codespace_anuncios31(texto, espera_s=None):
                             x=dict(x); x.setdefault("_provedor","codespace_anuncio31")
                             x.setdefault("fonte",re.sub(r"^https?://(www\.)?","",u).split("/")[0])
                             anuncios.append(x)
-                    erro=None if anuncios else str(res.get("erro") or res.get("status") or "sem_anuncio")[:60]
+                    erro=None if anuncios else ("job_"+str(res.get("erro") or res.get("status") or "sem_anuncio"))[:60]
                     break
         except Exception as _e:
             erro=_erro_http(_e)
         if time.monotonic()>=fim: break
-        time.sleep(2.0)
+        time.sleep(1.0)
     _diag31_chamada("codespace_anuncio31",len(anuncios),erro,None)
     return anuncios[:6]
 
@@ -5088,19 +5091,26 @@ def _buscar_rank(texto):
         # Zeus); local so completa se ele nao trouxer 2 anuncios.
         try: todos+=_codespace_anuncios31(texto)
         except Exception as _e: _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None)
-        if _cp31()<2:
+        # correcao9: job no computador tentado consome o orcamento;
+        # empilhar onda local 403 depois estourava o chat (aluguel
+        # timeout correcao8). Sem job (modulo/sem_job/desligado) a
+        # rota local sequencial continua valendo.
+        _job31=any(x.get("provedor")=="codespace_anuncio31" and (x.get("n") or str(x.get("erro") or "").startswith("job_")) for x in _ANUNCIO31_CHAMADAS)
+        if _job31 and _cp31()<2:
+            _diag31_chamada("local_apos_codespace",0,"pulado_orcamento_chat",_dom_anuncio)
+        if not _job31 and _cp31()<2:
          try: todos+=_api_publica31(texto)
          except Exception as _e: _diag31_chamada("mercadolivre_api",0,_erro_http(_e),None)
         _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
         try:
-            _dir,_cont=([],{}) if _cp31()>=2 else _fonte_direta_resultados(texto,{"categoria":_cat,
+            _dir,_cont=([],{}) if (_job31 or _cp31()>=2) else _fonte_direta_resultados(texto,{"categoria":_cat,
                 "cidade":"ipatinga" if "ipatinga" in n else None,
                 "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
             todos+=_dir
             for _f,_n in _cont.items(): _diag31_chamada(_f,_n if isinstance(_n,int) else 0,None if isinstance(_n,int) else _n,_dom_anuncio)
         except Exception as _e:
             _diag31_chamada("fonte_direta",0,_erro_http(_e),_dom_anuncio)
-        if _cp31()<2:
+        if not _job31 and _cp31()<2:
             _base="roteador wifi 6" if "roteador" in n else None
             _qs=[]
             for _d in _dom_anuncio[:2]:
@@ -5117,9 +5127,9 @@ def _buscar_rank(texto):
                     except Exception as _e:
                         _diag31_chamada(_nome,0,_erro_http(_e),_dom_anuncio)
                     if _cp31()>=2: break
-        if _cp31()<2:
+        if not _job31 and _cp31()<2:
             todos+=_tavily_resultados(qs[0],5,dominios=_dom_anuncio,profundo=True,excluir=_DOM_NOTICIA31)
-        if _cp31()<2:
+        if not _job31 and _cp31()<2:
             todos+=_exa_resultados(qs[0],5,dominios=_dom_anuncio,fresco=True,excluir=_DOM_NOTICIA31)
     else:
         todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
@@ -8105,7 +8115,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao8_executor_codespace_anuncio31", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao9_daemon_completo_alias_orcamento", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
