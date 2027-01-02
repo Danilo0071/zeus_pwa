@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270102-044330-48A5",
+  "criado_em": "2027-01-02T04:43:30-03:00",
+  "criado_ts": 1798875810.9026024,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida QNTUSDT #2 1798875810",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, QNTUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.79 USDT líquidos (pnl líquido +0.9095, pico +2.2514, buffer entrega 0.1205)",
+  "dados": {
+    "simbolo": "QNTUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.79 USDT líquidos (pnl líquido +0.9095, pico +2.2514, buffer entrega 0.1205)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 0.9094574799999999,
+    "preco_saida": 114.75,
+    "qtd": 2.1,
+    "evento": "saida",
+    "ts": 1798875810,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
