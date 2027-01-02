@@ -46,7 +46,9 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         "sem sinal de vida", "tela preta", "sem imagem",
         "nao aparece nada", "standby", "desligou e nao volta",
         "nao liga mais", "apagou de vez"]); // bloco15 variantes
-    let fila_ctx = estado("", contexto).fila;
+    let estado_ctx = estado("", contexto);
+    let fila_ctx = estado_ctx.fila.clone();
+    let tem_lista = !estado_ctx.itens.is_empty();
     let tem_fila = pendente || !fila_ctx.is_empty();
 
     // 1) TV quebrada vence contexto Spotify: hardware antes do app.
@@ -132,6 +134,26 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
             segs.join(" -> "));
         return Some(saida("fila_toca", &resp,
             "spotify_fila_pendente_v162", false, &segs, &resp));
+    }
+
+    // bloco25 melhoria (internet): referencia explicita resolve
+    // dono (dataflow refer/revise); "lista de musicas" e fila,
+    // "pendencias" solta com fila+lista desambigua sem mutar
+    // (lacuna.tiptreesystems.com/work/task-oriented-dialogue-as-dataflow-synthesis).
+    if tem_fila && tem(&n, &["lista de musicas", "lista de faixas",
+            "minhas musicas", "quais faixas", "quais musicas"]) {
+        let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
+                   else { sequencia_segmentos(pendente_texto) };
+        let resp = format!("Sua fila segue guardada nessa ordem, Danilo: {}. Me fala 'toca' que executo essa mesma ordem.", segs.join(" -> "));
+        return Some(saida("fila_estado", &resp,
+            "spotify_fila_pendente_v162", false, &segs, &resp));
+    }
+    if tem_fila && tem_lista && tem(&n, &["pendencias", "pendentes"])
+        && n.contains("fila") && n.contains("lista") {
+        return Some(saida("desambiguar",
+            "Pendencias de qual, Danilo: da lista de tarefas ou da fila do Spotify? Me diz o dono que eu respondo sem trocar.",
+            "desambiguar_pendencias", false, &[],
+            "Pendencias da lista de tarefas ou da fila do Spotify, Danilo?"));
     }
 
     // 3) Faltantes (bloco 4, lista.rs): fonte e o historico, nunca
@@ -296,6 +318,21 @@ mod tests {
         let r3 = dono("quais as pendencias da fila?", Some(&c), true,
             "toca raca negra antiga depois curtidas", true);
         assert!(r3.map(|x| !x.contains("lista_")).unwrap_or(true));
+    }
+    #[test]
+    fn bloco25_lista_musicas_e_pendencias_ambiguas() {
+        let c = ctx(r#"{"ultimas":[
+          {"de":"danilo","texto":"toca raca negra antiga depois gian e giovani antiga depois curtidas"},
+          {"de":"danilo","texto":"projeto farol azul, objetivo organizar a oficina, lista de tarefas: revisar a moto; comprar racao"}]}"#);
+        let r = dono("qual a lista de musicas?", Some(&c), true,
+            "toca raca negra antiga depois curtidas", true).unwrap();
+        assert!(r.contains("\"tipo\":\"fila_estado\"") && !r.contains("moto"), "{}", r);
+        let r2 = dono("quais as pendencias da fila ou da lista?", Some(&c), true,
+            "toca raca negra antiga depois curtidas", true).unwrap();
+        assert!(r2.contains("\"tipo\":\"desambiguar\""), "{}", r2);
+        let r3 = dono("quais as pendencias da lista de tarefas?", Some(&c), true,
+            "toca raca negra antiga depois curtidas", true).unwrap();
+        assert!(r3.contains("lista_") && r3.contains("revisar a moto"), "{}", r3);
     }
     #[test]
     fn toca_sozinho_com_fila_guardada_e_executavel() {
