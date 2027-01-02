@@ -414,10 +414,352 @@ fn itens_anuncio31(resultados: &[J], teto: Option<f64>) -> Vec<J> {
     itens.truncate(3);
     itens
 }
+
+// correcao2: extracao de pagina de loja/portal NO RUST (era
+// Python _jsonld/_meta/_extrair/_candidatos/_relevante, excluido).
+// Python so busca a pagina crua HTTPS e entrega o texto.
+fn host_de(url: &str) -> String {
+    url.split("://").nth(1).unwrap_or("")
+        .trim_start_matches("www.").split('/').next()
+        .unwrap_or("").to_string()
+}
+pub fn relevante31(titulo: &str, url: &str, texto: &str,
+                   categoria: &str) -> bool {
+    let n = norm(texto);
+    let alvo = norm(&format!("{} {}", titulo, url));
+    if n.contains("roteador")
+        || (categoria == "melhor_preco" && alvo.contains("roteador")) {
+        if !alvo.contains("roteador") { return false; }
+        if tem(&alvo, &["adaptador", "cabo", "antena", "access point",
+                        "injetor", "fonte poe", "suporte", "case",
+                        "bolsa"]) { return false; }
+        // kit com 2+ unidades / 2 pack nao e roteador unico
+        for marca in ["kit com ", "2 pack", "3 pack", "2-pack",
+                      "3-pack", "2 roteadores", "3 roteadores"] {
+            if alvo.contains(marca) { return false; }
+        }
+        return tem(&alvo, &["wi-fi 6", "wifi 6", "wifi6", "802.11ax",
+                            "ax1500", "ax1800", "ax3000", "ax5400",
+                            "ax6000"]);
+    }
+    true
+}
+fn desescapa(s: &str) -> String {
+    s.replace("&amp;", "&").replace("&quot;", "\"")
+        .replace("&#39;", "'").replace("&apos;", "'")
+        .replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&nbsp;", " ").replace("\\/", "/")
+}
+fn limpa_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut dentro = false;
+    for c in s.chars() {
+        match c {
+            '<' => dentro = true,
+            '>' => { dentro = false; out.push(' '); }
+            _ if !dentro => out.push(c),
+            _ => {}
+        }
+    }
+    colapsa(&desescapa(&out))
+}
+fn anuncio_item(titulo: &str, url: &str, preco: f64,
+                preco_txt: &str, fonte_preco: &str) -> J {
+    let mut i = J::obj_vazio();
+    i.set("titulo", J::Str(titulo.chars().take(110).collect()));
+    i.set("url", J::Str(url.into()));
+    i.set("trecho", J::Str(format!("Preco {}. {}",
+        preco_txt, titulo.chars().take(200).collect::<String>())));
+    i.set("fonte", J::Str(host_de(url)));
+    i.set("_preco", J::Num(preco));
+    i.set("_preco_conferido", J::Bool(true));
+    i.set("_preco_fonte31", J::Str(fonte_preco.into()));
+    i
+}
+fn anda_jsonld(no: &J, url_base: &str, out: &mut Vec<J>,
+               vistos: &mut Vec<String>) {
+    match no {
+        J::Obj(_) => {
+            let tipo = txt(no.get("@type"));
+            if let Some(ofertas) = no.get("offers") {
+                let nome = txt(no.get("name"));
+                if !nome.is_empty() || tipo == "Product"
+                    || tipo == "Offer" {
+                    let lista: Vec<J> = match ofertas {
+                        J::Arr(a) => a.clone(),
+                        x => vec![x.clone()],
+                    };
+                    for of in &lista {
+                        if txt(of.get("@type")) == "AggregateOffer" {
+                            continue;
+                        }
+                        let disp = txt(of.get("availability"));
+                        if tem(&disp, &["OutOfStock", "SoldOut",
+                                        "Discontinued"]) { continue; }
+                        let preco = dec(of.get("price"))
+                            .or_else(|| dec(of.get("lowPrice")))
+                            .or_else(|| txt(of.get("price"))
+                                .replace(',', ".").parse::<f64>().ok()
+                                .filter(|v| (10.0..=100000.0).contains(v)));
+                        let mut url = txt(of.get("url"));
+                        if url.is_empty() { url = txt(no.get("url")); }
+                        if url.starts_with('/') {
+                            let base = url_base.split("://").nth(1)
+                                .unwrap_or("");
+                            let host = base.split('/').next()
+                                .unwrap_or("");
+                            let esquema = url_base.split("://").next()
+                                .unwrap_or("https");
+                            url = format!("{}://{}{}", esquema, host, url);
+                        }
+                        if let Some(v) = preco {
+                            if link_direto31(&url)
+                                && !vistos.contains(&url) {
+                                vistos.push(url.clone());
+                                let nome = colapsa(&desescapa(
+                                    if nome.is_empty() {
+                                        "anuncio"
+                                    } else { &nome }));
+                                out.push(anuncio_item(&nome, &url, v,
+                                    &format!("R$ {}", fmt_moeda(v, 2)),
+                                    "jsonld_oferta"));
+                            }
+                        }
+                    }
+                }
+            }
+            if let J::Obj(m) = no {
+                for (_, v) in m { anda_jsonld(v, url_base, out, vistos); }
+            }
+        }
+        J::Arr(a) => for v in a { anda_jsonld(v, url_base, out, vistos); },
+        _ => {}
+    }
+}
+fn links_pagina(pagina: &str, url_base: &str)
+    -> Vec<(usize, usize, String, String)> {
+    // (ini,fim,link,titulo) href/markdown/json/relativo, em chars
+    let chars: Vec<char> = pagina.chars().collect();
+    let baixo: String = pagina.to_lowercase();
+    let bchars: Vec<char> = baixo.chars().collect();
+    let mut out: Vec<(usize, usize, String, String)> = Vec::new();
+    let fatia = |a: usize, z: usize, cs: &[char]| -> String {
+        cs[a.min(cs.len())..z.min(cs.len())].iter().collect()
+    };
+    let busca = |padrao: &str, desde: usize| -> Option<usize> {
+        let pc: Vec<char> = padrao.chars().collect();
+        if pc.is_empty() || desde >= bchars.len() { return None; }
+        (desde..=bchars.len().saturating_sub(pc.len()))
+            .find(|&i| bchars[i..i + pc.len()] == pc[..])
+    };
+    let mut i = 0;
+    while let Some(pos) = busca("href=", i) {
+        let mut j = pos + 5;
+        let aspas = if j < chars.len()
+            && (chars[j] == '"' || chars[j] == '\'') {
+            let a = chars[j]; j += 1; Some(a)
+        } else { None };
+        let ini = j;
+        while j < chars.len() {
+            match aspas {
+                Some(a) if chars[j] == a => break,
+                None if chars[j].is_whitespace() || chars[j] == '>' => break,
+                _ => j += 1,
+            }
+        }
+        let link = desescapa(&fatia(ini, j, &chars));
+        let mut titulo = String::new();
+        if let Some(gt) = busca(">", j) {
+            if let Some(fim_a) = busca("</a>", gt) {
+                if fim_a - gt < 600 {
+                    titulo = limpa_tags(&fatia(gt + 1, fim_a, &chars));
+                }
+            }
+        }
+        out.push((pos, j, link, titulo));
+        i = j.max(pos + 5);
+    }
+    // markdown [titulo](url)
+    i = 0;
+    while let Some(pos) = busca("](", i) {
+        let ini = pos + 2;
+        let mut j = ini;
+        while j < chars.len() && chars[j] != ')' && !chars[j].is_whitespace() {
+            j += 1;
+        }
+        let link = fatia(ini, j, &chars);
+        if link.starts_with("http") {
+            let abre = (0..pos).rev().find(|&k| chars[k] == '[')
+                .unwrap_or(pos);
+            let titulo = limpa_tags(&fatia(abre + 1, pos, &chars));
+            out.push((abre, j, desescapa(&link), titulo));
+        }
+        i = j.max(pos + 2);
+    }
+    // JSON/relativo "/produto/..." "/imovel/..." e urls http soltas
+    for padrao in ["\"/produto/", "\"/imovel/", "\"/anuncio/",
+                   "\"https://", "\"http://", "\"https:\\/\\/",
+                   "\"http:\\/\\/"] {
+        i = 0;
+        while let Some(pos) = busca(padrao, i) {
+            let ini = pos + 1;
+            let mut j = ini;
+            while j < chars.len() && chars[j] != '"'
+                && !chars[j].is_whitespace() { j += 1; }
+            let link = desescapa(&fatia(ini, j, &chars));
+            out.push((pos, j, link, String::new()));
+            i = j.max(pos + padrao.len());
+            if out.len() > 4000 { break; }
+        }
+    }
+    let _ = url_base;
+    out.sort_by_key(|x| x.0);
+    out
+}
+fn url_absoluta(link: &str, url_base: &str) -> String {
+    let l = link.trim().split('#').next().unwrap_or("").to_string();
+    if l.starts_with('/') {
+        let esquema = url_base.split("://").next().unwrap_or("https");
+        let host = url_base.split("://").nth(1).unwrap_or("")
+            .split('/').next().unwrap_or("");
+        format!("{}://{}{}", esquema, host, l)
+    } else { l }
+}
+pub fn extrair_pagina31(pagina: &str, url_base: &str,
+                        categoria: &str, texto: &str) -> Vec<J> {
+    let mut out: Vec<J> = Vec::new();
+    let mut vistos: Vec<String> = Vec::new();
+    // JSON-LD Product/Offer
+    let baixo = pagina.to_lowercase();
+    let mut desde = 0;
+    while let Some(rel) = baixo[desde..].find("application/ld+json") {
+        let pos = desde + rel;
+        let Some(gt_rel) = pagina[pos..].find('>') else { break };
+        let ini = pos + gt_rel + 1;
+        let Some(fim_rel) = baixo[ini..].find("</script>") else { break };
+        let bruto = desescapa(pagina[ini..ini + fim_rel].trim());
+        if let Some(d) = parse(&bruto) {
+            anda_jsonld(&d, url_base, &mut out, &mut vistos);
+        }
+        desde = ini + fim_rel;
+        if out.len() >= 6 { break; }
+    }
+    out.retain(|x| relevante31(&txt(x.get("titulo")),
+        &txt(x.get("url")), texto, categoria));
+    vistos = out.iter().map(|x| txt(x.get("url"))).collect();
+    if out.is_empty() {
+        // meta product:price:amount + og:url/titulo
+        let mut preco: Option<f64> = None;
+        let mut canon = String::new();
+        let mut titulo = String::new();
+        for trecho in pagina.split("<meta").skip(1) {
+            let tag = trecho.split('>').next().unwrap_or("");
+            let tag_b = tag.to_lowercase();
+            let conteudo = tag.split("content=\"").nth(1)
+                .or_else(|| tag.split("content='").nth(1))
+                .map(|r| r.split(['"', '\'']).next().unwrap_or(""))
+                .unwrap_or("");
+            if tag_b.contains("product:price:amount")
+                || tag_b.contains("og:price:amount") {
+                preco = conteudo.replace(',', ".").parse::<f64>().ok()
+                    .filter(|v| (10.0..=100000.0).contains(v));
+            } else if tag_b.contains("og:url") {
+                canon = desescapa(conteudo);
+            } else if tag_b.contains("og:title") {
+                titulo = desescapa(conteudo);
+            }
+        }
+        let url = if link_direto31(&canon) { canon }
+            else { url_base.to_string() };
+        if let Some(v) = preco {
+            if link_direto31(&url)
+                && relevante31(&titulo, &url, texto, categoria) {
+                vistos.push(url.clone());
+                out.push(anuncio_item(
+                    if titulo.is_empty() { "anuncio" } else { &titulo },
+                    &url, v, &format!("R$ {}", fmt_moeda(v, 2)),
+                    "meta_preco"));
+            }
+        }
+    }
+    if link_direto31(url_base) {
+        let cabeca: String = limpa_tags(
+            &pagina.chars().take(12000).collect::<String>());
+        if tem(&norm(&cabeca), &["produto indisponivel",
+                "ops! ja que esgotou", "todos vendidos",
+                "avise-me quando chegar"]) {
+            return Vec::new();
+        }
+    }
+    let chars: Vec<char> = pagina.chars().collect();
+    for (ini, fim, link_bruto, titulo) in links_pagina(pagina, url_base) {
+        let link = url_absoluta(&link_bruto, url_base);
+        if !link.starts_with("http") || vistos.contains(&link)
+            || !link_direto31(&link)
+            || !relevante31(&titulo, &link, texto, categoria) {
+            continue;
+        }
+        let a = ini.saturating_sub(700);
+        let z = (fim + 700).min(chars.len());
+        let janela = limpa_tags(
+            &chars[a..z].iter().collect::<String>());
+        let achado = preco_completo31(&janela).or_else(||
+            preco_url31(&link).map(|v| (v, format!("R$ {}",
+                fmt_moeda(v, 0)))));
+        let Some((preco, preco_txt)) = achado else { continue };
+        vistos.push(link.clone());
+        out.push(anuncio_item(
+            if titulo.is_empty() { "anuncio" } else { &titulo },
+            &link, preco, &preco_txt, "fonte_direta"));
+        if out.len() >= 6 { break; }
+    }
+    out
+}
+pub fn candidatos31(pagina: &str, url_base: &str, texto: &str,
+                    categoria: &str) -> Vec<J> {
+    let mut out: Vec<J> = Vec::new();
+    let mut vistos: Vec<String> = Vec::new();
+    for (_, _, link_bruto, titulo) in links_pagina(pagina, url_base) {
+        let link = url_absoluta(&link_bruto, url_base);
+        if vistos.contains(&link) || !link_direto31(&link)
+            || !relevante31(&titulo, &link, texto, categoria) {
+            continue;
+        }
+        vistos.push(link.clone());
+        let mut i = J::obj_vazio();
+        i.set("titulo", J::Str(titulo.chars().take(140).collect()));
+        i.set("url", J::Str(link.clone()));
+        i.set("fonte", J::Str(host_de(&link)));
+        out.push(i);
+        if out.len() >= 12 { break; }
+    }
+    out
+}
+
 fn formatar_anuncio31(pedido: &J) -> Saida {
     let payload = pedido.get("payload").cloned().unwrap_or(J::Null);
     let modo = txt(payload.get("modo"));
     let mut s = Saida::nova("anuncio31", &txt(pedido.get("tipo")));
+    if modo == "extrair_pagina" || modo == "candidatos"
+        || modo == "relevante" {
+        let texto_p = txt(pedido.get("texto"));
+        let cat = txt(payload.get("categoria"));
+        if modo == "relevante" {
+            s.extra.push(("relevante".into(), J::Bool(relevante31(
+                &txt(payload.get("titulo")), &txt(payload.get("url")),
+                &texto_p, &cat))));
+            return s;
+        }
+        let pagina = txt(payload.get("pagina"));
+        let url_base = txt(payload.get("url_base"));
+        let itens = if modo == "extrair_pagina" {
+            extrair_pagina31(&pagina, &url_base, &cat, &texto_p)
+        } else {
+            candidatos31(&pagina, &url_base, &texto_p, &cat)
+        };
+        s.extra.push(("anuncios".into(), J::Arr(itens)));
+        return s;
+    }
     if modo == "nome" {
         s.extra.push(("nome".into(), J::Str(nome_anuncio31(
             &txt(payload.get("titulo")), &txt(payload.get("url"))))));
@@ -1064,6 +1406,33 @@ fn item_local(nome: String, dist: Option<f64>, tel: Option<String>,
     i.set("url", J::Str(url));
     i
 }
+
+fn telefone_de(texto: &str) -> Option<String> {
+    // (31) 98680-3582 / 31 98680-3582 / 0800 123 4567 do trecho cru
+    let chars: Vec<char> = texto.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_digit() || chars[i] == '(' {
+            let ini = i;
+            let mut j = i;
+            while j < chars.len() && (chars[j].is_ascii_digit()
+                || matches!(chars[j], '(' | ')' | ' ' | '-')) {
+                j += 1;
+            }
+            let bruto: String = chars[ini..j].iter().collect();
+            let digitos: String = bruto.chars()
+                .filter(|c| c.is_ascii_digit()).collect();
+            if (10..=11).contains(&digitos.len())
+                && bruto.contains('-') {
+                return Some(bruto.trim().trim_matches('-')
+                    .trim().to_string());
+            }
+            i = j.max(i + 1);
+        } else { i += 1; }
+    }
+    None
+}
+
 fn formatar_local37(pedido: &J) -> Saida {
     let prep = local_preparacao(pedido).unwrap_or(J::obj_vazio());
     let cat = txt(prep.get("categoria"));
@@ -1258,6 +1627,42 @@ fn formatar_local37(pedido: &J) -> Saida {
                     txt(el.get("type")), txt(el.get("id")))));
         }
     }
+    // correcao2: reserva web local (resultados crus Tavily/Exa/
+    // busca livre entregues pelo Python IO); Rust filtra cidade+
+    // categoria, extrai telefone do trecho e formata. OSM em
+    // Ipatinga tem 0 locksmith e codespace pendente = sem fonte.
+    if itens.is_empty() {
+        if let Some(arr) = payload.get("resultados_web")
+            .and_then(|v| v.as_arr()) {
+            let cidade_n = norm(cidade.as_deref().unwrap_or(""));
+            for r in arr {
+                let titulo = txt(r.get("titulo"));
+                let trecho = txt(r.get("trecho"));
+                let url = txt(r.get("url"));
+                let alvo = norm(&format!("{} {} {}", titulo, trecho, url));
+                if !url.starts_with("http")
+                    || !alvo.contains(&cat)
+                    || (!cidade_n.is_empty()
+                        && !alvo.contains(&cidade_n)) { continue; }
+                if tem(&alvo, &["mercado livre", "lista.mercadolivre",
+                                "chaveiro de bolsa", "acessorio"]) {
+                    continue;
+                }
+                let tel = telefone_de(&format!("{} {}", titulo, trecho));
+                itens.push(item_local(
+                    limpa_tags(&titulo).chars().take(120).collect(),
+                    None, tel, None,
+                    if alvo.contains("24 horas") || alvo.contains("24h") {
+                        Some("24 horas".into())
+                    } else { None },
+                    url));
+                if itens.len() >= 5 { break; }
+            }
+            if !itens.is_empty() {
+                fonte_payload = "reserva_web_local".into();
+            }
+        }
+    }
     itens.sort_by(|a, b| {
         let da = a.get("dist_km").and_then(|v| v.num());
         let db = b.get("dist_km").and_then(|v| v.num());
@@ -1300,9 +1705,10 @@ fn formatar_local37(pedido: &J) -> Saida {
         "{} em {}, Danilo (mais perto primeiro, telefone/horario so \
          quando a fonte tem):\n{}{}",
         cat_cap, cidade_nome, linhas.join("\n"),
-        if fonte == "reserva_web_computador" {
-            "\nFonte reserva (nao oficial): busca web no computador \
-             do Zeus, dados da pagina do negocio."
+        if fonte == "reserva_web_computador"
+            || fonte == "reserva_web_local" {
+            "\nFonte reserva (nao oficial): busca web, dados da \
+             pagina do negocio."
         } else { "\nFonte: OpenStreetMap/Overpass." });
     s.resposta = Some(resp.clone());
     let mut info = J::obj_vazio();
@@ -1381,7 +1787,7 @@ fn pedidos_overpass(cat: &str, lat: f64, lon: f64) -> Vec<J> {
                  [\"service:vehicle:tow_truck\"=\"yes\"]\
                  (around:30000,{0},{1});", lat, lon)
     };
-    let q = format!("[out:json][timeout:15];({});out center tags 15;",
+    let q = format!("[out:json][timeout:10];({});out center tags 15;",
                     filtro);
     let corpo = format!("data={}", url_encode(&q));
     vec![
@@ -1834,18 +2240,18 @@ pub fn preparar_rede(pedido: &J) -> String {
             }
         }
         "anuncio31" => {
-            // correcao restos: job codespace pendente/sem anuncio
-            // NAO pula a rota local (falhou 2x sem preco/link);
-            // espera curta do job e local sequencial completa
-            // com parada cedo em >=2 anuncios conferidos.
+            // correcao2: local PRIMEIRO (KaBuM JSON-LD responde
+            // em ~2s); job codespace 25s antes do local estourava
+            // o orcamento e so sobrava link de busca (falhou 2x).
+            // Job so se local trouxer <2, espera curta 15s.
             let n = norm(&texto);
             s.tipo = if tem(&n, &["aluguel", "alugar", "imovel",
                     "betania", "bethania", "vagalume"]) {
                 "aluguel".into() } else { "loja".into() };
             let mut prep = J::obj_vazio();
             prep.set("plano", J::Str(
-                "job_curto_local_completa".into()));
-            prep.set("espera_job_s", J::Num(25.0));
+                "local_primeiro_job_se_sem_anuncio".into()));
+            prep.set("espera_job_s", J::Num(15.0));
             prep.set("local_se_sem_anuncio", J::Bool(true));
             prep.set("parada_cedo_anuncios", J::Num(2.0));
             s.preparacao = prep;
@@ -1917,9 +2323,35 @@ mod tests {
         let p = parse("{\"op\":\"preparar_rede\",\"dono\":\"anuncio31\",\
             \"texto\":\"melhor preco roteador wifi 6\"}").unwrap();
         let r = preparar_rede(&p);
-        assert!(r.contains("job_curto_local_completa"), "{}", r);
-        assert!(r.contains("\"espera_job_s\":25"), "{}", r);
+        assert!(r.contains("local_primeiro_job_se_sem_anuncio"), "{}", r);
+        assert!(r.contains("\"espera_job_s\":15"), "{}", r);
         assert!(r.contains("\"local_se_sem_anuncio\":true"), "{}", r);
+    }
+
+    #[test] fn extrair_pagina_jsonld_e_reserva_local() {
+        let pagina = "<script type=\"application/ld+json\">[{\
+            \"@type\":\"Product\",\"name\":\"Roteador Wi-Fi 6 AX3000\",\
+            \"offers\":{\"@type\":\"Offer\",\"price\":444.33,\
+            \"url\":\"https://www.kabum.com.br/produto/1/roteador-wifi-6\",\
+            \"availability\":\"https://schema.org/InStock\"}},{\
+            \"@type\":\"Product\",\"name\":\"Roteador Wi-Fi 6 2 Pack\",\
+            \"offers\":{\"price\":888.78,\
+            \"url\":\"https://www.kabum.com.br/produto/2/roteador-wifi-6-2-pack\"}}]</script>";
+        let itens = extrair_pagina31(pagina,
+            "https://www.kabum.com.br/busca/roteador-wifi-6",
+            "melhor_preco", "roteador wifi 6");
+        assert_eq!(itens.len(), 1, "{:?}", itens.len());
+        assert!(txt(itens[0].get("trecho")).contains("R$ 444,33"));
+        let pay = "{\"resultados_web\":[{\"titulo\":\"Chaveiro Ipatinga 24 horas\",\
+            \"url\":\"https://chaveiroipatinga24h.com.br/\",\
+            \"trecho\":\"chaveiro em Ipatinga tel (31) 98339-9889\"},{\
+            \"titulo\":\"Chaveiro Avenida Itatiba\",\
+            \"url\":\"https://exemplo.com/\",\"trecho\":\"chaveiro Itatiba\"}]}";
+        let r = formatar_rede(&pedido("local37",
+            "chaveiro 24 horas em Ipatinga", pay));
+        assert!(r.contains("98339-9889"), "{}", r);
+        assert!(!r.contains("Itatiba"), "{}", r);
+        assert!(r.contains("reserva_web_local"), "{}", r);
     }
     #[test] fn clima_payload_fixture() {
         let r = formatar_rede(&pedido("clima33",
