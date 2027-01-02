@@ -246,8 +246,18 @@ pub fn preco_completo31(bruto: &str) -> Option<(f64, String)> {
                 let ini_antes = i.saturating_sub(28);
                 let antes = norm(&b[ini_antes..i].iter().collect::<String>());
                 let parcela = {
+                    // so "10x"/"10x de" e parcela; modelo MR70X/
+                    // AX3000 terminando em X NAO e (bug vivo:
+                    // preco no titulo do MR70X era descartado)
                     let a = antes.trim_end();
-                    a.ends_with('x') || a.ends_with("x de")
+                    let ultimo = a.rsplit(' ').next().unwrap_or("");
+                    let penultimo = a.rsplit(' ').nth(1).unwrap_or("");
+                    let eh_nx = |t: &str| t.len() >= 2
+                        && t.ends_with('x')
+                        && t[..t.len() - 1].chars()
+                            .all(|c| c.is_ascii_digit());
+                    eh_nx(ultimo)
+                        || (ultimo == "de" && eh_nx(penultimo))
                         || tem(&antes, &["parcela", "frete", "entrega",
                                          "condominio", "iptu"])
                 };
@@ -354,11 +364,16 @@ fn itens_anuncio31(resultados: &[J], teto: Option<f64>) -> Vec<J> {
             if u.is_empty() { txt(r.get("url")) } else { u }
         };
         if vistos.contains(&url) || !link_direto31(&url) { continue; }
-        let bruto = format!("{} {}", txt(r.get("trecho")),
+        let bruto = format!("{} {} {}", txt(r.get("titulo")),
+                            txt(r.get("trecho")),
                             txt(r.get("trecho_pagina")));
         let (preco, preco_txt) = match preco_completo31(&bruto) {
             Some((v, t)) => (Some(v), t),
-            None => match dec(r.get("_preco")) {
+            None => match dec(r.get("_preco")).or_else(||
+                preco_completo31(&txt(r.get("_preco"))).map(|(v, _)| v))
+                .or_else(|| txt(r.get("_preco")).replace('.', "")
+                    .replace(',', ".").parse::<f64>().ok()
+                    .filter(|v| (10.0..=100000.0).contains(v))) {
                 Some(v) => (Some(v), format!("R$ {}", fmt_moeda(v, 2))),
                 None => match preco_url31(&url) {
                     Some(v) => (Some(v), format!("R$ {}", fmt_moeda(v, 0))),
@@ -466,7 +481,8 @@ fn formatar_anuncio31(pedido: &J) -> Saida {
             if texto.contains("ipatinga") && !alvo.contains("ipatinga") {
                 continue;
             }
-            let bruto = format!("{} {}", txt(r.get("trecho")),
+            let bruto = format!("{} {} {}", txt(r.get("titulo")),
+                                txt(r.get("trecho")),
                                 txt(r.get("trecho_pagina")));
             let (preco, fonte_preco) = match preco_completo31(&bruto) {
                 Some((v, _)) => (Some(v), "trecho"),
@@ -515,7 +531,8 @@ fn formatar_anuncio31(pedido: &J) -> Saida {
                 if u.is_empty() { txt(r.get("url")) } else { u }
             };
             if vistos.contains(&url) || !link_direto31(&url) { continue; }
-            let bruto = format!("{} {}", txt(r.get("trecho")),
+            let bruto = format!("{} {} {}", txt(r.get("titulo")),
+                                txt(r.get("trecho")),
                                 txt(r.get("trecho_pagina")));
             let achado = preco_completo31(&bruto).or_else(||
                 preco_url31(&url).map(|v| (v, format!("R$ {}", fmt_moeda(v, 0)))));
@@ -1816,6 +1833,23 @@ pub fn preparar_rede(pedido: &J) -> String {
                     "GET", ""));
             }
         }
+        "anuncio31" => {
+            // correcao restos: job codespace pendente/sem anuncio
+            // NAO pula a rota local (falhou 2x sem preco/link);
+            // espera curta do job e local sequencial completa
+            // com parada cedo em >=2 anuncios conferidos.
+            let n = norm(&texto);
+            s.tipo = if tem(&n, &["aluguel", "alugar", "imovel",
+                    "betania", "bethania", "vagalume"]) {
+                "aluguel".into() } else { "loja".into() };
+            let mut prep = J::obj_vazio();
+            prep.set("plano", J::Str(
+                "job_curto_local_completa".into()));
+            prep.set("espera_job_s", J::Num(25.0));
+            prep.set("local_se_sem_anuncio", J::Bool(true));
+            prep.set("parada_cedo_anuncios", J::Num(2.0));
+            s.preparacao = prep;
+        }
         _ => {
             s.extra.push(("quer".into(), J::Bool(false)));
         }
@@ -1871,6 +1905,21 @@ mod tests {
         assert!(link_direto31(
             "https://www.chavesnamao.com.br/imovel/casa-ipatinga/id-123"));
         assert!(!link_direto31("https://www.kabum.com.br/busca?q=x"));
+    }
+    #[test] fn anuncio_preco_no_titulo_e_plano() {
+        let r = formatar_rede(&pedido("anuncio31",
+            "melhor preco roteador wifi 6",
+            "{\"resultados\":[{\"titulo\":\"Roteador Mercusys MR70X R$ 161,50\",\
+               \"url\":\"https://www.amazon.com.br/Roteador-Mercusys-MR70X/dp/B0DRY2X7Z2\",\
+               \"trecho\":\"wifi 6 dual band\",\"fonte\":\"amazon.com.br\"}]}"));
+        assert!(r.contains("R$ 161,50"), "{}", r);
+        assert!(r.contains("amazon.com.br/Roteador"), "{}", r);
+        let p = parse("{\"op\":\"preparar_rede\",\"dono\":\"anuncio31\",\
+            \"texto\":\"melhor preco roteador wifi 6\"}").unwrap();
+        let r = preparar_rede(&p);
+        assert!(r.contains("job_curto_local_completa"), "{}", r);
+        assert!(r.contains("\"espera_job_s\":25"), "{}", r);
+        assert!(r.contains("\"local_se_sem_anuncio\":true"), "{}", r);
     }
     #[test] fn clima_payload_fixture() {
         let r = formatar_rede(&pedido("clima33",
