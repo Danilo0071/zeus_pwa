@@ -4322,11 +4322,26 @@ def _marcar_morto31(nome,erro,exc=None):
         return
     try: _PROVEDOR31_MORTO[nome]=time.time()+espera
     except Exception: pass
+def _executor31():
+    # correcao8: quem executou a busca (sem host/IP/segredo).
+    # Streamlit importa este servidor e roda _rota_direta no
+    # processo dele (app.py copia st.secrets p/ env); bot-hosting
+    # roda o mesmo servidor como servico; Codespace e o
+    # computador do Zeus (daemon zeus_codespace).
+    e=str(os.getenv("ZEUS_EXECUTOR31","") or "").strip().lower()
+    if e in ("streamlit","codespace","servidor"): return e
+    if str(os.getenv("CODESPACES","")).lower()=="true": return "codespace"
+    try:
+        import sys as _sys31
+        if "streamlit" in _sys31.modules: return "streamlit"
+    except Exception: pass
+    return "servidor"
 def _env31_diag():
     # so nomes presentes/ausentes, nunca valor nem tamanho
     return {n:bool(_chaves31(n)) for n in
             ("EXA_API_KEY","exa_api_key","TAVILY_API_KEY","tavily_api_key",
-             "MERCADOLIVRE_ACCESS_TOKEN")}
+             "MERCADOLIVRE_ACCESS_TOKEN","ZEUS_CODESPACES_TOKEN",
+             "ZEUS_CODESPACES_NAME","GITHUB_API_KEY","GITHUB_TOKEN")}
 def _diag31_texto():
     # bloco31 correcao: ultima_busca legivel no chat (/prova),
     # so contagens/consultas/erro traduzido, nunca chave nem
@@ -4348,6 +4363,7 @@ def _diag31_texto():
         linhas.append("- chamada %s: n=%s dominios=%s erro=%s" % (
             ch.get("provedor"), ch.get("n",0), ch.get("dominios",0),
             ch.get("erro") or "nenhum"))
+    linhas.append("- executor: %s" % (d.get("executor") or _executor31()))
     linhas.append("- env busca (so nome): %s" % ", ".join(
         "%s=%s" % (k,"presente" if v else "ausente")
         for k,v in _env31_diag().items()))
@@ -4937,6 +4953,69 @@ def _cache_evidencia_put(chave, resultados):
             _CACHE_EVIDENCIA.pop(next(iter(_CACHE_EVIDENCIA)), None)
         _CACHE_EVIDENCIA[chave] = (time.monotonic(), copy.deepcopy(resultados))
 
+def _codespace_anuncios31(texto, espera_s=None):
+    """correcao8 troca de executor: host/Streamlit recusados
+    (403) e provedores fora (401/432/429); quem busca anuncio
+    e o COMPUTADOR do Zeus (Codespace ja existente, daemon
+    zeus_codespace + fila ZC da ponte), nao este processo.
+    Acorda via API oficial GitHub (POST /user/codespaces/
+    {name}/start, docs.github.com/en/rest/codespaces),
+    enfileira ferramenta anuncio31, espera limitada o
+    resultado da ponte e so aceita anuncio direto com preco
+    completo + link + fonte juntos. Sem contornar bloqueio:
+    pagina recusou/login/captcha no computador = sem anuncio.
+    Executor codespace nunca chama a si mesmo (sem loop)."""
+    if _executor31()=="codespace":
+        return []
+    if str(os.getenv("ZEUS_ANUNCIO31_COMPUTADOR","1")).strip()=="0":
+        _diag31_chamada("codespace_anuncio31",0,"desligado_env",None); return []
+    try:
+        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","30") or 30)
+    except Exception: espera=30.0
+    espera=max(0.0,min(35.0,espera))
+    try:
+        zc=_importar_v108("zeus_codespace")
+        if zc is None or not hasattr(zc,"pedir_ferramenta_computador"):
+            _diag31_chamada("codespace_anuncio31",0,"modulo_ausente",None); return []
+        acordou=False
+        try: acordou=bool(zc.acordar_codespace()) if hasattr(zc,"acordar_codespace") else False
+        except Exception: acordou=False
+        r=zc.pedir_ferramenta_computador(texto,"anuncio31",
+            {"texto_anuncio31":texto},origem="app") or {}
+        job=str(r.get("job_id") or "")
+        if not job:
+            _diag31_chamada("codespace_anuncio31",0,"sem_job_acordou_%s"%acordou,None); return []
+        from agentes.zeus_ponte_muse import adaptador_github as _ag31
+    except Exception as _e:
+        try:
+            from zeus_ponte_muse import adaptador_github as _ag31
+        except Exception:
+            _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
+    fim=time.monotonic()+espera; anuncios=[]; erro="espera_%ss_acordou_%s"%(int(espera),acordou)
+    while True:
+        try:
+            gh=_ag31()
+            if gh:
+                lr=gh.ler_texto("ponte_muse/resultados/"+job+".json") or {}
+                if lr.get("ok"):
+                    d=json.loads(lr.get("texto") or lr.get("conteudo") or "{}")
+                    res=d.get("resultado") or d
+                    for x in (res.get("anuncios") or []):
+                        if not isinstance(x,dict): continue
+                        u=str(x.get("url") or "")
+                        if _link_direto31(u) and (_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(u)):
+                            x=dict(x); x.setdefault("_provedor","codespace_anuncio31")
+                            x.setdefault("fonte",re.sub(r"^https?://(www\.)?","",u).split("/")[0])
+                            anuncios.append(x)
+                    erro=None if anuncios else str(res.get("erro") or res.get("status") or "sem_anuncio")[:60]
+                    break
+        except Exception as _e:
+            erro=_erro_http(_e)
+        if time.monotonic()>=fim: break
+        time.sleep(2.0)
+    _diag31_chamada("codespace_anuncio31",len(anuncios),erro,None)
+    return anuncios[:6]
+
 def _buscar_rank(texto):
     """v139: Tavily prioridade (1a onda, trecho+URL reais); Google
     News so 2a onda se evidencia fraca. Bing/DDG fora da base
@@ -4963,6 +5042,7 @@ def _buscar_rank(texto):
     if cache is not None:
         _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(
             consultas=qs, dominios_anuncio=_dom_anuncio or [],
+            executor=_executor31(),
             chamadas=[], n_brutos=len(cache), cache="hit",
             n_direto_preco=sum(1 for x in cache if _link_direto31(x.get("url")) and (_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")))),
             n_rank=len(cache))
@@ -5004,8 +5084,13 @@ def _buscar_rank(texto):
         # vez -> 1 Tavily (chave/keyless) -> 1 Exa. Provedor que
         # responde anuncio encerra; 401/432/429 sai de cena.
         provedores.append("gratis31")
-        try: todos+=_api_publica31(texto)
-        except Exception as _e: _diag31_chamada("mercadolivre_api",0,_erro_http(_e),None)
+        # correcao8: executor trocado primeiro (computador do
+        # Zeus); local so completa se ele nao trouxer 2 anuncios.
+        try: todos+=_codespace_anuncios31(texto)
+        except Exception as _e: _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None)
+        if _cp31()<2:
+         try: todos+=_api_publica31(texto)
+         except Exception as _e: _diag31_chamada("mercadolivre_api",0,_erro_http(_e),None)
         _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
         try:
             _dir,_cont=([],{}) if _cp31()>=2 else _fonte_direta_resultados(texto,{"categoria":_cat,
@@ -5088,7 +5173,7 @@ def _buscar_rank(texto):
     if not (_dom_anuncio
             and not any(_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")) for x in r)):
         _cache_evidencia_put(chave, r)  # v155 evidencia sem preco nao congela 300s
-    _diag31={"consultas":qs,"dominios_anuncio":_dom_anuncio or [],"env_busca":_env31_diag(),
+    _diag31={"consultas":qs,"dominios_anuncio":_dom_anuncio or [],"executor":_executor31(),"env_busca":_env31_diag(),
         "chamadas":list(_ANUNCIO31_CHAMADAS),"n_brutos":len(todos),
         "n_direto_preco":sum(1 for x in todos if _link_direto31(x.get("url")) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(x.get("url")))),
         "n_rank":len(r)}
@@ -8020,7 +8105,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao7_api_oficial_seo_jsonld_sem_rajada_local", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao8_executor_codespace_anuncio31", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
