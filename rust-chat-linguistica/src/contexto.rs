@@ -906,6 +906,15 @@ pub fn cotacao36(texto: &str) -> Option<&'static str> {
     None
 }
 
+pub fn cotacao36_fonte_ouro(goldbrl: bool, xaubrl: bool, xau_usd: bool, bcb: bool) -> Option<&'static str> {
+    // correcao36 paridade: reserva rotulada, nunca oficial
+    if goldbrl { return Some("gold-api XAU/BRL direto (reserva, nao oficial)"); }
+    if xaubrl { return Some("AwesomeAPI XAU-BRL (reserva, nao oficial)"); }
+    if xau_usd && bcb { return Some("gold-api/AwesomeAPI XAU/USD (reserva) x dolar BCB PTAX venda oficial"); }
+    if xau_usd { return Some("gold-api/AwesomeAPI XAU/USD (reserva) x dolar open.er-api (reserva, nao oficial)"); }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1064,5 +1073,8 @@ mod tests {
         assert_eq!(cotacao36("quanto vale a grama do ouro?"), Some("ouro"));
         assert_eq!(cotacao36("roteiro para Ouro Preto"), None);
         assert_eq!(cotacao36("me explica fotossintese"), None);
+        assert!(cotacao36_fonte_ouro(true,false,false,false).unwrap().contains("reserva"));
+        assert!(cotacao36_fonte_ouro(false,false,true,true).unwrap().contains("BCB PTAX"));
+        assert_eq!(cotacao36_fonte_ouro(false,false,false,false), None);
     }
 }
