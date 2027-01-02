@@ -6534,6 +6534,16 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
         return None
     if _conhecimento_geral(t):
         return None  # conceitual nunca vira clima atual
+    # bloco33 correcao2: dono clima33 antes do fallback externo
+    # (frase completa "depois de amanha... tempo em Ipatinga"
+    # caia no formato decimal sem data).
+    _cl33_v108=_clima33(t, contexto)
+    if _cl33_v108 is not None:
+        _cl33_v108=dict(_cl33_v108)
+        _cl33_v108["interpretacao"]={"intencao":"clima",
+            "fonte_entendimento":"clima33_antes_fallback"}
+        _cl33_v108.setdefault("aprendeu",False)
+        return _cl33_v108
     try:
         from agentes import zeus_clima as _zc
     except Exception:
@@ -7886,7 +7896,8 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
                                    "ta calor", "ta quente", "ta frio",
                                    "faz calor", "faz frio", "quantos graus",
                                    "ta chovendo", "esta chovendo",
-                                   "tempo hoje", "como ta o tempo",
+                                   "tempo hoje", "como ta o tempo", "como fica o tempo",
+                                   "tempo em", "depois de amanha",
                                    "como esta o tempo", "esquentou",
                                    "esfriou", "refrescou")):
         _t0_clima = time.monotonic()
@@ -8527,7 +8538,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao_depois_data_formato_open_meteo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8625,7 +8636,9 @@ def _clima33(texto,contexto=None,payload_fn=None,agora=None):
         r"vai chover|chove|faz sol|e ai))?\s*\??",n)
     segue=bool(_curto and _ctx_clima)
     if not segue and not re.search(
-        r"\b(clima|previsao( do tempo)?|tempo (hoje|amanha|agora|depois)|"
+        r"\b(clima|previsao( do tempo)?|tempo (hoje|amanha|agora|depois|em)|"
+        r"como (ta|esta|fica|vai estar) o tempo|tempo (depois de amanha|amanha|hoje)|"
+        r"(depois de amanha|amanha|hoje).*\btempo\b|"
         r"vai chover|chance de chuva|temperatura|quantos graus|"
         r"fazer sol|guarda[- ]chuva)\b",n):
         return None
