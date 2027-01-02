@@ -1094,7 +1094,7 @@ def _tt_web_resultados(consulta, maximo=5):
     """Busca web real com link. Tavily primeiro; 432/quota/sem chave
     cai pra reserva gratis sem chave (v74), nunca lista vazia calada
     se a web gratis responder."""
-    chave = os.getenv("TAVILY_API_KEY", "").strip()
+    chave = (_chaves31("TAVILY_API_KEY","tavily_api_key") or [""])[0]
     if not chave:
         return _web_gratis_resultados(consulta, maximo)
     try:
@@ -2910,7 +2910,7 @@ def _buscar_web_diag(pergunta):
     """v70: (texto, erro). Antes: excecao engolida -> "" -> null
     rapido sem causa. Timeout 2,5s era curto; agora 6s + 1 retry
     com consulta reescrita. Chave ausente vira erro nomeado."""
-    chave = os.getenv("TAVILY_API_KEY", "").strip()
+    chave = (_chaves31("TAVILY_API_KEY","tavily_api_key") or [""])[0]
     if not chave:
         return _web_gratis(pergunta)
     consultas = []
@@ -4150,7 +4150,7 @@ def _busca_link_v108(t, n):
         return {"resposta": "Busco sim, Danilo. Me fala o que: 'busca na web X' que eu volto com o link.",
                 "acao": "busca_link", "fonte": "web"}
     resultados = []
-    chave = os.getenv("TAVILY_API_KEY", "").strip()
+    chave = (_chaves31("TAVILY_API_KEY","tavily_api_key") or [""])[0]
     if chave:
         try:
             d = _http_json("https://api.tavily.com/search",
@@ -4283,6 +4283,30 @@ def _rank_resultados(texto,resultados):
 # -RS600/); preco truncado "R$ 2..." nunca entra.
 _ANUNCIO31_DIAG={}
 _ANUNCIO31_CHAMADAS=[]
+# correcao5 (diag vivo Exa401/Tavily432): nome de env auditado sem
+# revelar valor; alias minusculo do bot (tavily_api_key) vale no
+# servidor, aspas/Bearer colados no Secrets sao limpos. Provedor
+# com 401/402/432/433 sai de cena 1h (nao queima onda); Tavily
+# cai p/ keyless oficial gratuito, Exa sem chave valida = fora.
+_PROVEDOR31_MORTO={}
+def _chaves31(*nomes):
+    out=[]
+    for nome in nomes:
+        v=str(os.getenv(nome,"") or "").strip().strip('"').strip("'").strip()
+        if v.lower().startswith("bearer "): v=v[7:].strip()
+        if v and v not in out: out.append(v)
+    return out
+def _provedor_morto31(nome):
+    try: return _PROVEDOR31_MORTO.get(nome,0)>time.time()
+    except Exception: return False
+def _marcar_morto31(nome,erro):
+    if any(c in str(erro or "") for c in ("401","402","432","433")):
+        try: _PROVEDOR31_MORTO[nome]=time.time()+3600
+        except Exception: pass
+def _env31_diag():
+    # so nomes presentes/ausentes, nunca valor nem tamanho
+    return {n:bool(_chaves31(n)) for n in
+            ("EXA_API_KEY","exa_api_key","TAVILY_API_KEY","tavily_api_key")}
 def _diag31_texto():
     # bloco31 correcao: ultima_busca legivel no chat (/prova),
     # so contagens/consultas/erro traduzido, nunca chave nem
@@ -4303,6 +4327,11 @@ def _diag31_texto():
         linhas.append("- chamada %s: n=%s dominios=%s erro=%s" % (
             ch.get("provedor"), ch.get("n",0), ch.get("dominios",0),
             ch.get("erro") or "nenhum"))
+    linhas.append("- env busca (so nome): %s" % ", ".join(
+        "%s=%s" % (k,"presente" if v else "ausente")
+        for k,v in _env31_diag().items()))
+    _mortos=[k for k in _PROVEDOR31_MORTO if _provedor_morto31(k)]
+    if _mortos: linhas.append("- provedor fora 1h (401/402/432): %s" % ",".join(_mortos))
     if d.get("cache"): linhas.append("- cache evidencia: %s" % d["cache"])
     if d.get("etapas"): linhas.append("- etapas: %s" % d["etapas"])
     g=d.get("gate") or {}
@@ -4420,51 +4449,63 @@ def _confirmar_anuncios31(resultados, loc, texto):
     return out[:6]
 
 def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, excluir=None):
-    """v126: Tavily traz trecho real+URL real (Google News so titulo
-    e pagina nao abre: debug vivo 1/2/6/14 trecho=titulo+veiculo,
-    enriquecer 0 chars). Sem chave/falha = []."""
-    chave=os.getenv("TAVILY_API_KEY","").strip()
-    if not chave:
-        _diag31_chamada("tavily",0,"sem_chave",dominios); return []
-    try:
-        # bloco31 correcao oficial Tavily best practices: basic
-        # (chunks, menor latencia), chunks_per_source, country+
-        # language pt, max_age_hours p/ preco, include_domains
-        # curto com mode prefer (hard restrict vazio vivo) e SEM
-        # include_raw_content (pesado; extract e 2o passo).
-        corpo={"api_key":chave,"query":consulta,"max_results":maximo,
-               "topic":"general","search_depth":"basic",
-               "chunks_per_source":3}
-        if profundo:
-            corpo["country"]="brazil"; corpo["language"]="pt"
-            corpo["max_age_hours"]=24
-        if dominios:
-            corpo["include_domains"]=dominios
-            corpo["include_domains_mode"]="prefer"
-        if excluir: corpo["exclude_domains"]=excluir
-        d=_http_json("https://api.tavily.com/search",corpo,{},timeout=6)
-        out=[]
-        for r in (d.get("results") or [])[:maximo]:
-            if r.get("url"):
-                out.append({"titulo":r.get("title") or r["url"],"url":r["url"],
-                            "trecho":str(r.get("content") or "")[:1400],  # v155 campo nao cabe em 700
-                            "trecho_pagina":str(r.get("raw_content") or "")[:4000],  # bloco31
-                            "data":str(r.get("published_date") or ""),  # v159 Iris: data da fonte
-                            "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":"tavily"})
-        _diag31_chamada("tavily",len(out),None,dominios)
-        return out
-    except Exception as e:
-        _diag31_chamada("tavily",0,_erro_http(e),dominios)
-        print("pesquisa tavily falhou:",_erro_http(e),flush=True); return []
+    """Tavily trecho+URL. Correcao5: chave 432/401 ou ausente cai
+    p/ keyless oficial gratuito (X-Tavily-Access-Mode: keyless,
+    sem api_key no corpo: chave junto tem precedencia e volta
+    432). https://docs.tavily.com/documentation/keyless
+    432=limite plano/chave, nao retry: https://help.tavily.com/articles/8645538886-understanding-http-errors"""
+    corpo_base={"query":consulta,"max_results":maximo,
+           "topic":"general","search_depth":"basic",
+           "chunks_per_source":3}
+    if profundo:
+        corpo_base["country"]="brazil"; corpo_base["language"]="pt"
+        # correcao5: max_age_hours no keyless/free pode dar 434
+        # sob carga; preco confere no anuncio, nao no filtro
+    if dominios:
+        corpo_base["include_domains"]=dominios
+        corpo_base["include_domains_mode"]="prefer"
+    if excluir: corpo_base["exclude_domains"]=excluir
+    tentativas=[]
+    if not _provedor_morto31("tavily"):
+        for chave in _chaves31("TAVILY_API_KEY","tavily_api_key"):
+            tentativas.append(("tavily",dict(corpo_base,api_key=chave),
+                               {"Authorization":"Bearer "+chave}))
+    if not _provedor_morto31("tavily_keyless"):
+        tentativas.append(("tavily_keyless",dict(corpo_base),
+                           {"X-Tavily-Access-Mode":"keyless"}))
+    if not tentativas:
+        _diag31_chamada("tavily",0,"provedor_fora_432",dominios); return []
+    for provedor,corpo,headers in tentativas:
+        try:
+            d=_http_json("https://api.tavily.com/search",corpo,headers,timeout=6)
+            out=[]
+            for r in (d.get("results") or [])[:maximo]:
+                if r.get("url"):
+                    out.append({"titulo":r.get("title") or r["url"],"url":r["url"],
+                                "trecho":str(r.get("content") or "")[:1400],
+                                "trecho_pagina":str(r.get("raw_content") or "")[:4000],
+                                "data":str(r.get("published_date") or ""),
+                                "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":provedor})
+            _diag31_chamada(provedor,len(out),None,dominios)
+            if out or provedor=="tavily_keyless": return out
+        except Exception as e:
+            erro=_erro_http(e)
+            _marcar_morto31(provedor,erro)
+            _diag31_chamada(provedor,0,erro,dominios)
+            print("pesquisa %s falhou:"%provedor,erro,flush=True)
+    return []
 
 def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=None):
     """v140: Exa principal (trecho highlights+URL). Chave so env
     EXA_API_KEY (Secrets/cofre), nunca chat/GitHub. Sem chave=[] e
     Tavily confirma sozinho. Teto 4s na onda paralela."""
-    chave=os.getenv("EXA_API_KEY","").strip().strip('"')
-    if not chave:
+    chaves=_chaves31("EXA_API_KEY","exa_api_key")
+    if not chaves:
         _diag31_chamada("exa",0,"sem_chave",dominios); return []
-    try:
+    if _provedor_morto31("exa"):
+        _diag31_chamada("exa",0,"provedor_fora_401",dominios); return []
+    for chave in chaves:
+     try:
         # bloco31 correcao oficial Exa Contents: UM conteudo por
         # pedido (highlights+text juntos = lento/caro), highlights
         # true dimensionado pela relevancia; preco maxAgeHours=0
@@ -4491,9 +4532,11 @@ def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=Non
                         "_provedor":"exa"})
         _diag31_chamada("exa",len(out),None,dominios)
         return out
-    except Exception as e:
+     except Exception as e:
+        _marcar_morto31("exa",_erro_http(e))
         _diag31_chamada("exa",0,_erro_http(e),dominios)
-        print("pesquisa exa falhou:",_erro_http(e),flush=True); return []
+        print("pesquisa exa falhou:",_erro_http(e),flush=True)
+    return []
 
 def _bing_resultados(consulta, maximo=5):
     """v126 reserva: Bing traz snippet real; link ck/a decodificado
@@ -4639,9 +4682,12 @@ def _paginas_diretas31(texto, loc, cidade=None):
         for b in (bairros or [""]):
             termo=" ".join(x for x in ["aluguel",b.title(),cidade.title()] if x)
             q=urllib.parse.quote_plus(termo)
+            _cid="-".join(x for x in [cidade.lower(),b.lower()] if x)
             out+=[{"fonte":"chavesnamao.com.br","url":"https://www.chavesnamao.com.br/busca/?q="+q},
                   {"fonte":"olx.com.br","url":"https://www.olx.com.br/imoveis/aluguel?q="+q},
-                  {"fonte":"vivareal.com.br","url":"https://www.vivareal.com.br/aluguel/?q="+q}]
+                  {"fonte":"vivareal.com.br","url":"https://www.vivareal.com.br/aluguel/minas-gerais/ipatinga/bairros/"+(b.lower() or "bethania")+"/"},
+                  {"fonte":"zapimoveis.com.br","url":"https://www.zapimoveis.com.br/aluguel/imoveis/mg+ipatinga/"+(b.lower() or "bethania")+"/"},
+                  {"fonte":"imovelweb.com.br","url":"https://www.imovelweb.com.br/imoveis-aluguel-ipatinga-mg.html"}]
         return out
     if cat=="melhor_preco" or re.search(r"roteador|preco|comprar|produto",n):
         produto="roteador wifi 6" if "roteador" in n else re.sub(r"[^a-z0-9 ]"," ",n)[:60].strip()
@@ -4649,7 +4695,9 @@ def _paginas_diretas31(texto, loc, cidade=None):
         return [{"fonte":"zoom.com.br","url":"https://www.zoom.com.br/search?q="+q},
                 {"fonte":"buscape.com.br","url":"https://www.buscape.com.br/search?q="+q},
                 {"fonte":"mercadolivre.com.br","url":"https://lista.mercadolivre.com.br/"+slug},
-                {"fonte":"kabum.com.br","url":"https://www.kabum.com.br/busca/"+slug}]
+                {"fonte":"kabum.com.br","url":"https://www.kabum.com.br/busca/"+slug},
+                {"fonte":"magazineluiza.com.br","url":"https://www.magazineluiza.com.br/busca/"+slug+"/"},
+                {"fonte":"amazon.com.br","url":"https://www.amazon.com.br/s?k="+q}]
     return []
 def _extrair_anuncios31(pagina, url_base, categoria=None):
     # anuncio direto da pagina da fonte: link direto + preco do
@@ -4824,6 +4872,39 @@ def _buscar_rank(texto):
     else:
         todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
                        + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
+    if _dom_anuncio:
+        _cp=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or "")+" "+str(_r.get("trecho_pagina") or ""))[0] or _preco_url31(_r.get("url"))))
+        if _cp<2:
+            # correcao5: Exa401/Tavily432 nao pode zerar anuncio.
+            # Onda gratis: fonte direta portal/loja + busca livre
+            # direcionada por dominio (Bing RSS/DDG lite/Mojeek/
+            # Jina), sem chave e sem gasto.
+            provedores.append("gratis31")
+            _cat="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
+            try:
+                _dir,_cont=_fonte_direta_resultados(texto,{"categoria":_cat,
+                    "cidade":"ipatinga" if "ipatinga" in n else None,
+                    "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
+                todos+=_dir
+                for _f,_n in _cont.items(): _diag31_chamada(_f,_n if isinstance(_n,int) else 0,None if isinstance(_n,int) else _n,_dom_anuncio)
+            except Exception as _e:
+                _diag31_chamada("fonte_direta",0,_erro_http(_e),_dom_anuncio)
+            _cp=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or ""))[0] or _preco_url31(_r.get("url"))))
+            if _cp<2:
+                _qs=[]
+                for _d in _dom_anuncio[:3]:
+                    for _q in qs[:2]: _qs.append("site:%s %s"%(_d,_q))
+                def _livre(_nome,_fn,_q):
+                    try:
+                        _itens=_fn(_q,5) or []
+                        for _r in _itens: _r.setdefault("_provedor",_nome)
+                        _diag31_chamada(_nome,len(_itens),None,_dom_anuncio)
+                        return _itens
+                    except Exception as _e:
+                        _diag31_chamada(_nome,0,_erro_http(_e),_dom_anuncio); return []
+                todos+=_onda([lambda q=q,f=f,nm=nm:_livre(nm,f,q)
+                    for q in _qs[:4]
+                    for nm,f in (("bing_rss",_bing_rss_resultados),("ddg_lite",_ddg_lite_resultados),("mojeek",_mojeek_resultados),("jina_busca",_jina_busca_resultados))],10)
     # v154 Iris: dedupe funde trechos da mesma URL (Exa+Tavily),
     # fica o conjunto mais rico, nao so a 1a ocorrencia.
     _por_url={}; _dedup=[]
@@ -4873,7 +4954,7 @@ def _buscar_rank(texto):
     if not (_dom_anuncio
             and not any(_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")) for x in r)):
         _cache_evidencia_put(chave, r)  # v155 evidencia sem preco nao congela 300s
-    _diag31={"consultas":qs,"dominios_anuncio":_dom_anuncio or [],
+    _diag31={"consultas":qs,"dominios_anuncio":_dom_anuncio or [],"env_busca":_env31_diag(),
         "chamadas":list(_ANUNCIO31_CHAMADAS),"n_brutos":len(todos),
         "n_direto_preco":sum(1 for x in todos if _link_direto31(x.get("url")) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(x.get("url")))),
         "n_rank":len(r)}
@@ -7804,7 +7885,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao4_comando_topo_anuncio_antes_generico_fonte_markdown", "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao5_exa401_tavily432_keyless_gratis_direta", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
