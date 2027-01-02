@@ -473,7 +473,8 @@ def fila_plano_rust(aparelho):
 # --- donos 31-44 no processo Rust (ordem Danilo 02/01 10:27-10:29:
 # Rust de verdade, bloco validado => Python correspondente excluido).
 # Offline: resposta completa do binário. Rede (31/33/36/37/38):
-# decisão dono/tipo do Rust, Python só IO fino (HTTPS/TLS).
+# decisão + formatação do Rust (rede.rs); Python só IO HTTPS cru
+# entregando payload bruto (ressalva TLS std sem crate).
 # Rollback: ZEUS_DONOS3144_RUST=0 volta ao Python restante.
 _DIAG3144 = {"dono": None, "tipo": None, "fonte": None, "ms": None,
              "chamadas": 0, "respostas_rust": 0, "decisoes_rede": 0,
@@ -545,3 +546,118 @@ def anuncio31_rust(texto):
                          fonte="rust")
         return res["tipo"]
     return None
+
+
+# --- restos 0-44: formatação de rede 31/33/36/37/38 e
+# persistência de nomes da fila 29-30 no Rust. Python só IO
+# HTTPS cru (busca o texto bruto dos pedidos que o Rust monta e
+# entrega o payload sem interpretar) e só grava os bytes que o
+# Rust serializa/valida. Ressalva TLS: std Rust sem TLS/crate
+# neste binário; HTTPS segue no urllib até crate TLS auditada.
+# Rollback: ZEUS_REDE_RUST=0 / ZEUS_FILA_ESTADO_RUST=0 (sem
+# formatação/persistência Python escondida: rota honesta segue).
+_DIAG_REDE = {"dono": None, "tipo": None, "fonte": None, "ms": None,
+              "preparacoes": 0, "formatacoes": 0, "falhas": 0}
+_DIAG_FILA_ESTADO = {"acao": None, "fonte": None, "ms": None,
+                     "chamadas": 0, "falhas": 0, "bytes": 0}
+
+
+def diag_rede():
+    d = diag()
+    return dict(_DIAG_REDE, binario_sha256_16=d.get("binario_sha256_16"),
+                binario_executavel=d.get("binario_executavel"))
+
+
+def diag_fila_estado():
+    d = diag()
+    return dict(_DIAG_FILA_ESTADO,
+                binario_sha256_16=d.get("binario_sha256_16"),
+                binario_executavel=d.get("binario_executavel"))
+
+
+def _pedido_rust(pedido, timeout_s=2.5):
+    try:
+        chave = json.dumps(pedido, ensure_ascii=False, sort_keys=True,
+                           default=str)
+    except Exception:
+        return None
+    _CACHE_CTX.pop(chave, None)  # payload/estado muda; sem replay
+    d = _rust_ctx(chave, timeout_s)
+    res = (d or {}).get("resultado")
+    return res if isinstance(res, dict) else None
+
+
+def preparar_rede_rust(dono, texto, contexto=None, anterior="",
+                       agora_iso=""):
+    """Pedidos HTTPS crus {chave,url,metodo,corpo} + preparação
+    (cidade/offset/categoria/tema) decididos no Rust, ou None."""
+    if not _dono3144_ligado() or \
+            os.getenv("ZEUS_REDE_RUST", "1").strip() == "0":
+        return None
+    t0 = time.monotonic()
+    res = _pedido_rust({"op": "preparar_rede", "dono": dono,
+                        "texto": texto or "",
+                        "contexto": _contexto_enxuto(contexto),
+                        "anterior": (anterior or "")[:4000],
+                        "agora": agora_iso or ""})
+    _DIAG_REDE.update(
+        ms=int((time.monotonic() - t0) * 1000),
+        preparacoes=_DIAG_REDE["preparacoes"] + 1)
+    if not res:
+        _DIAG_REDE["falhas"] += 1
+        return None
+    _DIAG_REDE.update(dono=res.get("dono"), tipo=res.get("tipo"),
+                      fonte="rust")
+    return res
+
+
+def formatar_rede_rust(dono, texto, payload, contexto=None,
+                       anterior="", agora_iso="", cache=None,
+                       tipo=""):
+    """Resposta formatada no Rust (fonte=rust) a partir do payload
+    cru/fixture, ou None (binário fora: sem formatação Python)."""
+    if not _dono3144_ligado() or \
+            os.getenv("ZEUS_REDE_RUST", "1").strip() == "0":
+        return None
+    t0 = time.monotonic()
+    res = _pedido_rust({"op": "formatar_rede", "dono": dono,
+                        "texto": texto or "", "tipo": tipo or "",
+                        "contexto": _contexto_enxuto(contexto),
+                        "anterior": (anterior or "")[:4000],
+                        "agora": agora_iso or "",
+                        "payload": payload, "cache": cache})
+    _DIAG_REDE.update(
+        ms=int((time.monotonic() - t0) * 1000),
+        formatacoes=_DIAG_REDE["formatacoes"] + 1)
+    if not res:
+        _DIAG_REDE["falhas"] += 1
+        return None
+    _DIAG_REDE.update(dono=res.get("dono"), tipo=res.get("tipo"),
+                      fonte="rust")
+    _DIAG.update(op="formatar_rede",
+                 chamadas=_DIAG["chamadas"] + 1,
+                 tipo="%s:%s" % (res.get("dono"), res.get("tipo")))
+    return res
+
+
+def fila_estado_rust(acao, **kw):
+    """Canoniza/funde/serializa/valida estado da fila no Rust;
+    devolve dict com pend/documento/destino + bytes p/ o Python
+    só gravar, ou None (binário fora)."""
+    if not _ligado() or \
+            os.getenv("ZEUS_FILA_ESTADO_RUST", "1").strip() == "0":
+        return None
+    pedido = {"op": "fila_estado", "acao": acao}
+    pedido.update(kw)
+    t0 = time.monotonic()
+    res = _pedido_rust(pedido)
+    _DIAG_FILA_ESTADO.update(
+        acao=acao, ms=int((time.monotonic() - t0) * 1000),
+        chamadas=_DIAG_FILA_ESTADO["chamadas"] + 1)
+    if not res:
+        _DIAG_FILA_ESTADO["falhas"] += 1
+        return None
+    _DIAG_FILA_ESTADO.update(
+        fonte="rust",
+        bytes=len(str(res.get("bytes") or "").encode("utf-8")))
+    return res

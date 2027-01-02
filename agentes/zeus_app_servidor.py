@@ -737,6 +737,219 @@ def _linguistica():
                 continue
     return None
 
+# --- restos 0-44: adaptadores finos Rust (rede 31/33/36/37/38 +
+# fila 29-30). Python aqui só: importar o chamador, buscar HTTPS
+# cru dos pedidos que o Rust monta, entregar payload bruto e
+# gravar bytes que o Rust serializa. Formatação, seleção, conta,
+# canonização, merge e validação são do binário, fonte=rust.
+# Ressalva TLS: std Rust sem TLS/crate; HTTPS segue no urllib.
+_CHAMADOR_RUST_CACHE = [None]
+def _chamador_rust():
+    if _CHAMADOR_RUST_CACHE[0] is not None:
+        return _CHAMADOR_RUST_CACHE[0]
+    _zl = _linguistica()
+    if _zl is None:
+        # bundle local (depois/agentes -> ../../agentes) e testes
+        try:
+            import importlib.util as _ilu
+            import pathlib as _pl
+            _candidatos = []
+            try:
+                _aqui = _pl.Path(__file__).resolve().parent
+                _candidatos += [_aqui / "zeus_linguistica_rust.py",
+                                _aqui.parent.parent / "agentes"
+                                / "zeus_linguistica_rust.py"]
+            except Exception:
+                pass
+            _candidatos.append(_pl.Path.cwd() / "agentes"
+                               / "zeus_linguistica_rust.py")
+            for _c in _candidatos:
+                if _c.exists():
+                    _spec = _ilu.spec_from_file_location(
+                        "zeus_linguistica_rust", _c)
+                    _zl = _ilu.module_from_spec(_spec)
+                    _spec.loader.exec_module(_zl)
+                    break
+        except Exception:
+            _zl = None
+    _CHAMADOR_RUST_CACHE[0] = _zl
+    return _zl
+
+def _preparar_rede_rust(dono, texto, contexto=None, anterior="",
+                        agora_iso=""):
+    _zl = _chamador_rust()
+    _fn = getattr(_zl, "preparar_rede_rust", None) if _zl else None
+    if _fn is None:
+        return None
+    try:
+        return _fn(dono, texto, contexto, anterior=anterior,
+                   agora_iso=agora_iso)
+    except Exception:
+        return None
+
+def _formatar_rede_rust(dono, texto, payload, contexto=None,
+                        anterior="", agora_iso="", cache=None):
+    _zl = _chamador_rust()
+    _fn = getattr(_zl, "formatar_rede_rust", None) if _zl else None
+    if _fn is None:
+        return None
+    try:
+        return _fn(dono, texto, payload, contexto,
+                   anterior=anterior, agora_iso=agora_iso,
+                   cache=cache)
+    except Exception:
+        return None
+
+def _fila_estado_rust(acao, **kw):
+    _zl = _chamador_rust()
+    _fn = getattr(_zl, "fila_estado_rust", None) if _zl else None
+    if _fn is None:
+        return None
+    try:
+        return _fn(acao, **kw)
+    except Exception:
+        return None
+
+def _http_cru(pedido_io, timeout=10):
+    """HTTPS cru de um pedido montado pelo Rust: devolve o texto
+    bruto sem interpretar (quem parseia/formata é o Rust)."""
+    import urllib.request as _ur
+    _corpo = pedido_io.get("corpo") or ""
+    _req = _ur.Request(
+        pedido_io["url"],
+        data=_corpo.encode("utf-8") if _corpo else None,
+        method=pedido_io.get("metodo") or "GET",
+        headers={"User-Agent": "Zeus/83",
+                 "Accept": "application/json, application/rss+xml, "
+                           "application/xml, text/xml"})
+    with _ur.urlopen(_req, timeout=timeout) as _r:
+        return _r.read().decode("utf-8", "replace")
+
+def _buscar_precisa_cru(resultado_rust, payload=None):
+    """Busca crua dos pedidos `precisa` do Rust e anexa o texto
+    bruto por chave ao payload (erros nomeados, sem interpretar)."""
+    _payload = dict(payload or {})
+    _erros = dict(_payload.get("_erros") or {})
+    _pedidos = list((resultado_rust or {}).get("precisa") or [])
+    # Overpass: hosts em sequência, para no primeiro com elements
+    _overpass = [p for p in _pedidos
+                 if str(p.get("chave") or "").startswith("overpass")]
+    _outros = [p for p in _pedidos if p not in _overpass]
+    def _busca(_p):
+        try:
+            return _p["chave"], _http_cru(
+                _p, timeout=10 if _p in _overpass else 6), ""
+        except Exception as _e:
+            return _p["chave"], None, "http%s_%s" % (
+                getattr(_e, "code", ""), type(_e).__name__)
+    if _outros:
+        try:
+            from concurrent.futures import ThreadPoolExecutor as _TPE
+            with _TPE(max_workers=len(_outros)) as _ex:
+                _resultados = list(_ex.map(_busca, _outros))
+        except Exception:
+            _resultados = [_busca(_p) for _p in _outros]
+        for _chave, _texto, _erro in _resultados:
+            if _texto is not None:
+                # geo:<nome> do Nominatim vira geo_resultados
+                if _chave.startswith("geo:"):
+                    _geo = dict(_payload.get("geo_resultados") or {})
+                    _geo[_chave[4:]] = _texto
+                    _payload["geo_resultados"] = _geo
+                    _payload["geo_pedido"] = True
+                else:
+                    _payload[_chave] = _texto
+            if _erro:
+                _erros[_chave] = _erro
+    for _p in _overpass:
+        _chave, _texto, _erro = _busca(_p)
+        if _texto is not None:
+            _payload[_chave] = _texto
+            if '"elements"' in _texto:
+                break
+            _erros[_chave] = "sem_elements"
+        if _erro:
+            _erros[_chave] = _erro
+    if _erros:
+        _payload["_erros"] = _erros
+    return _payload
+
+def _rede_com_io_rust(dono, texto, contexto=None, anterior="",
+                      agora_iso="", cache=None, preparacao=None):
+    """Loop IO fino: Rust prepara -> Python busca cru -> Rust
+    formata (pode pedir outra rodada: forecast/Overpass/RSS 7d/
+    Nominatim). Nenhuma interpretação do payload em Python."""
+    _prep = preparacao or _preparar_rede_rust(
+        dono, texto, contexto, anterior=anterior,
+        agora_iso=agora_iso)
+    if not _prep or _prep.get("quer") is False:
+        return _prep
+    if _prep.get("resposta"):
+        return _prep
+    _payload = _buscar_precisa_cru(_prep)
+    _latlon = (_prep.get("preparacao") or {}).get("latlon")
+    if _latlon:
+        _payload["_latlon"] = _latlon
+    _r = None
+    for _rodada in range(4):
+        _r = _formatar_rede_rust(dono, texto, _payload, contexto,
+                                 anterior=anterior,
+                                 agora_iso=agora_iso, cache=cache)
+        if not _r or not _r.get("precisa"):
+            break
+        _payload = _buscar_precisa_cru(_r, _payload)
+        _latlon = (_r.get("preparacao") or {}).get("latlon")
+        if _latlon:
+            _payload["_latlon"] = _latlon
+    return _r
+
+def _resposta_rede_rust(_r, dono):
+    return {"resposta": _r["resposta"], "acao": _r.get("acao"),
+            "fonte": _r.get("fonte_resposta") or dono,
+            "aprendeu": False, "final": True,
+            "dados": dict(_r.get("dados") or {},
+                          rust_dono={"dono": dono,
+                                     "tipo": _r.get("tipo"),
+                                     "fonte": "rust"})}
+
+def _resultados_enxutos31(resultados):
+    # transporte enxuto p/ o Rust (campos do anúncio, trecho
+    # limitado); seleção/preço/nome são do Rust
+    _out = []
+    for _r in resultados or []:
+        if not isinstance(_r, dict):
+            continue
+        _out.append({
+            "titulo": str(_r.get("titulo") or "")[:300],
+            "url": str(_r.get("url") or ""),
+            "url_final": str(_r.get("url_final") or ""),
+            "trecho": str(_r.get("trecho") or "")[:6000],
+            "trecho_pagina": str(_r.get("trecho_pagina") or "")[:6000],
+            "fonte": str(_r.get("fonte") or ""),
+            "_preco": _r.get("_preco"),
+            "_cache_idade_s": _r.get("_cache_idade_s"),
+            "_cache_validade_s": _r.get("_cache_validade_s")})
+    return _out[:40]
+
+def _payload_noticia_enxuto(payload):
+    # transporte: datetime do fixture vira epoch; parse/ordem/
+    # formatação da manchete são do Rust
+    if isinstance(payload, dict):
+        return payload
+    _itens = []
+    for _it in payload or []:
+        if not isinstance(_it, dict):
+            continue
+        _item = dict(_it)
+        _quando = _item.pop("quando", None)
+        if _quando is not None and "quando_epoch" not in _item:
+            try:
+                _item["quando_epoch"] = _quando.timestamp()
+            except Exception:
+                _item["quando_epoch"] = None
+        _itens.append(_item)
+    return _itens
+
 def _github_token():
     return (oauth_token_valido("github")
             or os.getenv("GITHUB_TOKEN", "")
@@ -2726,14 +2939,22 @@ def _memoria_ler(chave):
     return None
 
 def _memoria_salvar(chave, obj):
+    # IO cru do store: bytes/str ja serializados pelo Rust
+    # (fila_estado) gravam direto; dict legado de outros blocos
+    # ainda serializa aqui. Python nao monta estado da fila.
     r2 = _r2()
     if r2 is None:
         return False
     try:
-        return bool(r2.espelhar_put(chave, json.dumps(obj, ensure_ascii=False).encode(),
+        dados = obj if isinstance(obj, (bytes, str)) else \
+            json.dumps(obj, ensure_ascii=False)
+        if isinstance(dados, str):
+            dados = dados.encode("utf-8")
+        return bool(r2.espelhar_put(chave, dados,
                                     ctype="application/json"))
     except Exception:
         return False
+
 
 _UA_NAVEGADOR = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                  "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -4463,72 +4684,30 @@ def _dominios_anuncio31(texto):
         return list(_DOM_LOJA31)
     return None
 def _preco_url31(url):
-    m=re.search(r"[-_/]RS(\d{2,7})(?:[-_/]|$)",str(url or ""),re.I)
-    if not m: return None
-    try: v=float(m.group(1))
-    except ValueError: return None
-    return v if 50<=v<=100000 else None
+    # bloco31 formatação no Rust (rede.rs); Python só entrega
+    _r = _formatar_rede_rust("anuncio31", "",
+                             {"modo": "preco_url", "url": url or ""})
+    return (_r or {}).get("preco")
+
 def _link_direto31(url):
-    u=str(url or "").strip()
-    if not u.startswith("http"): return False
-    host=re.sub(r"^https?://(www\.)?","",u).split("/")[0].lower()
-    caminho="/"+u.split("://",1)[1].split("/",1)[1] if "/" in u.split("://",1)[1] else "/"
-    if any(host==d or host.endswith("."+d) for d in _DOM_NOTICIA31):
-        return False
-    if re.search(r"/(search|busca|noticias?|news)(/|\?|$)|[?&]q=",caminho):
-        return False
-    if any(host.endswith(d) for d in _DOM_ALUGUEL31):
-        return bool(re.search(r"/imovel/|/anuncio|/propriedades/|/imovel-",caminho))
-    segmentos=[x for x in caminho.split("?")[0].split("/") if x]
-    return bool(segmentos) and (max(len(x) for x in segmentos)>=8 or re.search(r"/(imovel|produto|anuncio)/",caminho))
+    _r = _formatar_rede_rust("anuncio31", "",
+                             {"modo": "link_direto", "url": url or ""})
+    return bool((_r or {}).get("direto"))
+
 def _preco_completo31(bruto):
-    # correcao12: loja separa reais/centavos em spans; depois de
-    # tirar tags vira "R$ 207 , 99" e o regex lia so 207.
-    bruto=re.sub(r"(R\$\s*[0-9][0-9.]*)\s*,\s*([0-9]{2})\b",r"\1,\2",bruto or "")
-    for m in re.finditer(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{2,}(?:,[0-9]{2})?)",bruto or ""):
-        depois=(bruto or "")[m.end():m.end()+4]
-        if depois.startswith("...") or depois.startswith("\u2026"):
-            continue
-        antes=_sem_acento((bruto or "")[max(0,m.start()-28):m.start()])
-        if re.search(r"\d+\s*x\s*(de)?\s*$|parcela|frete|entrega|condominio|iptu",antes):
-            continue
-        try: v=float(m.group(1).replace(".","").replace(",","."))
-        except ValueError: continue
-        if 10<=v<=100000: return v,"R$ "+m.group(1)
-    return None,None
+    _r = _formatar_rede_rust("anuncio31", "",
+                             {"modo": "preco", "bruto": bruto or ""})
+    if _r and _r.get("preco"):
+        return _r["preco"], _r.get("preco_txt")
+    return None, None
+
 def _confirmar_anuncios31(resultados, loc, texto):
-    # preco conferido do trecho ou slug; teto e cidade errada fora
-    # (Betania BH nao e Bethania Ipatinga); bairro pedido primeiro.
-    n=_sem_acento(texto or "")
-    teto=None
-    try: teto=float((loc or {}).get("preco_max") or 0) or None
-    except Exception: teto=None
-    if not teto:
-        m=re.search(r"(?:ate|maximo|teto)\s*(?:r\$\s*)?([0-9]{3,5})",n)
-        teto=float(m.group(1)) if m else None
-    bairros=[b for b in ("bethania","betania","vagalume") if b in n]
-    out=[]
-    for r in resultados or []:
-        url=str(r.get("url_final") or r.get("url") or "")
-        if not _link_direto31(url): continue
-        alvo=_sem_acento(str(r.get("titulo") or "")+" "+str(r.get("trecho") or "")+" "+url)
-        if "ipatinga" in n and "belo-horizonte" in alvo: continue
-        if "ipatinga" in n and "ipatinga" not in alvo: continue
-        preco,_txt=_preco_completo31(str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or ""))
-        fonte_preco="trecho"
-        if not preco:
-            preco=_preco_url31(url); fonte_preco="slug_anuncio"
-        r=dict(r)
-        if preco and (not teto or preco<=teto):
-            r["_preco"]=preco; r["_preco_conferido"]=True
-            r["_preco_fonte31"]=fonte_preco
-        elif preco and teto and preco>teto:
-            continue
-        r["_bairro31"]=0 if any(b in alvo for b in bairros) else 1
-        out.append(r)
-    out.sort(key=lambda r:(0 if r.get("_preco_conferido") else 1,
-                           r.get("_bairro31",1), r.get("_preco") or 9e9))
-    return out[:6]
+    # seleção preço/bairro/teto no Rust; busca é IO de quem chama
+    _r = _formatar_rede_rust("anuncio31", texto or "",
+        {"modo": "confirmar", "loc": loc or {},
+         "resultados": _resultados_enxutos31(resultados)})
+    return (_r or {}).get("resultados") or []
+
 
 def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, excluir=None):
     """Tavily trecho+URL. Correcao5: chave 432/401 ou ausente cai
@@ -6068,25 +6247,11 @@ def _sintese_pesquisa_hedge(prompt, tokens=800):
     return "", tele
 
 
-def _nome_anuncio31(titulo,url=""):
-    # correcao16: nome do item limpo, sem preco grudado/duplicado
-    # (vivo c15: "R$ 161,50 R$ 161 , 50 R$ 209,00" como nome).
-    # Titulo sujo/curto -> slug do proprio link do anuncio.
-    nome=re.sub(r"\s+"," ",str(titulo or "")).strip()
-    nome=re.sub(r"R\$\s*\d[\d.]*\s*,\s*\d{2}"," ",nome)
-    nome=re.sub(r"R\$\s*\d[\d.]*"," ",nome)
-    nome=re.sub(r"\b\d{1,3}(?:\.\d{3})*,\d{2}\b"," ",nome)
-    nome=re.sub(r"\s+"," ",nome).strip(" -|·,")
-    letras=len(re.sub(r"[^A-Za-zÀ-ÿ]","",nome))
-    if letras<8 or re.search(r"R\$|\d+,\d{2}",nome):
-        m=re.search(r"amazon\.com\.br/([^/]+)/dp/",str(url or ""))
-        if not m: m=re.search(r"/imovel/([^/]+?)(?:-RS\d+)?/id-",str(url or ""))
-        if m:
-            slug=re.sub(r"[-_]+"," ",m.group(1)).strip()
-            slug=re.sub(r"\bWi Fi\b","Wi-Fi",slug)
-            slug=re.sub(r"\s+"," ",slug)
-            if len(slug)>=8: nome=slug[:1].upper()+slug[1:]
-    return (nome or "anuncio")[:90]
+def _nome_anuncio31(titulo, url=""):
+    _r = _formatar_rede_rust("anuncio31", "",
+        {"modo": "nome", "titulo": titulo or "", "url": url or ""})
+    return (_r or {}).get("nome") or "anuncio"
+
 def _resposta_cache_anuncio31(texto):
     # correcao16: cache anuncio antes de qualquer dedup/dono
     if not _eh_anuncio31(texto): return None
@@ -6103,85 +6268,39 @@ def _resposta_cache_anuncio31(texto):
     return _gate_compra_resposta(texto,_r)
 
 def _anuncios_linhas31(resultados, teto=None):
-    """Bloco31 correcao: so anuncio direto com preco completo
-    (trecho ou slug -RS600/), nunca noticia/busca/truncado."""
-    linhas=[]; vistos=set()
-    for r in resultados or []:
-        url=str(r.get("url_final") or r.get("url") or "")
-        if url in vistos or not _link_direto31(url): continue
-        bruto=str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or "")
-        preco,txt=_preco_completo31(bruto)
-        if not preco:
-            preco=_preco_url31(url)
-            txt=("R$ %.0f"%preco) if preco else None
-        if not preco or (teto and preco>teto): continue
-        vistos.add(url)
-        linhas.append("- %s | %s (conferido em %s)\n  %s" % (
-            _nome_anuncio31(r.get("titulo"),url), txt,
-            r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0], url))
-        if len(linhas)>=3: break
-    return "\n".join(linhas)
+    _r = _formatar_rede_rust("anuncio31", "",
+        {"resultados": _resultados_enxutos31(resultados),
+         "teto": teto})
+    return (_r or {}).get("linhas") or ""
+
 
 def _anuncios_itens31(resultados, teto=None):
-    # correcao15: item = nome+preco+loja+link do MESMO anuncio
-    # (schema.org Product/Offer: price/url/seller juntos,
-    # https://schema.org/Offer); nunca preco solto de um e link
-    # de outro no comparativo campo a campo.
-    itens=[]; vistos=set()
-    for r in resultados or []:
-        url=str(r.get("url_final") or r.get("url") or "")
-        if url in vistos or not _link_direto31(url): continue
-        bruto=str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or "")
-        preco,txt=_preco_completo31(bruto)
-        if not preco and r.get("_preco"):
-            try: preco=float(r["_preco"]); txt="R$ "+("%.2f"%preco).replace(".",",")
-            except Exception: preco=None
-        if not preco:
-            preco=_preco_url31(url); txt=("R$ %.0f"%preco) if preco else None
-        if not preco or (teto and preco>teto): continue
-        vistos.add(url)
-        loja=str(r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0])
-        nome=_nome_anuncio31(r.get("titulo"),url)  # correcao16 nome limpo
-        itens.append({"nome":nome,"preco":preco,"preco_txt":txt,
-                      "loja":loja,"url":url,
-                      "_cache_idade_s":r.get("_cache_idade_s"),
-                      "_cache_validade_s":r.get("_cache_validade_s")})
-    itens.sort(key=lambda x:x["preco"])
-    return itens[:3]
+    _r = _formatar_rede_rust("anuncio31", "",
+        {"resultados": _resultados_enxutos31(resultados),
+         "teto": teto})
+    return (_r or {}).get("itens") or []
+
 def _resposta_anuncios31(texto, resultados):
-    # correcao15 acabamento: resposta limpa pareada, sem
-    # comparativo duplicado nem bloco Fontes repetindo os links.
-    # Cache hit rotulado com idade/validade (RFC 9111 freshness):
-    # repeticao do mesmo pedido devolve o anuncio conferido,
-    # nunca "isso de novo/ja respondi".
-    itens=_anuncios_itens31(resultados)
-    if not itens: return None
-    cache=any(x.get("_cache_idade_s") is not None for x in itens)
-    linhas=[]
-    for i,x in enumerate(itens,1):
-        linhas.append("%d. %s | %s | %s\n   %s"%(i,x["nome"],x["preco_txt"],x["loja"],x["url"]))
-    cab="Achei anuncio com preco conferido, Danilo:"
-    if cache:
-        idade=int(itens[0].get("_cache_idade_s") or 0)
-        val=int(itens[0].get("_cache_validade_s") or 0)
-        cab=("Mesmo anuncio conferido de novo, Danilo (cache de %ds, "
-             "validade %dh; preco pode mudar, confere no link):"%(idade,max(1,val//3600)))
-    resp=cab+"\n"+"\n".join(linhas)
-    if len(itens)>=2:
-        resp+="\nMais barato conferido: %s por %s (%s)."%(itens[0]["nome"],itens[0]["preco_txt"],itens[0]["loja"])
-    return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
-            "aprendeu":False,"completo":True,"faltando":[],
-            "interpretacao":{"intencao":"pesquisa_agente",
-                             "fonte_entendimento":"anuncio31_pareado_c16"},
-            "dados":{"urls":[x["url"] for x in itens],"busca_fraca":False,
-                     "cache_anuncio31":bool(cache),
-                     "anuncios":[{"nome":x["nome"],"preco":x["preco"],
-                                  "loja":x["loja"],"url":x["url"]} for x in itens]}}
+    # resposta pareada formatada no Rust, fonte=rust
+    _r = _formatar_rede_rust("anuncio31", texto or "",
+        {"resultados": _resultados_enxutos31(resultados)})
+    if not _r or not _r.get("resposta"):
+        return None
+    return {"resposta": _r["resposta"], "acao": "pesquisa_agente",
+            "fonte": "web", "aprendeu": False, "completo": True,
+            "faltando": [],
+            "interpretacao": {"intencao": "pesquisa_agente",
+                              "fonte_entendimento":
+                                  "anuncio31_rust_formatacao"},
+            "dados": dict(_r.get("dados") or {},
+                          rust_dono={"dono": "anuncio31",
+                                     "fonte": "rust"})}
+
 
 def _gate_compra_resposta(texto, r):
     """Bloco11 citation gate: compra sem preco e/ou fonte URL nao
     sai como completa; parcial honesto nomeando o que faltou,
-    sem inventar preco nem fonte. Rust decide, Python espelha."""
+    sem inventar preco nem fonte. Rust decide e formata."""
     try:
         if not isinstance(r, dict) or not r.get("resposta"):
             return r
@@ -6195,16 +6314,9 @@ def _gate_compra_resposta(texto, r):
         except Exception:
             g = None  # bloco31: chamador ausente = espelho Python
         if g is None:
-            n = _sem_acento(texto or ""); resp = str(r.get("resposta") or "")
-            compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta|aluguel|anuncio|roteador|imovel|betania|bethania|vagalume)\b|quanto custa|onde compro", n))
-            _linhas31=resp.splitlines()
-            _junto31=any(_preco_completo31(_linhas31[i])[0] and
-                          any(_link_direto31(_u) for _u in re.findall(r"https?://\S+", "\n".join(_linhas31[i:i+2])))
-                          for i in range(len(_linhas31)))
-            falt = (["preco"] if compra and not re.search(r"R\$\s*\d", resp) else []) + \
-                   (["fonte"] if compra and "http" not in resp else []) + \
-                   (["anuncio_preco_link"] if compra and not _junto31 else [])
-            g = {"compra": compra, "completo": not falt, "faltando": falt}
+            # sem Rust, sem espelho Python: resposta segue como veio
+            # (completo só quem o Rust formatou/decidiu)
+            return r
         _ANUNCIO31_DIAG["gate"]={"compra":bool(g.get("compra")),
             "completo":bool(g.get("completo")),"faltando":list(g.get("faltando") or [])}
         if not g.get("compra"):
@@ -6402,143 +6514,73 @@ def _guardar_ultima32(r):
 
 _COT36_DIAG={}
 _COT36_CACHE={}
-def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
-    """Bloco36 cotacao dolar/ouro dono unico rota viva, sem modulo
-    externo duplicado v156/v164/v165. Dolar: BCB PTAX oficial
-    Olinda OData CotacaoDolarPeriodo, ultimo boletim com data/hora
-    rotulada (fim de semana/feriado nao inventa hoje) -
-    https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/swagger-ui3
-    Ouro: XAU/USD + USD/BRL, grama = onca troy/31,1034768 g
-    (NIST Handbook 44 App. C, 480 grains x 64,79891 mg)."""
-    import re as _re36
-    from decimal import Decimal as _D36, InvalidOperation as _Inv36
-    n=_sem_acento(texto or "")
-    if _re36.search(r"\b(significa|conceito|historia|ouro preto|joalheria|alianca|comprar|loja|saldo|trade|posicao|leque)\b",n): return None
-    quer_dolar=bool(_re36.search(r"\b(dolar|usd)\b",n)) and bool(_re36.search(r"\b(cotacao|preco|quanto|vale|ta|esta|hoje|agora)\b",n))
-    quer_ouro=bool(_re36.search(r"\bouro\b",n)) and bool(_re36.search(r"\b(cotacao|preco|quanto|vale|grama|gramas|hoje|agora)\b",n))
-    if not (quer_dolar or quer_ouro): return None
-    if not com_rede and payload_fn is None: return None
-    def _dec(v):
-        try:
-            d=_D36(str(v)); return d if d>0 else None
-        except Exception: return None
-    def _fmt(v,casas=2):
-        q=_D36(1).scaleb(-casas); v=v.quantize(q)
-        inteiro,_,frac=f"{v:.{casas}f}".partition(".")
-        sinal="-" if inteiro.startswith("-") else ""; inteiro=inteiro.lstrip("-")
-        grupos=[]
-        while len(inteiro)>3: grupos.insert(0,inteiro[-3:]); inteiro=inteiro[:-3]
-        grupos.insert(0,inteiro)
-        return sinal+".".join(grupos)+((","+frac) if casas else "")
-    def _payload():
-        # correcao36: so o necessario, em paralelo (sequencial
-        # 3x6s estourava prazo e uma perna fora derrubava o ouro).
-        # Ouro: gold-api XAU/BRL direto (sem perna USD) >
-        # AwesomeAPI XAU-BRL/XAU-USD/USD-BRL > gold-api XAU +
-        # cambio BCB PTAX venda/er-api, tudo rotulado reserva.
-        if payload_fn is not None: return payload_fn() or {}
-        from datetime import timedelta as _td36
-        fim=(agora or _agora_sp()); ini=fim-_td36(days=7)
-        url=("https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/"
-             "CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)"
-             "?@dataInicial='%s'&@dataFinalCotacao='%s'&$top=10&$orderby=dataHoraCotacao%%20desc&$format=json"
-             %(ini.strftime("%m-%d-%Y"),fim.strftime("%m-%d-%Y")))
-        alvos=[("bcb",url)]
-        if quer_ouro:
-            alvos+= [("goldbrl","https://api.gold-api.com/price/XAU/BRL"),
-                     ("awesome","https://economia.awesomeapi.com.br/json/last/XAU-BRL,XAU-USD,USD-BRL"),
-                     ("gold","https://api.gold-api.com/price/XAU"),
-                     ("erapi","https://open.er-api.com/v6/latest/USD")]
-        elif quer_dolar:
-            alvos+= [("awesome","https://economia.awesomeapi.com.br/json/last/USD-BRL")]
-        dados={}; erros={}
-        def _busca(par):
-            chave,u=par
-            try: return chave,_http_get_json(u,timeout=5) or {},""
-            except Exception as e:
-                cod=getattr(e,"code","")
-                return chave,{},"http%s_%s"%(cod,type(e).__name__)
-        try:
-            from concurrent.futures import ThreadPoolExecutor as _TPE36
-            with _TPE36(max_workers=len(alvos)) as ex:
-                for chave,val,erro in ex.map(_busca,alvos):
-                    dados[chave]=val
-                    if erro: erros[chave]=erro
-        except Exception:
-            for par in alvos:
-                chave,val,erro=_busca(par); dados[chave]=val
-                if erro: erros[chave]=erro
-        dados["_erros"]=erros
-        return dados
-    try: dados=_payload()
-    except Exception: dados={}
-    partes=[]; info={}
-    if quer_dolar:
-        vals=(dados.get("bcb") or {}).get("value") or []
-        b=vals[0] if vals else {}
-        compra=_dec(b.get("cotacaoCompra")); venda=_dec(b.get("cotacaoVenda"))
-        if compra and venda:
-            quando=str(b.get("dataHoraCotacao") or "")[:16].replace("T"," ")
-            tipo=str(b.get("tipoBoletim") or "PTAX")
-            partes.append("Dolar PTAX Banco Central: compra R$ %s, venda R$ %s, boletim %s de %s, Danilo. Fonte: BCB PTAX."%(_fmt(compra,4),_fmt(venda,4),tipo,quando))
-            info["dolar"]={"compra":str(compra),"venda":str(venda),"quando":quando,"fonte":"BCB PTAX"}
-        else:
-            usd=_dec(((dados.get("awesome") or {}).get("USDBRL") or {}).get("bid"))
-            if usd:
-                quando=str(((dados.get("awesome") or {}).get("USDBRL") or {}).get("create_date") or "")
-                partes.append("Dolar reserva AwesomeAPI: R$ %s, carimbo %s, Danilo. BCB PTAX nao respondeu agora, nao vou chamar de oficial."%(_fmt(usd,4),quando))
-                info["dolar"]={"venda":str(usd),"quando":quando,"fonte":"AwesomeAPI reserva"}
-    if quer_ouro:
-        # correcao36 reservas rotuladas, nunca oficial: 1) gold-api
-        # XAU/BRL direto; 2) AwesomeAPI XAU-BRL; 3) XAU/USD
-        # (gold-api/AwesomeAPI) x USD/BRL (BCB PTAX venda oficial
-        # ja buscado, AwesomeAPI ou er-api reserva).
-        aw=dados.get("awesome") or {}; gb=dados.get("goldbrl") or {}
-        brl_troy=_dec(gb.get("price")); fonte_ouro="gold-api XAU/BRL direto (reserva, nao oficial)"
-        xau=_dec((dados.get("gold") or {}).get("price")) or _dec((aw.get("XAUUSD") or {}).get("bid"))
-        usd=_dec(gb.get("exchangeRate")) or _dec((aw.get("USDBRL") or {}).get("bid"))
-        fonte_usd="gold-api/AwesomeAPI (reserva)"
-        if not brl_troy:
-            brl_troy=_dec((aw.get("XAUBRL") or {}).get("bid"))
-            fonte_ouro="AwesomeAPI XAU-BRL (reserva, nao oficial)"
-        if not brl_troy and xau and usd:
-            brl_troy=xau*usd
-            fonte_ouro="gold-api/AwesomeAPI XAU/USD (reserva) x dolar %s"%fonte_usd
-        if not brl_troy and xau:
-            vals=(dados.get("bcb") or {}).get("value") or []
-            venda=_dec((vals[0] if vals else {}).get("cotacaoVenda"))
-            if venda: usd,fonte_usd=venda,"BCB PTAX venda oficial"
-            elif not usd:
-                usd=_dec(((dados.get("erapi") or {}).get("rates") or {}).get("BRL"))
-                fonte_usd="open.er-api (reserva, nao oficial)"
-            if usd:
-                brl_troy=xau*usd
-                fonte_ouro="gold-api/AwesomeAPI XAU/USD (reserva) x dolar %s"%fonte_usd
-        if brl_troy:
-            grama=brl_troy/_D36("31.1034768")
-            xau_txt=("US$ %s a onca troy, "%_fmt(xau)) if xau else ""
-            usd_txt=("dolar R$ %s, "%_fmt(usd,4)) if usd else ""
-            partes.append("Ouro: %s%sda R$ %s a grama e R$ %s em 10 gramas, Danilo. Fonte: %s, conversao 31,1034768 g/onca troy."%(xau_txt,usd_txt,_fmt(grama),_fmt(grama*10),fonte_ouro))
-            info["ouro"]={"xau_usd":str(xau or ""),"usd_brl":str(usd or ""),"brl_troy":str(brl_troy),"grama_brl":str(grama.quantize(_D36("0.01"))),"fonte":fonte_ouro}
-            try:
-                import time as _t36; _COT36_CACHE["ouro"]=( _t36.time(),partes[-1],dict(info["ouro"]))
-            except Exception: pass
-        else:
-            # cache da ultima cotacao boa (30 min), rotulado idade
-            try:
-                import time as _t36
-                ts,txt,inf=_COT36_CACHE.get("ouro",(0,"",{}))
-                idade=int(_t36.time()-ts)
-                if txt and idade<=1800:
-                    partes.append(txt+" (cache de %ds, fonte nao respondeu agora)"%idade)
-                    info["ouro"]=dict(inf,cache_idade_s=idade)
-            except Exception: pass
+def _cotacao36(texto, contexto=None, payload_fn=None, agora=None,
+               com_rede=True):
+    """Bloco36: Rust prepara pedidos (BCB PTAX/gold-api/AwesomeAPI/
+    er-api), Python só busca HTTPS cru e entrega payload bruto;
+    conta/rótulo/cache formatados no Rust, fonte=rust. Ressalva
+    TLS: std Rust sem TLS/crate, HTTPS segue no urllib."""
+    _agora_iso = (agora or _agora_sp()).strftime("%Y-%m-%dT%H:%M:%S") \
+        if (agora or True) else ""
     try:
-        _COT36_DIAG.clear(); _COT36_DIAG.update(erros=dados.get("_erros") or {},fontes=sorted(k for k,v in dados.items() if v and not k.startswith("_")),ok=bool(partes))
-    except Exception: pass
-    if not partes:
-        return {"resposta":"Nao conferi a cotacao agora, Danilo: a fonte nao respondeu e nao vou inventar numero. Quer que eu tente de novo?","acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":{"erro":"fonte_sem_resposta","erros":dados.get("_erros") or {}}}}
-    return {"resposta":" ".join(partes),"acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":info}}
+        _agora_iso = (agora or _agora_sp()).strftime(
+            "%Y-%m-%dT%H:%M:%S")
+    except Exception:
+        _agora_iso = ""
+    _cache = None
+    try:
+        import time as _t36
+        _ts, _txt, _inf = _COT36_CACHE.get("ouro", (0, "", {}))
+        if _txt:
+            _cache = {"idade_s": int(_t36.time() - _ts),
+                      "resposta": _txt, "info": _inf}
+    except Exception:
+        pass
+    _prep = _preparar_rede_rust("cotacao36", texto, contexto,
+                                agora_iso=_agora_iso)
+    if not _prep or _prep.get("quer") is False:
+        return None
+    if payload_fn is not None:
+        try:
+            _payload = payload_fn() or {}
+        except Exception:
+            _payload = {}
+        _r = _formatar_rede_rust("cotacao36", texto, _payload,
+                                 contexto, agora_iso=_agora_iso,
+                                 cache=_cache)
+    elif not com_rede:
+        return None
+    else:
+        _r = _rede_com_io_rust("cotacao36", texto, contexto,
+                               agora_iso=_agora_iso, cache=_cache,
+                               preparacao=_prep)
+    if not _r:
+        return None
+    if _r.get("quer") is False:
+        return None
+    try:
+        _COT36_DIAG.clear()
+        _COT36_DIAG.update(_r.get("diag") or {})
+    except Exception:
+        pass
+    if _r.get("cache_novo"):
+        try:
+            import time as _t36
+            _COT36_CACHE["ouro"] = (
+                _t36.time(), _r["cache_novo"].get("resposta") or "",
+                dict(_r["cache_novo"].get("info") or {}))
+        except Exception:
+            pass
+    if not _r.get("resposta"):
+        return None
+    return {"resposta": _r["resposta"], "acao": _r.get("acao"),
+            "fonte": _r.get("fonte_resposta") or "cotacao36",
+            "aprendeu": False, "final": True,
+            "dados": dict(_r.get("dados") or {},
+                          rust_dono={"dono": "cotacao36",
+                                     "tipo": _r.get("tipo"),
+                                     "fonte": "rust"})}
+
 
 
 # bloco37: servico local (chaveiro/guincho) na rota viva, dono unico.
@@ -6569,14 +6611,21 @@ def _loc37_estado_ler():
     except Exception:
         return {}
 def _loc37_estado_gravar(**kw):
+    # estado serializado/fundido no Rust; Python só grava bytes
     try:
-        d=_loc37_estado_ler(); d.update(kw); d["ts"]=time.time()
-        p=_loc37_estado_path(); tmp=p+".tmp%d"%os.getpid()
-        with open(tmp,"w",encoding="utf-8") as _f:
-            json.dump(d,_f,ensure_ascii=False)
-        os.replace(tmp,p)
+        _r = _fila_estado_rust("mesclar_estado",
+                               atual=_loc37_estado_ler(), campos=kw,
+                               agora=time.time())
+        if not _r or not _r.get("bytes"):
+            return
+        p = _loc37_estado_path()
+        tmp = p + ".tmp%d" % os.getpid()
+        with open(tmp, "wb") as _f:
+            _f.write(_r["bytes"].encode("utf-8"))
+        os.replace(tmp, p)
     except Exception:
         pass
+
 def _loc37_diag_ler():
     mem=dict(globals().get("_LOC37_DIAG") or {})
     arq=dict(_loc37_estado_ler().get("diag") or {})
@@ -6641,170 +6690,126 @@ def _codespace_local37(texto,cat,cidade,latlon):
             time.sleep(1.0)
     except Exception as e:
         return [],"executor_"+type(e).__name__
-def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
-    import re as _re37, math as _m37
-    n=_sem_acento(texto or "")
-    if _re37.search(r"\b(significa|historia|como (fazer|copiar|trocar)|curso|vaga de emprego|fotossintese)\b",n): return None
-    cat=None
-    if _re37.search(r"\b(chaveiro|chaveiros)\b",n): cat="chaveiro"
-    elif _re37.search(r"\b(guincho|guinchos|reboque)\b",n): cat="guincho"
-    if not cat: return None
-    if not _re37.search(r"\b(perto|proximo|proxima|perto de mim|em|no|na|onde|achar|acha|encontrar|numero|telefone|24 ?horas|24h|aberto|agora|urgente|socorro)\b",n): return None
-    ctx=contexto if isinstance(contexto,dict) else {}
-    coords=None; cl=ctx.get("localizacao")
-    if isinstance(cl,dict):
-        try: coords=(float(cl["lat"]),float(cl["lon"]))
-        except Exception: coords=None
-    cidade=None
-    for c in _CIDADES33:
-        if c in n: cidade=c; break
-    cidade=cidade or (str(ctx.get("cidade_local") or ctx.get("cidade") or "").strip().lower() or None)
-    if not coords and not cidade:
-        return {"resposta":("Pra achar %s perto de onde voce esta agora, Danilo, me libera sua localizacao ai no aparelho. Uso so nesta busca, nao salvo. Se nao quiser, me fala a cidade que eu busco por ela."%cat),
-            "acao":"local37_pedir_localizacao","fonte":"local37","aprendeu":False,"final":True,
-            "dados":{"local37":{"categoria":cat,"precisa_localizacao":True}}}
-    if not com_rede and payload_fn is None: return None
-    cidade_nome=(cidade or "perto de voce").title().replace("Timoteo","Timóteo").replace("Paraiso","Paraíso")
-    def _payload():
-        if payload_fn is not None: return payload_fn() or {}
-        from urllib.parse import quote as _q37
-        latlon=coords
-        if not latlon:
-            geo=_http_get_json("https://geocoding-api.open-meteo.com/v1/search?name="+_q37(cidade)+"&count=1&language=pt&format=json",timeout=5)
-            res=(geo.get("results") or [None])[0]
-            if not res: return {"_erros":{"geocode":"sem_resultado"}}
-            latlon=(float(res["latitude"]),float(res["longitude"]))
-        lat,lon=latlon
-        if cat=="chaveiro":
-            filtro='node["amenity"="locksmith"](around:20000,%s,%s);way["amenity"="locksmith"](around:20000,%s,%s);node["shop"="locksmith"](around:20000,%s,%s);way["shop"="locksmith"](around:20000,%s,%s);'%((lat,lon)*4)
-        else:
-            filtro='node["name"~"guincho|reboque",i](around:30000,%s,%s);way["name"~"guincho|reboque",i](around:30000,%s,%s);node["shop"="car_repair"]["service:vehicle:tow_truck"="yes"](around:30000,%s,%s);'%((lat,lon)*3)
-        q="[out:json][timeout:15];(%s);out center tags 15;"%filtro
-        erros={}
-        for nome,host in (("overpass","https://overpass-api.de/api/interpreter"),("overpass_kumi","https://overpass.kumi.systems/api/interpreter")):
-            try:
-                import urllib.request as _ur37o, urllib.parse as _up37o
-                _req37=_ur37o.Request(host,data=_up37o.urlencode({"data":q}).encode(),
-                    headers={"User-Agent":"Zeus/37","Accept":"application/json"})
-                with _ur37o.urlopen(_req37,timeout=10) as _r37:
-                    d=json.loads(_r37.read().decode("utf-8","replace"))
-                if isinstance(d,dict) and "elements" in d:
-                    d["_fonte"]=nome; d["_latlon"]=[lat,lon]; d["_erros"]=erros; return d
-                erros[nome]="sem_elements"
-            except Exception as e:
-                erros[nome]="http%s_%s"%(getattr(e,"code",""),type(e).__name__)
-        return {"_erros":erros,"_latlon":[lat,lon]}
-    try: dados=_payload()
-    except Exception as e: dados={"_erros":{"payload":type(e).__name__}}
-    latlon=dados.get("_latlon") or (list(coords) if coords else None)
-    itens=[]
-    for x in (dados.get("itens37") or []):
-        if isinstance(x,dict) and x.get("nome") and str(x.get("url") or "").startswith("http"):
-            _d37p=x.get("dist_km")
-            if _d37p is None and latlon:
-                try:
-                    _la37,_lo37=float(x["lat"]),float(x["lon"]); _pp37=_m37.pi/180
-                    _aa37=_m37.sin((_la37-latlon[0])*_pp37/2)**2+_m37.cos(latlon[0]*_pp37)*_m37.cos(_la37*_pp37)*_m37.sin((_lo37-latlon[1])*_pp37/2)**2
-                    _d37p=round(12742*_m37.asin(_m37.sqrt(_aa37)),1)
-                    if _d37p>25: _d37p=None
-                except Exception: _d37p=None
-            itens.append({"nome":str(x["nome"])[:120],"dist_km":_d37p,
-                "telefone":x.get("telefone") or None,"endereco":x.get("endereco") or None,
-                "horario":x.get("horario") or None,"url":x["url"]})
-    for el in (dados.get("elements") or []):
-        tags=el.get("tags") or {}
-        nome=str(tags.get("name") or "").strip()
-        if not nome: continue
-        c=el.get("center") or el
-        try: la,lo=float(c["lat"]),float(c["lon"])
-        except Exception: continue
-        dist=None
-        if latlon:
-            p=_m37.pi/180; a=_m37.sin((la-latlon[0])*p/2)**2+_m37.cos(latlon[0]*p)*_m37.cos(la*p)*_m37.sin((lo-latlon[1])*p/2)**2
-            dist=12742*_m37.asin(_m37.sqrt(a))
-        tel=str(tags.get("phone") or tags.get("contact:phone") or "").strip()
-        rua=" ".join(x for x in (str(tags.get("addr:street") or ""),str(tags.get("addr:housenumber") or ""),str(tags.get("addr:suburb") or "")) if x).strip()
-        itens.append({"nome":nome,"dist_km":round(dist,1) if dist is not None else None,
-            "telefone":tel or None,"endereco":rua or None,
-            "horario":str(tags.get("opening_hours") or "") or None,
-            "url":"https://www.openstreetmap.org/%s/%s"%(el.get("type") or "node",el.get("id"))})
-    itens.sort(key=lambda x:(x["dist_km"] is None,x["dist_km"] or 999))
-    itens=itens[:5]
-    if itens: _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,executor=_executor31(),etapas="osm")
-    if not itens:
+def _local37(texto, contexto=None, payload_fn=None, com_rede=True):
+    """Bloco37: Rust prepara (categoria/cidade/coords), Python só
+    busca HTTPS cru (geocode/Overpass/Nominatim) ou despacha o
+    executor codespace (IO) e entrega payload; distância, ordem,
+    cache e resposta formatados no Rust, fonte=rust."""
+    _prep = _preparar_rede_rust("local37", texto, contexto)
+    if not _prep or _prep.get("quer") is False:
+        return None
+    if _prep.get("resposta"):
+        return _resposta_rede_rust(_prep, "local37")
+    _preparacao = _prep.get("preparacao") or {}
+    _cat = _preparacao.get("categoria")
+    _cidade = _preparacao.get("cidade")
+    _cache = None
+    try:
+        import time as _t37
+        _ts, _txt, _inf = _LOC37_CACHE.get(
+            _cat + ":" + (_cidade or "gps"), (0, "", {}))
+        if not _txt:
+            _c37 = (_loc37_estado_ler().get("cache") or {}).get(
+                _cat + ":" + (_cidade or "gps")) or []
+            if len(_c37) == 3:
+                _ts, _txt, _inf = _c37
+        if _txt:
+            _cache = {"idade_s": int(_t37.time() - _ts),
+                      "resposta": _txt, "info": _inf}
+    except Exception:
+        pass
+    if payload_fn is not None:
+        try:
+            _payload = payload_fn() or {}
+        except Exception as _e:
+            _payload = {"_erros": {"payload": type(_e).__name__}}
+        _r = _formatar_rede_rust("local37", texto, _payload, contexto,
+                                 cache=_cache)
+        if _r and _r.get("precisa"):
+            _payload = dict(_payload,
+                            _erros=_payload.get("_erros") or {},
+                            geo_pedido=True)
+            _r = _formatar_rede_rust("local37", texto, _payload,
+                                     contexto, cache=_cache)
+    elif not com_rede:
+        return None
+    else:
+        _r = _rede_com_io_rust("local37", texto, contexto,
+                               cache=_cache, preparacao=_prep)
+        # sem itens do OSM: executor codespace é IO; itens crus
+        # voltam p/ o Rust formatar (distância geo/Nominatim idem)
+        if _r and _r.get("acao") == "local37_sem_fonte" \
+                and not (_cache and _r.get("resposta")
+                         and "cache de" in _r["resposta"]):
+            _latlon = (_r.get("preparacao") or {}).get("latlon") \
+                or _preparacao.get("coords")
+            _diag37_update(
+                erros=(_r.get("diag") or {}).get("erros") or {},
+                fonte=(_r.get("diag") or {}).get("fonte"), n=0,
+                categoria=_cat, cidade=_cidade,
+                executor="codespace", etapas="despachando_codespace")
+            _itens37, _et37 = _codespace_local37(
+                texto, _cat, _cidade,
+                tuple(_latlon) if _latlon else None)
+            if _itens37:
+                _payload = {"itens37": _itens37,
+                            "_fonte": "reserva_web_computador",
+                            "_latlon": _latlon,
+                            "_erros": {"executor_local37": _et37}}
+                _r2 = _formatar_rede_rust(
+                    "local37", texto, _payload, contexto,
+                    cache=_cache)
+                if _r2 and _r2.get("precisa"):
+                    _payload = _buscar_precisa_cru(_r2, _payload)
+                    _r2 = _formatar_rede_rust(
+                        "local37", texto, _payload, contexto,
+                        cache=_cache)
+                if _r2 and _r2.get("resposta"):
+                    _r = _r2
+                    _diag37_update(
+                        erros=(_r.get("diag") or {}).get("erros")
+                        or {}, fonte="reserva_web_computador",
+                        n=len(((_r.get("dados") or {})
+                               .get("local37") or {}).get("itens")
+                              or []),
+                        categoria=_cat, cidade=_cidade,
+                        executor="codespace", etapas=_et37)
+    if not _r or not _r.get("resposta"):
+        return None
+    _diag = _r.get("diag") or {}
+    if _diag and _r.get("acao") == "local37" \
+            and "cache de" not in _r["resposta"]:
+        # diag de sucesso; cache não sobrescreve sucesso anterior
+        _diag37_update(
+            erros=_diag.get("erros") or {},
+            fonte=_diag.get("fonte"), n=_diag.get("n") or 0,
+            categoria=_cat, cidade=_cidade,
+            executor=("codespace" if _diag.get("fonte")
+                      == "reserva_web_computador"
+                      else _executor31()),
+            etapas=_diag.get("etapas") or "osm")
+    elif _diag and _r.get("acao") == "local37_sem_fonte" \
+            and payload_fn is not None:
+        _diag37_update(erros=_diag.get("erros") or {},
+                       fonte=_diag.get("fonte"), n=0,
+                       categoria=_cat, cidade=_cidade,
+                       executor=_executor31(), etapas="sem_itens")
+    if _r.get("cache_novo"):
         try:
             import time as _t37
-            ts,txt,inf=_LOC37_CACHE.get(cat+":"+(cidade or "gps"),(0,"",{}))
-            if not txt:
-                _c37=(_loc37_estado_ler().get("cache") or {}).get(cat+":"+(cidade or "gps")) or []
-                if len(_c37)==3: ts,txt,inf=_c37
-            idade=int(_t37.time()-ts)
-            if txt and idade<=1800:
-                _diag37_update(erros=dados.get("_erros") or {},fonte=inf.get("fonte") or "reserva_web_computador",n=len(inf.get("itens") or []),categoria=cat,cidade=cidade,executor="codespace",etapas="cache_sucesso_%ds"%idade)
-                return {"resposta":txt+" (cache de %ds, fonte nao respondeu agora)"%idade,
-                    "acao":"local37","fonte":"local37","aprendeu":False,"final":True,
-                    "dados":{"local37":dict(inf,cache_idade_s=idade)}}
-        except Exception: pass
-    if not itens and payload_fn is None:
-        _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=0,categoria=cat,cidade=cidade,executor="codespace",etapas="despachando_codespace")
-        _itens37,_et37=_codespace_local37(texto,cat,cidade,latlon)
-        dados.setdefault("_erros",{})["executor_local37"]=_et37
-        for x in _itens37:
-            if isinstance(x,dict) and x.get("nome") and str(x.get("url") or "").startswith("http"):
-                # distancia: geocodifica endereco da pagina (Nominatim
-                # oficial OSM, 1 req) ate o centro/coords; sem
-                # endereco, distancia omitida, nunca chutada
-                dist=x.get("dist_km")
-                # correcao4: geo da pagina (schema LocalBusiness
-                # geo/meta) > endereco geocodificado > nome+cidade
-                # no Nominatim oficial OSM, so aceita <=25km do
-                # centro (nunca distancia chutada)
-                if dist is None and latlon:
-                    _pts37=[]
-                    try: _pts37.append((float(x["lat"]),float(x["lon"])))
-                    except Exception: pass
-                    for _q37t in ([str(x["endereco"])+" "+(cidade or "")] if x.get("endereco") else [])+[str(x["nome"])+" "+(cidade or "")]:
-                        if _pts37: break
-                        try:
-                            from urllib.parse import quote as _q37g
-                            _g=_http_get_json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+_q37g(_q37t),timeout=6)
-                            if _g: _pts37.append((float(_g[0]["lat"]),float(_g[0]["lon"])))
-                        except Exception: pass
-                    for la,lo in _pts37:
-                        pp=_m37.pi/180
-                        aa=_m37.sin((la-latlon[0])*pp/2)**2+_m37.cos(latlon[0]*pp)*_m37.cos(la*pp)*_m37.sin((lo-latlon[1])*pp/2)**2
-                        _d37=round(12742*_m37.asin(_m37.sqrt(aa)),1)
-                        if _d37<=25: dist=_d37; break
-                itens.append({"nome":str(x["nome"])[:120],"dist_km":dist,
-                    "telefone":x.get("telefone") or None,"endereco":x.get("endereco") or None,
-                    "horario":x.get("horario") or None,"url":x["url"]})
-        if itens:
-            dados["_fonte"]="reserva_web_computador"
-            itens.sort(key=lambda x:(x["dist_km"] is None,x["dist_km"] or 999)); itens=itens[:5]
-        _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,executor="codespace",etapas=_et37)
-    if not itens:
-        return {"resposta":("Nao confirmei %s em %s agora, Danilo: a fonte nao respondeu ou nao tem cadastro ali, e nao vou inventar nome nem telefone. Quer que eu tente de novo?"%(cat,cidade_nome)),
-            "acao":"local37_sem_fonte","fonte":"local37","aprendeu":False,"final":True,
-            "dados":{"local37":{"categoria":cat,"cidade":cidade,"erros":dados.get("_erros") or {}}}}
-    linhas=[]
-    for i in itens:
-        partes=[i["nome"]]
-        if i["dist_km"] is not None: partes.append("%.1f km"%i["dist_km"])
-        if i["telefone"]: partes.append("tel "+i["telefone"])
-        if i["endereco"]: partes.append(i["endereco"])
-        if i["horario"]: partes.append("horario "+i["horario"])
-        linhas.append("- "+" | ".join(partes)+"\n  "+i["url"])
-    resp=("%s em %s, Danilo (mais perto primeiro, telefone/horario so quando a fonte tem):\n"%(cat.capitalize(),cidade_nome)
-        +"\n".join(linhas)+("\nFonte reserva (nao oficial): busca web no computador do Zeus, dados da pagina do negocio." if dados.get("_fonte")=="reserva_web_computador" else "\nFonte: OpenStreetMap/Overpass."))
-    info={"categoria":cat,"cidade":cidade,"itens":itens,"fonte":dados.get("_fonte") or "OpenStreetMap/Overpass"}
-    try:
-        import time as _t37; _LOC37_CACHE[cat+":"+(cidade or "gps")]=(_t37.time(),resp,dict(info))
-        _cache37=dict(_loc37_estado_ler().get("cache") or {})
-        _cache37[cat+":"+(cidade or "gps")]=[_t37.time(),resp,dict(info)]
-        _loc37_estado_gravar(cache=_cache37)
-    except Exception: pass
-    return {"resposta":resp,"acao":"local37","fonte":"local37","aprendeu":False,"final":True,
-        "dados":{"local37":info}}
+            _info = dict(_r["cache_novo"].get("info") or {})
+            _LOC37_CACHE[_cat + ":" + (_cidade or "gps")] = (
+                _t37.time(), _r["cache_novo"].get("resposta") or "",
+                _info)
+            _cache37 = dict(_loc37_estado_ler().get("cache") or {})
+            _cache37[_cat + ":" + (_cidade or "gps")] = [
+                _t37.time(), _r["cache_novo"].get("resposta") or "",
+                _info]
+            _loc37_estado_gravar(cache=_cache37)
+        except Exception:
+            pass
+    return _resposta_rede_rust(_r, "local37")
+
 
 
 
@@ -6830,12 +6835,21 @@ def _not38_estado_ler():
         return d if isinstance(d,dict) else {}
     except Exception: return {}
 def _not38_estado_gravar(**kw):
+    # estado serializado/fundido no Rust; Python só grava bytes
     try:
-        d=_not38_estado_ler(); d.update(kw); d["ts"]=time.time()
-        p=_not38_estado_path(); tmp=p+".tmp%d"%os.getpid()
-        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
-        os.replace(tmp,p)
-    except Exception: pass
+        _r = _fila_estado_rust("mesclar_estado",
+                               atual=_not38_estado_ler(), campos=kw,
+                               agora=time.time())
+        if not _r or not _r.get("bytes"):
+            return
+        p = _not38_estado_path()
+        tmp = p + ".tmp%d" % os.getpid()
+        with open(tmp, "wb") as _f:
+            _f.write(_r["bytes"].encode("utf-8"))
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
 def _not38_diag_ler():
     mem=dict(globals().get("_NOT38_DIAG") or {})
     arq=dict(_not38_estado_ler().get("diag") or {})
@@ -6850,116 +6864,68 @@ def _diag38_update(**kw):
         kw["ts"]=time.time(); _NOT38_DIAG.clear(); _NOT38_DIAG.update(kw)
         _not38_estado_gravar(diag=dict(_NOT38_DIAG))
     except Exception: pass
-def _tema_noticia38(texto):
-    n=_sem_acento(texto or "")
-    for tema in ("bitcoin","cripto","economia","futebol","ipatinga","minas gerais","brasil","mundo","tecnologia","politica","dolar"):
-        if re.search(r"\b"+tema+r"\b",n): return tema
-    m=re.search(r"\b(?:noticia|noticias|manchete|manchetes|novidade|novidades)\s+(?:de|do|da|sobre)\s+([a-z0-9][a-z0-9 \-]{1,40})",n)
-    if m:
-        tema=re.sub(r"\b(hoje|agora|por favor|pra mim|para mim)\b.*$","",m.group(1)).strip(" ?.")
-        if tema and tema not in ("hoje","agora"): return tema[:40]
-    return "brasil"
-def _eh_noticia38(texto):
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(significa|historia|como fazer|curso|fotossintese|saldo|posicao|trade|clima|vai chover|cotacao do dolar|grama do ouro)\b",n): return False
-    return bool(re.search(r"\b(noticia|noticias|manchete|manchetes|novidade|novidades)\b",n)
-      or re.search(r"\b(o que (ta|esta) (pegando|rolando)|o que rolou|o que aconteceu|me atualiza|alguma novidade)\b",n))
-def _noticias38_fetch(tema):
-    import html as _h38,urllib.parse,urllib.request,xml.etree.ElementTree as _ET38
-    from email.utils import parsedate_to_datetime as _pdt38
-    # when:1d primeiro; se vazio, when:7d (ordenacao por pubDate
-    # no dono). Palavra hoje na consulta puxava previsao velha.
-    for janela in ("when:1d","when:7d"):
-        itens=_noticias38_rss(tema+" "+janela)
-        if itens: return itens
-    return []
-def _noticias38_rss(q):
-    import html as _h38,urllib.parse,urllib.request,xml.etree.ElementTree as _ET38
-    from email.utils import parsedate_to_datetime as _pdt38
-    url=("https://news.google.com/rss/search?q=%s&hl=pt-BR&gl=BR&ceid=BR:pt-419"
-         % urllib.parse.quote(q))
-    req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0 (Zeus assistente pessoal)",
-      "Accept":"application/rss+xml, application/xml, text/xml"})
-    with urllib.request.urlopen(req,timeout=6) as resp:
-        raiz=_ET38.fromstring(resp.read())
-    itens=[]
-    for item in raiz.iter("item"):
-        titulo=_h38.unescape(re.sub(r"<[^>]+>","",item.findtext("title") or "")).strip()
-        link=(item.findtext("link") or "").strip()
-        fonte_el=item.find("source")
-        fonte=(fonte_el.text or "").strip() if fonte_el is not None else ""
-        if fonte and titulo.endswith(" - "+fonte): titulo=titulo[:-(len(fonte)+3)].strip()
-        try: quando=_pdt38(item.findtext("pubDate") or "")
-        except Exception: quando=None
-        if titulo and link.startswith("http"):
-            itens.append({"titulo":titulo,"url":link,"fonte":fonte or "news.google.com",
-                          "quando":quando,"guid":(item.findtext("guid") or link).strip()})
-    return itens
-def _noticia38(texto,contexto=None,com_rede=True,payload_fn=None,agora=None):
-    if not _eh_noticia38(texto): return None
-    import time as _t38
-    from datetime import timezone as _tz38
-    tema=_tema_noticia38(texto); erros={}
-    ts,resp_cache,inf=_NOT38_CACHE.get(tema,(0,"",{}))
-    if not resp_cache:
-        _c=(_not38_estado_ler().get("cache") or {}).get(tema) or []
-        if len(_c)==3: ts,resp_cache,inf=_c[0],_c[1],_c[2] or {}
-    idade=int(_t38.time()-ts) if ts else 99999
-    itens=None
+def _noticia38(texto, contexto=None, com_rede=True, payload_fn=None,
+               agora=None):
+    """Bloco38: Rust prepara tema+pedido RSS when:1d (retry when:7d
+    se vazio), Python só busca o RSS cru HTTPS e entrega o texto;
+    parse pubDate, dedupe, ordem, cache e resposta no Rust."""
+    _prep = _preparar_rede_rust("noticia38", texto, contexto)
+    if not _prep or _prep.get("quer") is False:
+        return None
+    _tema = _prep.get("tipo")
+    _cache = None
+    try:
+        import time as _t38
+        _ts, _txt, _inf = _NOT38_CACHE.get(_tema, (0, "", {}))
+        if not _txt:
+            _c = (_not38_estado_ler().get("cache") or {}).get(
+                _tema) or []
+            if len(_c) == 3:
+                _ts, _txt, _inf = _c[0], _c[1], _c[2] or {}
+        if _txt:
+            _cache = {"idade_s": int(_t38.time() - _ts) if _ts
+                      else 99999,
+                      "resposta": _txt, "info": _inf}
+    except Exception:
+        pass
     if payload_fn is not None:
-        try: itens=payload_fn()
-        except Exception as e: erros["payload"]=type(e).__name__; itens=None
-        if isinstance(itens,dict): erros.update(itens.get("_erros") or {}); itens=itens.get("itens")
+        try:
+            _payload = payload_fn()
+        except Exception as _e:
+            _payload = {"_erros": {"payload": type(_e).__name__}}
+        _payload = _payload_noticia_enxuto(_payload)
+        _r = _formatar_rede_rust("noticia38", texto, _payload,
+                                 contexto, cache=_cache)
     elif com_rede:
-        try: itens=_noticias38_fetch(tema)
-        except Exception as e: erros["google_news_rss"]=_erro_http(e); itens=None
+        _r = _rede_com_io_rust("noticia38", texto, contexto,
+                               cache=_cache, preparacao=_prep)
     else:
-        erros["rede"]="desligada"
-    if itens:
-        vistos=set(); limpos=[]
-        for it in itens:
-            chave=_sem_acento(it.get("titulo") or "")+"|"+str(it.get("url") or "")
-            if chave in vistos or not it.get("titulo") or not str(it.get("url") or "").startswith("http"): continue
-            if re.search(r"previsao do tempo",_sem_acento(it.get("titulo") or "")): continue
-            vistos.add(chave); limpos.append(it)
-        limpos.sort(key=lambda x:(x.get("quando") is not None,x.get("quando")),reverse=True)
-        limpos=limpos[:3]
-        if limpos:
-            try:
-                from zoneinfo import ZoneInfo as _ZI38; fuso=_ZI38("America/Sao_Paulo")
-            except Exception:
-                from datetime import timezone as _tzx,timedelta as _tdx; fuso=_tzx(_tdx(hours=-3))
-            linhas=[]
-            for it in limpos:
-                q=it.get("quando"); data="data nao informada pela fonte"
-                if q is not None:
-                    if q.tzinfo is None: q=q.replace(tzinfo=_tz38.utc)
-                    data=q.astimezone(fuso).strftime("%d/%m %H:%M")+" America/Sao_Paulo"
-                linhas.append("- %s | %s | %s | %s"%(it["titulo"],it.get("fonte") or "fonte nao informada",data,it["url"]))
-            resp=("Manchetes sobre %s, Danilo (mais recente primeiro):\n%s\n"
-                  "Fonte: Google News RSS (hl=pt-BR, gl=BR); data/hora de cada "
-                  "manchete vem do pubDate do item, convertida p/ America/Sao_Paulo."
-                  %(tema,"\n".join(linhas)))
-            _NOT38_CACHE[tema]=(_t38.time(),resp,{"tema":tema,"n":len(limpos)})
-            _cache38=dict(_not38_estado_ler().get("cache") or {})
-            _cache38[tema]=list(_NOT38_CACHE[tema]); _not38_estado_gravar(cache=_cache38)
-            _diag38_update(tema=tema,n=len(limpos),fonte="google_news_rss",
-              erros=erros,etapas="when1d_7d_sem_previsao_pubdate")
-            return {"resposta":resp,"acao":"noticia38","fonte":"google_news_rss",
-                    "aprendeu":False,"dados":{"tema":tema,"n":len(limpos)}}
-        erros["rss"]="sem_item_com_titulo_link"
-    if resp_cache and idade<=1800:
-        _diag38_update(tema=tema,n=inf.get("n",0),fonte="cache_noticia38",
-          erros=erros,etapas="cache_%ss"%idade)
-        return {"resposta":resp_cache+"\n(cache de %ss, fonte nao respondeu agora)"%idade,
-                "acao":"noticia38_cache","fonte":"cache_noticia38","aprendeu":False,
-                "dados":{"tema":tema,"cache_idade_s":idade}}
-    _diag38_update(tema=tema,n=0,fonte=None,erros=erros,etapas="sem_item")
-    return {"resposta":("Nao confirmei manchete sobre %s agora, Danilo: a fonte "
-      "nao respondeu ou veio sem titulo/link/data aproveitavel, e nao vou "
-      "inventar noticia. Quer que eu tente de novo daqui a pouco?"%tema),
-      "acao":"noticia38_sem_fonte","fonte":"google_news_rss","aprendeu":False,
-      "dados":{"tema":tema,"erros":erros}}
+        _r = _formatar_rede_rust(
+            "noticia38", texto, {"_erros": {"rede": "desligada"}},
+            contexto, cache=_cache)
+    if not _r or not _r.get("resposta"):
+        return None
+    if _r.get("diag"):
+        _diag38_update(**_r["diag"])
+    if _r.get("cache_novo"):
+        try:
+            import time as _t38
+            _NOT38_CACHE[_tema] = (
+                _t38.time(), _r["cache_novo"].get("resposta") or "",
+                dict(_r["cache_novo"].get("info") or {}))
+            _cache38 = dict(_not38_estado_ler().get("cache") or {})
+            _cache38[_tema] = list(_NOT38_CACHE[_tema])
+            _not38_estado_gravar(cache=_cache38)
+        except Exception:
+            pass
+    return {"resposta": _r["resposta"], "acao": _r.get("acao"),
+            "fonte": _r.get("fonte_resposta") or "google_news_rss",
+            "aprendeu": False,
+            "dados": dict(_r.get("dados") or {},
+                          rust_dono={"dono": "noticia38",
+                                     "tipo": _tema,
+                                     "fonte": "rust"})}
+
 
 # bloco39 conversao de unidades: fatores exatos NIST SP 811
 # Appendix B (https://www.nist.gov/pml/special-publication-811):
@@ -7146,7 +7112,8 @@ def _diag44_update(**kw):
 def _dono3144_rota(t, contexto=None, com_rede=True):
     """Donos 31-44 no processo Rust (Danilo 02/01 10:27-10:31).
     Offline: resposta completa do binário, fonte=rust. Rede
-    33/36/37/38: decisão do Rust, Python só IO fino HTTPS.
+    33/36/37/38: decisão+formatação do Rust, Python só IO
+    HTTPS cru entregando payload bruto (ressalva TLS std).
     None = não é dono 31-44; rota normal segue."""
     _zl=_linguistica()
     _fn=getattr(_zl,"dono3144_rust",None) if _zl else None
@@ -7205,9 +7172,9 @@ def _dono3144_rota(t, contexto=None, com_rede=True):
         if _io is not None:
             _io=dict(_io)
             _io["interpretacao"]={"intencao":_dono,
-              "fonte_entendimento":"rust_decisao_python_io"}
+              "fonte_entendimento":"rust_formatacao_rede"}
             _io.setdefault("dados",{})["rust_dono"]={
-              "dono":_dono,"tipo":_tipo,"fonte":"rust_decisao"}
+              "dono":_dono,"tipo":_tipo,"fonte":"rust"}
             return _io
     return None
 
@@ -9180,7 +9147,11 @@ def _prova_donos3144():
         return {"fonte":"rust" if _r and _r.get("resposta") else "python",
                 "amostra_dono":(_r or {}).get("dono"),
                 "amostra_tipo":(_r or {}).get("tipo"),
-                "diag":_zl.diag3144()}
+                "diag":_zl.diag3144(),
+                "rede31_33_36_37_38": getattr(
+                    _zl, "diag_rede", lambda: {})(),
+                "fila29_30": getattr(
+                    _zl, "diag_fila_estado", lambda: {})()}
     except Exception as e:
         return {"fonte":"python","erro":type(e).__name__}
 
@@ -9347,94 +9318,41 @@ _CIDADES33=("ipatinga","timoteo","coronel fabriciano","santana do paraiso",
 # ponto, no periodo da previsao; nao e fracao do dia nem intensidade.
 # https://www.weather.gov/lmk/pops
 
-def _clima33(texto,contexto=None,payload_fn=None,agora=None):
-    # Correcao bloco33 (falha viva): "depois de amanha" follow-up
-    # caia no fallback sem data/formato decimal. Dono unico tambem
-    # nas variantes curtas e com a ultima resposta guardada como
-    # contexto, sempre mesmo formato rotulo (dia, dd/mm) + fonte.
-    n=_sem_acento(texto or "").strip()
-    n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
-    ctx=contexto if isinstance(contexto,dict) else {}
-    hist=" ".join(str(x.get("texto") or x.get("resposta") or
-        x.get("content") or x.get("conteudo") or x.get("mensagem") or "")
-        for x in (ctx.get("ultimas") or ctx.get("historico") or
-        ctx.get("mensagens") or ctx.get("conversa") or [])
-        if isinstance(x,dict))
-    _ult33=str((globals().get("_ULTIMA_RESPOSTA32") or {}).get("texto") or "")
-    hn=_sem_acento(hist+" "+_ult33)
-    _ctx_clima=bool(re.search(
-        r"clima|tempo|chuva|chover|temperatura|previsao|open-meteo|"
-        r"minima|maxima|graus",hn))
-    _curto=re.fullmatch(
-        r"(e\s+)?(depois de amanha|amanha|hoje|depois|no dia seguinte)"
-        r"(\s*,?\s*(como (fica|vai estar|ta|esta)|quantos graus|"
-        r"vai chover|chove|faz sol|e ai))?\s*\??",n)
-    segue=bool(_curto and _ctx_clima)
-    if not segue and not re.search(
-        r"\b(clima|previsao( do tempo)?|tempo (hoje|amanha|agora|depois|em)|"
-        r"como (ta|esta|fica|vai estar) o tempo|tempo (depois de amanha|amanha|hoje)|"
-        r"(depois de amanha|amanha|hoje).*\btempo\b|"
-        r"vai chover|chance de chuva|temperatura|quantos graus|"
-        r"fazer sol|guarda[- ]chuva)\b",n):
+def _clima33(texto, contexto=None, payload_fn=None, agora=None):
+    """Bloco33: Rust decide cidade/offset/data e formata; Python só
+    busca HTTPS cru (geocode -> forecast Open-Meteo) e entrega o
+    payload bruto. Follow-up curto usa contexto/última resposta."""
+    _agora = agora or _agora_sp()
+    _agora_iso = _agora.strftime("%Y-%m-%dT%H:%M:%S")
+    _anterior = str((globals().get("_ULTIMA_RESPOSTA32") or {})
+                    .get("texto") or "")
+    _prep = _preparar_rede_rust("clima33", texto, contexto,
+                               anterior=_anterior,
+                               agora_iso=_agora_iso)
+    if not _prep or _prep.get("quer") is False:
         return None
-    if re.search(r"tempo (de )?(resposta|carregamento|espera)|clima organizacional|clima de (tensao|medo)",n):
-        return None
-    if "depois de amanha" in n:
-        off=2
-    elif segue and _curto.group(2) in ("depois","no dia seguinte"):
-        # "e depois?" apos falar de amanha = depois de amanha (+2);
-        # apos hoje, dia seguinte = amanha (+1).
-        off=2 if "amanha" in hn else 1
-    elif "amanha" in n:
-        off=1
+    if payload_fn is not None:
+        _cidade = (_prep.get("preparacao") or {}).get("cidade")
+        try:
+            _payload = payload_fn(_cidade) or {}
+        except Exception:
+            _payload = {}
+        _r = _formatar_rede_rust("clima33", texto, _payload, contexto,
+                                 anterior=_anterior,
+                                 agora_iso=_agora_iso)
     else:
-        off=0
-    rotulo=("hoje","amanha","depois de amanha")[off]
-    cidade=None
-    for c in _CIDADES33:
-        if c in n or (segue and c in hn): cidade=c; break
-    if not cidade:
-        m=re.search(r"\bem ([a-z][a-z ]{2,30}?)(?:\?|$| hoje| amanha| depois)",n)
-        if m and m.group(1).strip() not in ("casa","geral","media"):
-            cidade=m.group(1).strip()
-    cidade=cidade or str(ctx.get("cidade_local") or ctx.get("cidade") or "ipatinga")
-    cidade_nome=cidade.title().replace("Timoteo","Timóteo").replace("Sao Paulo","São Paulo").replace("Paraiso","Paraíso")
-    agora=agora or _agora_sp()
-    alvo=(agora.date()+__import__("datetime").timedelta(days=off)).isoformat()
-    try:
-        pay=(payload_fn or _clima_payload_v158)(cidade)
-    except Exception:
-        pay=None
-    daily=(pay or {}).get("daily") or {}
-    tempos=daily.get("time") or []
-    if alvo not in tempos:
-        return {"resposta":("Nao confirmei a previsao de %s em %s agora, Danilo; "
-            "nao vou inventar temperatura nem chuva. Tenta de novo em um minuto."
-            %(rotulo,cidade_nome)),"acao":"clima33_sem_fonte","fonte":"clima33",
-            "aprendeu":False,"final":True}
-    i=tempos.index(alvo)
-    def _v(k):
-        a=daily.get(k) or []
-        return a[i] if i<len(a) and a[i] is not None else None
-    tmin,tmax,chuva=_v("temperature_2m_min"),_v("temperature_2m_max"),_v("precipitation_probability_max")
-    if tmin is None or tmax is None:
-        return {"resposta":("Nao confirmei a previsao de %s em %s agora, Danilo; "
-            "nao vou inventar temperatura nem chuva."%(rotulo,cidade_nome)),
-            "acao":"clima33_sem_fonte","fonte":"clima33","aprendeu":False,"final":True}
-    dias=("segunda","terca","quarta","quinta","sexta","sabado","domingo")
-    import datetime as _dt33
-    wd=dias[_dt33.date.fromisoformat(alvo).weekday()]
-    partes=["%s (%s, %s) em %s: minima de %.0f graus e maxima de %.0f graus"
-        %(rotulo.capitalize(),wd,alvo[8:10]+"/"+alvo[5:7],cidade_nome,tmin,tmax)]
-    if off==0:
-        cur=((pay or {}).get("current") or {}).get("temperature_2m")
-        if cur is not None: partes.append("agora faz %.0f graus"%cur)
-    if chuva is not None:
-        partes.append("chance de chuva de ate %.0f%%"%chuva)
-    return {"resposta":", ".join(partes)+". Fonte: Open-Meteo.",
-        "acao":"clima33","fonte":"clima33","aprendeu":False,"final":True,
-        "dados":{"clima33":{"cidade":cidade_nome,"data":alvo,"offset":off,
-        "tmin":tmin,"tmax":tmax,"chuva_pct":chuva}}}
+        _r = _rede_com_io_rust("clima33", texto, contexto,
+                               anterior=_anterior,
+                               agora_iso=_agora_iso, preparacao=_prep)
+    if not _r or not _r.get("resposta"):
+        return None
+    return {"resposta": _r["resposta"], "acao": _r.get("acao"),
+            "fonte": "clima33", "aprendeu": False, "final": True,
+            "dados": dict(_r.get("dados") or {},
+                          rust_dono={"dono": "clima33",
+                                     "tipo": _r.get("tipo"),
+                                     "fonte": "rust"})}
+
 
 
 # bloco34: relogio/data na rota viva, dono unico.
@@ -10597,446 +10515,170 @@ def _sessao24_ler(forcar=False):
     return dados if isinstance(dados, dict) else None
 
 def _sessao24_salvar(**campos):
-    # write-through: cada mutacao da sessao grava na hora no
-    # store externo, nao so no fim/na memoria do processo.
+    # Blocos29-30: merge rico/pobre, versão monotona, serialização
+    # e validação da leitura de volta no Rust (fila_estado);
+    # Python só lê o documento, grava os bytes no store e relê.
+    # Write-through confirmado: cache local só atualiza se ok.
     try:
-        # bloco29 melhoria (internet): write-through so confirma
-        # apos o store confirmar; leitura fresca antes de gravar
-        # (cache 60s + read-modify-write do documento inteiro =
-        # lost update apagava nomes_por_uri/fila) e leitura de
-        # volta (read-your-writes) com 1 retry fundindo o que
-        # outro processo gravou. Cache local so atualiza se ok:
-        # antes, falha de gravacao era mascarada pelo cache e o
-        # restart perdia os nomes (mercemay.com dual writes /
-        # read-your-writes; onenoughtone write-through).
         fn = globals().get("_memoria_salvar")
-        # correcao bloco30 (fontes oficiais): R2 e fortemente
-        # consistente (read-after-write imediato) e PutObject
-        # com If-Match avalia a condicao atomicamente no commit
-        # (412 se mudou) -- developers.cloudflare.com/r2/
-        # reference/consistency e /r2/api/s3/conditional-
-        # operations. A interface atual do store
-        # (_memoria_salvar=espelhar_put) NAO expoe ETag/If-Match,
-        # entao: se um _memoria_salvar_condicional existir, usa
-        # ele com a versao esperada e retry fundindo; senao,
-        # escrita versionada (versao_sessao monotona) + merge
-        # rico + leitura de volta. Nunca replace cego.
         fn_cond30 = globals().get("_memoria_salvar_condicional")
-        ok = False; dados = {}
-        # bloco30: snapshot antes da leitura fresca sobrescrever
-        # o cache local com copia velha sem nomes_por_uri.
+        ok = False
+        dados = {}
         _snap30 = dict((_SESSAO24_CACHE.get("dados") or {})
                        .get("nomes_por_uri") or {})
         for _tent29 in range(3):
             dados = dict(_sessao24_ler(forcar=True) or {})
-            # bloco30: leitura fresca pode vir velha (R2 eventual):
-            # nomes_por_uri funde fresco+cache local+campos e fila
-            # pobre nao apaga nome rico da mesma URI; escrita unica
-            # do documento inteiro (fila+nomes juntos) em vez de
-            # duas gravacoes que se sobrescreviam (lost update;
-            # bussolaformongo.app update sem sobrescrever outro;
-            # riztechacademy single-document atomicity).
             _cache30 = (_SESSAO24_CACHE.get("dados") or {})
-            _nomes30 = dict(_snap30)
-            _nomes30.update(_cache30.get("nomes_por_uri") or {})
-            _nomes30.update(dados.get("nomes_por_uri") or {})
-            if isinstance(campos.get("nomes_por_uri"), dict):
-                _nomes30.update(campos["nomes_por_uri"])
-            if _nomes30: dados["nomes_por_uri"] = _nomes30
-            # correcao bloco30: campo pobre (uris=[]/nomes=[]/
-            # resposta None/texto vazio) NAO apaga o rico ja
-            # guardado. Antes o spread {**velha, **nova} gravava
-            # a fila pobre por cima e o restart voltava sem
-            # nomes/URIs. So valor nao-vazio sobrescreve; sub-
-            # dicts (validacao/resolucao) fundem do mesmo jeito
-            # e o resultado e SEMPRE canonico.
-            _cache_fila30 = _cache30.get("fila") if isinstance(
-                _cache30.get("fila"), dict) else {}
-            for _k30 in ("lista_texto", "lista_estado"):
-                if not dados.get(_k30) and _cache30.get(_k30):
-                    dados[_k30] = _cache30[_k30]
-            for k, v in campos.items():
-                if not v or k == "nomes_por_uri": continue
-                if k == "fila" and isinstance(v, dict):
-                    _f30 = globals().get("_fila25_canonica")
-                    _velha30 = dados.get("fila") if isinstance(
-                        dados.get("fila"), dict) else {}
-                    if not (_velha30.get("uris") or
-                            _velha30.get("faixas")) and \
-                            (_cache_fila30.get("uris") or
-                             _cache_fila30.get("faixas")):
-                        _velha30 = _cache_fila30
-                    _nova30 = {kk: vv for kk, vv in v.items()
-                               if vv not in (None, [], {}, "")}
-                    for _sub30 in ("validacao", "resolucao", "plano"):
-                        _sv30 = _velha30.get(_sub30) if isinstance(
-                            _velha30.get(_sub30), dict) else {}
-                        _sn30 = v.get(_sub30) if isinstance(
-                            v.get(_sub30), dict) else {}
-                        _fund30 = {**_sv30, **{kk: vv for kk, vv
-                                   in _sn30.items()
-                                   if vv not in (None, [], {}, "")}}
-                        if _fund30: _nova30[_sub30] = _fund30
-                    if _f30 and v.get("texto") and \
-                            _velha30.get("texto") and \
-                            str(v["texto"]).strip() != \
-                            str(_velha30["texto"]).strip() and \
-                            not (v.get("uris") or v.get("faixas")):
-                        v = _f30(v)  # fila nova sem uris: sem herdar
-                    elif _f30: v = _f30({**_velha30, **_nova30,
-                        "faixas": (_velha30.get("faixas") or []) +
-                                  (v.get("faixas") or [])})
-                dados[k] = v
-            _versao_esperada30 = max(
-                int(dados.get("versao_sessao") or 0),
-                int(_cache30.get("versao_sessao") or 0))
-            dados["versao_sessao"] = _versao_esperada30 + 1
-            dados["atualizado_em"] = time.time()
+            _r = _fila_estado_rust(
+                "mesclar_sessao", atual=dados, cache=_cache30,
+                snapshot_nomes=_snap30, campos=campos,
+                agora=time.time())
+            if not _r or not _r.get("bytes") or not _r.get("valido"):
+                ok = False
+                break
+            dados = _r.get("documento") or {}
+            _bytes30 = _r["bytes"].encode("utf-8")
             if fn_cond30 is not None:
                 try:
-                    ok = bool(fn_cond30(_SESSAO24_CHAVE, dados,
-                                        _versao_esperada30))
+                    ok = bool(fn_cond30(
+                        _SESSAO24_CHAVE, _bytes30,
+                        _r.get("versao_esperada")))
                 except Exception:
                     ok = False
                 if not ok:
-                    continue  # conflito: relê, funde rico, tenta
+                    continue  # conflito: relê, Rust funde, tenta
             else:
-                ok = bool(fn(_SESSAO24_CHAVE, dados)) if fn else False
-            if not ok: break
+                ok = bool(fn(_SESSAO24_CHAVE, _bytes30)) if fn \
+                    else False
+            if not ok:
+                break
             relido = _sessao24_ler(forcar=True) or {}
-            if all((set((campos[k] or {}).keys()) <=
-                    set((relido.get(k) or {}).keys()))
-                   if k == "nomes_por_uri" and isinstance(campos[k], dict)
-                   else (set(dados[k].get("uris") or []) <=
-                         set((relido.get(k) or {}).get("uris") or [])
-                         and set(x for x in dados[k].get("nomes") or []
-                                 if x) <=
-                         set(x for x in
-                             (relido.get(k) or {}).get("nomes") or []
-                             if x))
-                   if k == "fila" and isinstance(dados.get(k), dict)
-                   else relido.get(k) == dados.get(k)
-                   for k in campos if campos[k]):
-                dados = relido; break
+            _v = _fila_estado_rust("validar_sessao", esperado=dados,
+                                   relido=relido, campos=campos)
+            if _v and _v.get("valido"):
+                dados = relido
+                break
             ok = False
         if ok:
             _SESSAO24_CACHE.update(em=time.time(), dados=dados)
         _PENDENTE_PERSIST23["sessao_r2"] = ok
-        _PENDENTE_PERSIST23["lista_salva"] = bool(dados.get("lista_texto"))
+        _PENDENTE_PERSIST23["lista_salva"] = bool(
+            dados.get("lista_texto"))
         return ok
     except Exception:
         _PENDENTE_PERSIST23["sessao_r2"] = False
         return False
 
+
 def _fila25_canonica(pend):
-    # bloco25 melhoria (internet): registro versionado com ID
-    # estavel (URI) + nome de exibicao no mesmo item e merge por
-    # campo; nome nao vive separado da URI p/ restart nao
-    # executar com lista de faixas vazia
-    # (spike-r.com/threshold/specs/offline-first-sync-model).
-    pend = dict(pend or {})
-    val = dict(pend.get("validacao") or {})
-    res = pend.get("resolucao") or {}
-    faixas = []
-    def add(uri, nome="", artista=""):
-        uri = str(uri or "").strip()
-        if not uri: return
-        for f in faixas:
-            if f["uri"] == uri:
-                if nome and not f["nome"]: f["nome"] = nome
-                if artista and not f["artista"]: f["artista"] = artista
-                return
-        if isinstance(artista, (list, tuple)):
-            artista = ", ".join(str(x.get("name") if isinstance(x, dict) else x)
-                                 for x in artista if x)
-        elif isinstance(artista, dict):
-            artista = artista.get("name") or ""
-        faixas.append({"uri": uri, "nome": str(nome or ""),
-                       "artista": str(artista or "")})
-    for fonte in (pend.get("faixas"), val.get("faixas"),
-                  val.get("faixas_nomeadas")):
-        for f in fonte or []:
-            if isinstance(f, dict):
-                add(f.get("uri"), f.get("nome") or f.get("titulo"),
-                    f.get("artista") or f.get("artistas"))
-    for tr in (res.get("trechos") or []) if isinstance(res, dict) else []:
-        for f in (tr.get("faixas") or []) if isinstance(tr, dict) else []:
-            if isinstance(f, dict):
-                add(f.get("uri"), f.get("nome") or f.get("titulo"),
-                    f.get("artista") or f.get("artistas"))
-    # bloco26: nomes viviam em chaves paralelas do resolver
-    # (titulos/faixas_nomes/tracks/nome_por_uri/resolucao aninhada)
-    # e canonica so lia nomes: restart executava URI sem nome.
-    # Melhoria internet: merge por campo + versao monotona, campo
-    # rico nunca perde p/ registro pobre mais novo
-    # (dhruvaldhameliya.com/blog/designing-an-offline-first-sync-engine-for-mobile-apps).
-    fontes_nome = [pend, val]
-    if isinstance(res, dict):
-        fontes_nome += [res, res.get("validacao") or {}]
-    for fonte in fontes_nome:
-        if not isinstance(fonte, dict): continue
-        por_uri = fonte.get("nome_por_uri") or fonte.get("nomes_por_uri") or {}
-        if isinstance(por_uri, dict):
-            for uri, nome in por_uri.items(): add(uri, nome)
-        for chave in ("tracks", "items", "musicas", "faixas_nomeadas"):
-            for f in fonte.get(chave) or []:
-                if isinstance(f, dict):
-                    add(f.get("uri") or f.get("id"), f.get("nome") or f.get("name") or f.get("titulo") or f.get("title"), f.get("artista") or f.get("artist"))
-    # bloco27: validacao so carrega nomes no texto numerado da
-    # resposta (validar_fila nao devolve faixas); sem resolucao
-    # ao lado, canonica descartava o unico lugar com nome.
-    nomes_resp = []
-    for fonte in fontes_nome:
-        if isinstance(fonte, dict) and fonte.get("resposta"):
-            nomes_resp = [m.group(1).strip() for m in re.finditer(
-                r"^\d+\)\s+(.+)$", str(fonte["resposta"]), re.M)]
-            if nomes_resp: break
-    nomes = []
-    for fonte in fontes_nome:
-        if isinstance(fonte, dict):
-            for chave in ("nomes", "titulos", "faixas_nomes", "nomes_faixas"):
-                if fonte.get(chave): nomes = list(fonte[chave]); break
-        if nomes: break
-    # bloco29: confirmacao viva guarda nomes fora do numerado
-    # ("Fila guardada e confirmada, Danilo: imagine - john
-    # lennon; hallelujah - leonard cohen.") e faixas_nomeadas
-    # pode vir lista de textos; canonica ignorava os dois e a
-    # fila nascia sem nome p/ o cache de entidades gravar.
-    if not nomes_resp:
-        for fonte in fontes_nome:
-            resp29 = str((fonte or {}).get("resposta") or "")
-            m29 = re.search(r"Fila guardada[^:]*:\s*([^.\n]+)", resp29)
-            if m29 and (";" in m29.group(1) or " - " in m29.group(1)):
-                nomes_resp = [x.strip() for x in re.split(
-                    r";|\s+depois\s+", m29.group(1)) if x.strip()]
-                break
-    for fonte in fontes_nome:
-        if isinstance(fonte, dict):
-            for f in fonte.get("faixas_nomeadas") or []:
-                if isinstance(f, str) and f.strip() and \
-                        f.strip() not in nomes:
-                    nomes.append(f.strip())
-    if len(nomes_resp) > len([x for x in nomes if x]):
-        nomes = nomes_resp
-    # bloco30: texto do pedido sobrevive na fila mesmo quando
-    # nome/entidade nao voltam do restart; segmentos do texto
-    # (ordem: A; B; C / A depois B) menos faltantes nomeados
-    # realinham com as URIs sem inventar nem depender do
-    # Spotify responder de novo.
-    _uris30 = list(pend.get("uris") or val.get("uris") or
-                   (res.get("uris") if isinstance(res, dict) else []) or [])
-    # correcao bloco30 (upstream): guardar chegava com
-    # validacao/resolucao pobres e uris=[]; a derivacao exigia
-    # uris e os nomes do texto/resposta eram descartados ->
-    # persistia nomes/faixas/uris vazios. Sem uri, nomes
-    # derivados (segmentos menos faltantes) persistem como
-    # nomes pedidos; alinhamento com uri continua seguro:
-    # so segmentos == uris apos tirar faltantes nomeados.
-    if len([x for x in nomes if x]) < max(len(_uris30), 1) or \
-            (not _uris30 and not [x for x in nomes if x]):
-        _txt30 = str(pend.get("texto") or "")
-        _seg30 = _txt30.split(":", 1)[1] if ":" in _txt30 else _txt30
-        _segs30 = [re.sub(r"^(?:zeus[, ]+)?(?:toca|coloca|poe|bota|"
-                          r"solta|monta|faz|cria|organiza)(?:\s+"
-                          r"(?:pra mim|no spotify|uma fila|a fila|fila))?"
-                          r"\s+", "", x.strip(" ."), flags=re.I)
-                   for x in re.split(r";|\s+depois\s+", _seg30)
-                   if x.strip(" .")]
-        _falt30 = []
-        for _f30 in (pend.get("faltantes") or val.get("faltantes") or []):
-            _falt30.append(str(_f30.get("rotulo") or _f30.get("termo")
-                               or _f30.get("nome") or "") if
-                           isinstance(_f30, dict) else str(_f30))
-        _resp30 = str(val.get("resposta") or "")
-        _falt30 += re.findall(r"(?:faltou|nao achei|não achei)\s+"
-                              r"([^.;\n]+)", _resp30, re.I)
-        def _norm30(x):
-            return re.sub(r"[^a-z0-9]+", " ", str(x).lower()).strip()
-        def _faltou30(x):
-            _art30 = _norm30(x.rsplit(" - ", 1)[-1])
-            return any(_norm30(f) and (_norm30(f) in _norm30(x) or
-                       _norm30(x) in _norm30(f) or
-                       (_art30 and _art30 in _norm30(f)))
-                       for f in _falt30)
-        _segs30 = [x for x in _segs30 if not _faltou30(x)]
-        if _uris30 and len(_segs30) == len(_uris30):
-            nomes = _segs30
-        elif not _uris30 and _segs30 and \
-                len(_segs30) > len([x for x in nomes if x]):
-            nomes = _segs30
-    uris_ordem = list(pend.get("uris") or val.get("uris") or
-                      (res.get("uris") if isinstance(res, dict) else []) or [])
-    for i, uri in enumerate(uris_ordem):
-        add(uri, nomes[i] if i < len(nomes) else "")
-    if uris_ordem:  # ordem executavel manda, faixas seguem ela
-        pos = {u: i for i, u in enumerate(uris_ordem)}
-        faixas.sort(key=lambda f: pos.get(f["uri"], len(pos)))
-    pend["faixas"] = faixas
-    pend["uris"] = [f["uri"] for f in faixas]
-    # sem faixas/uris os nomes derivados nao somem: restart
-    # lista as musicas pedidas e "toca" re-resolve o texto.
-    pend["nomes"] = [f["nome"] for f in faixas] or \
-        [str(x) for x in nomes if x]
-    pend["nomes_completos"] = bool(faixas) and all(f["nome"] for f in faixas)
-    val["faixas"] = faixas; val["uris"] = pend["uris"]
-    val["nomes"] = pend["nomes"]; pend["validacao"] = val
-    pend["schema"] = 30; pend["dono_estado"] = "fila_spotify"
-    pend["versao"] = max(int(pend.get("versao") or 0), 30)
-    return pend
+    # canonização nome+URI/schema30 no Rust; sem binário, devolve
+    # a pendente como veio (sem inventar schema em Python)
+    _r = _fila_estado_rust("canonica", pend=pend or {})
+    if _r and isinstance(_r.get("pend"), dict):
+        return _r["pend"]
+    return dict(pend or {})
+
 
 def _fila30_pendente(validacao=None, resolucao=None, texto="",
                      plano=None, faixas=None, tocou=None):
-    # correcao bloco30 upstream: rota viva guardava
-    # validacao/resolucao pobres (uris=[] mesmo com faixas
-    # resolvidas nos trechos, id/name/artists em vez de
-    # uri/nome/artista). Enriquecer ANTES de guardar: faixas
-    # resolvidas (uri+nome+artista, ordem do resolver, slot
-    # vazio nao desloca) entram em validacao e na pendente.
-    val = dict(validacao or {})
-    res = resolucao if isinstance(resolucao, dict) else {}
-    achadas = []
-    def _add30(f):
-        if not isinstance(f, dict): return
-        uri = str(f.get("uri") or "").strip()
-        if not uri and f.get("id"):
-            uri = "spotify:track:" + str(f["id"]).strip()
-        if not uri or any(x["uri"] == uri for x in achadas): return
-        art = f.get("artista") or f.get("artistas") or \
-            f.get("artist") or f.get("artists") or ""
-        if isinstance(art, (list, tuple)):
-            art = ", ".join(str(x.get("name") if isinstance(x, dict)
-                                else x) for x in art if x)
-        elif isinstance(art, dict):
-            art = art.get("name") or ""
-        achadas.append({"uri": uri,
-            "nome": str(f.get("nome") or f.get("titulo") or
-                        f.get("name") or f.get("title") or ""),
-            "artista": str(art or "")})
-    for f in faixas or []: _add30(f)
-    for fonte in (val.get("faixas"), val.get("faixas_nomeadas"),
-                  res.get("faixas"), res.get("tracks"),
-                  res.get("items")):
-        for f in fonte or []: _add30(f)
-    for tr in res.get("trechos") or []:
-        if isinstance(tr, dict):
-            for f in tr.get("faixas") or tr.get("tracks") or []:
-                _add30(f)
-    if achadas:
-        val["faixas"] = achadas
-        if not val.get("uris"):
-            val["uris"] = [f["uri"] for f in achadas]
-        if not [x for x in val.get("nomes") or [] if x]:
-            val["nomes"] = [f["nome"] for f in achadas]
-    pend = {"validacao": val, "uris": val.get("uris") or
-            [f["uri"] for f in achadas], "texto": texto or "",
-            "plano": plano or {}, "resolucao": res,
-            "faixas": achadas, "atualizado_em": time.time()}
-    if tocou is not None: pend["tocou"] = bool(tocou)
-    return _fila25_canonica(pend)
+    # enriquecimento trechos id/name/artists + canonização no Rust
+    _r = _fila_estado_rust(
+        "pendente30", validacao=validacao or {},
+        resolucao=resolucao or {}, texto=texto or "",
+        plano=plano or {}, faixas=faixas or [], tocou=tocou,
+        agora=time.time())
+    if _r and isinstance(_r.get("pend"), dict):
+        return _r["pend"]
+    return {"validacao": validacao or {}, "texto": texto or "",
+            "uris": [], "faixas": [], "nomes": []}
+
 
 def _fila25_resposta_nomes(resp, pend):
-    pend = _fila25_canonica(pend)
-    nomes = [f["nome"] for f in pend["faixas"] if f["nome"]] or \
-        [x for x in pend.get("nomes") or [] if x]
-    if not nomes: return resp
-    linhas = "\n".join("%d) %s" % (i + 1, n) for i, n in enumerate(nomes))
-    if all(n in (resp or "") for n in nomes): return resp
-    return ((resp or "").rstrip() + "\nFaixas na ordem:\n" + linhas).strip()
+    _r = _fila_estado_rust("resposta_nomes", resposta=resp or "",
+                           pend=pend or {})
+    if _r and _r.get("resposta") is not None:
+        return _r["resposta"]
+    return resp
+
 
 def _fila27_linhagem(etapa, pend, **extra30):
-    # bloco27 melhoria (internet): state tracing com versao/
-    # contagens observadas em cada leitura e commit, p/ a perda
-    # de nome aparecer como etapa, nao sumir entre spans verdes
-    # (telemetry.dev/blog/agent-state-tracing-debug-stale-writes).
+    # registro de linhagem (contagens/schema) calculado no Rust
     try:
-        pend = pend if isinstance(pend, dict) else {}
-        val = pend.get("validacao") or {}
-        res = pend.get("resolucao") or {}
-        _FILA_LINHAGEM27.append({
-            "etapa": etapa,
-            "uris": len(pend.get("uris") or val.get("uris") or []),
-            "nomes": len([x for x in pend.get("nomes") or [] if x]),
-            "faixas": len(pend.get("faixas") or []),
-            "faixas_nomeadas": len([f for f in pend.get("faixas") or []
-                                     if isinstance(f, dict) and f.get("nome")]),
-            "resposta_linhas": len(re.findall(
-                r"^\d+\) ", str(val.get("resposta") or ""), re.M)),
-            "resolucao_trechos": len(res.get("trechos") or [])
-                if isinstance(res, dict) else 0,
-            "schema": pend.get("schema"), "versao": pend.get("versao"), **extra30})
-        del _FILA_LINHAGEM27[:-24]
+        _r = _fila_estado_rust("linhagem", etapa=etapa,
+                               pend=pend or {}, extra=extra30)
+        if _r and isinstance(_r.get("registro"), dict):
+            _FILA_LINHAGEM27.append(_r["registro"])
+            del _FILA_LINHAGEM27[:-24]
     except Exception:
         pass
     return pend
 
+
 def _fila29_entidade_chave(uri):
-    return ("memoria/entidades_spotify/" +
-            hashlib.sha256(str(uri).encode()).hexdigest()[:32] + ".json")
+    # chave SHA-256 da entidade calculada no Rust
+    _r = _fila_estado_rust("entidade_chave", uri=str(uri or ""))
+    return (_r or {}).get("chave") or ""
+
 
 def _fila28_entidades(pend=None, gravar=False, salvar_sessao=True):
-    # bloco28 melhoria (internet): cache normalizado por entidade
-    # (URI = id estavel, nome guardado uma vez) separado do indice
-    # da fila (lista de URIs na ordem); reidratar preenche do cache
-    # e so busca no Spotify o que falta, gravando de volta
-    # (zyvop.com/server-state-is-a-cache-normalization-duplicates-
-    # and-invalidation-you-can-trust-duhtc; cursa.app entity cache
-    # x query index). Nome conhecido uma vez nao some no restart
-    # nem depende do endpoint de faixas responder de novo.
+    # Cache de entidades por URI: Rust funde sessão+entidades
+    # lidas+novas e serializa cada entidade; Python só lê/grava
+    # bytes por chave e confere a leitura de volta (IO do store).
     try:
         sessao = _sessao24_ler() or {}
-        cache = dict(sessao.get("nomes_por_uri") or {})
+        sessao_nomes = dict(sessao.get("nomes_por_uri") or {})
     except Exception:
-        cache = {}
-    # bloco29: entidade em chave propria por URI (sem read-
-    # modify-write do documento da sessao): gravar nome nao
-    # compete com fila/lista e ler nao depende da sessao inteira
-    # ter sobrevivido. Legado nomes_por_uri continua lido.
-    uris29 = [f.get("uri") for f in (pend or {}).get("faixas") or []
-              if isinstance(f, dict) and f.get("uri")]
-    uris29 += [u for u in (pend or {}).get("uris") or [] if u]
+        sessao_nomes = {}
+    _pre = _fila_estado_rust("entidades_cache", pend=pend or {},
+                             sessao_nomes=sessao_nomes, lidas={})
+    uris29 = (_pre or {}).get("uris") or []
     ler29 = globals().get("_memoria_ler")
-    for uri in dict.fromkeys(uris29):
-        if (cache.get(uri) or {}).get("nome") or ler29 is None:
+    lidas = {}
+    for uri in uris29:
+        if (sessao_nomes.get(uri) or {}).get("nome") or ler29 is None:
+            continue
+        chave = _fila29_entidade_chave(uri)
+        if not chave:
             continue
         try:
-            ent = ler29(_fila29_entidade_chave(uri))
+            ent = ler29(chave)
         except Exception:
             ent = None
         if isinstance(ent, dict) and ent.get("nome"):
-            cache[uri] = {"nome": ent["nome"],
-                          "artista": ent.get("artista") or ""}
-    novas29 = {}
-    if pend:
-        for f in pend.get("faixas") or []:
-            if isinstance(f, dict) and f.get("uri") and f.get("nome"):
-                novas29[f["uri"]] = {"nome": f["nome"],
-                                     "artista": f.get("artista") or ""}
-                cache[f["uri"]] = novas29[f["uri"]]
+            lidas[uri] = ent
+    _r = _fila_estado_rust("entidades_cache", pend=pend or {},
+                           sessao_nomes=sessao_nomes, lidas=lidas)
+    if not _r:
+        return sessao_nomes
+    cache = _r.get("cache") or {}
+    novas29 = _r.get("novas") or {}
     if gravar and novas29:
         salvar29 = globals().get("_memoria_salvar")
         _ok30 = _erro30 = 0
         for uri, ent in novas29.items():
-            # bloco30: entidade gravava sem conferir retorno/
-            # leitura de volta; falha sumia e restart perdia o
-            # nome sem etapa nomeada. Write-through confirmado
-            # (read-your-writes) + linhagem com contagem.
+            _ent = _fila_estado_rust(
+                "entidade", uri=uri, nome=ent.get("nome") or "",
+                artista=ent.get("artista") or "")
+            chave = (_ent or {}).get("chave") or ""
+            _bytes = ((_ent or {}).get("bytes") or "").encode("utf-8")
             _gravou30 = False
             for _t30 in range(2):
                 try:
-                    _gravou30 = bool(salvar29 and salvar29(
-                        _fila29_entidade_chave(uri),
-                        {"uri": uri, **ent, "schema": 30}))
+                    _gravou30 = bool(salvar29 and chave and _bytes
+                                     and salvar29(chave, _bytes))
                 except Exception:
                     _gravou30 = False
                 if _gravou30 and ler29 is not None:
                     try:
-                        _lido30 = ler29(_fila29_entidade_chave(uri))
+                        _lido30 = ler29(chave)
                     except Exception:
                         _lido30 = None
                     _gravou30 = bool(isinstance(_lido30, dict)
                                      and _lido30.get("nome"))
-                if _gravou30: break
-            _ok30 += _gravou30; _erro30 += not _gravou30
+                if _gravou30:
+                    break
+            _ok30 += _gravou30
+            _erro30 += not _gravou30
         _fila27_linhagem("entidade_gravar30", pend or {},
                          entidades_ok=_ok30, entidades_erro=_erro30)
         if salvar_sessao:
@@ -11045,6 +10687,7 @@ def _fila28_entidades(pend=None, gravar=False, salvar_sessao=True):
             except Exception:
                 pass
     return cache
+
 
 
 def _fila27_reidratar(pend, spotify_comando, chave=None):
@@ -11133,82 +10776,33 @@ def _pendente_v162_legado():
 
 
 def _pendente_merge23(destino, fonte):
-    # merge por chave: entrada COM uris nunca perde para vazia;
-    # atualizado_em maior vence entre duas com uris.
+    # merge rico/pobre + canonização no Rust, no lugar
     if not isinstance(fonte, dict):
         return destino
-    for chave, pend in fonte.items():
-        if not isinstance(pend, dict):
-            continue
-        atual = destino.get(chave)
-        if not isinstance(atual, dict):
-            destino[chave] = _fila25_canonica(pend)
-            continue
-        # correcao bloco30: TODO merge sai canonico e campo
-        # pobre (uris=[]/nomes=[]/resposta None/texto vazio)
-        # nunca apaga o rico. Antes: ramo texto-sem-uris
-        # gravava CRU sem canonica e os spreads deixavam o
-        # pobre sobrescrever uris/nomes/resposta do rico.
-        def _rico30(base, novo):
-            fund = dict(base)
-            for kk, vv in (novo or {}).items():
-                if vv in (None, [], {}, ""):
-                    continue
-                if kk in ("validacao", "resolucao", "plano") and \
-                        isinstance(vv, dict) and \
-                        isinstance(fund.get(kk), dict):
-                    fund[kk] = {**fund[kk], **{a: b for a, b
-                                in vv.items()
-                                if b not in (None, [], {}, "")}}
-                else:
-                    fund[kk] = vv
-            fund["faixas"] = ((base or {}).get("faixas") or []) + \
-                             ((novo or {}).get("faixas") or [])
-            return _fila25_canonica(fund)
-        uris_novas = pend.get("uris") or []
-        uris_atuais = atual.get("uris") or []
-        # correcao bloco30: fila NOVA (texto diferente) sem
-        # uris nao herda uris/faixas da velha: "toca"
-        # executaria a fila velha e nome novo alinharia em
-        # uri velha. Pobre sem texto continua preservando.
-        if not uris_novas and pend.get("texto") and \
-                atual.get("texto") and \
-                str(pend["texto"]).strip() != \
-                str(atual["texto"]).strip():
-            destino[chave] = _fila25_canonica(pend)
-            continue
-        if uris_novas and not uris_atuais:
-            destino[chave] = _rico30(atual, pend)
-        elif uris_novas and float(pend.get("atualizado_em") or 0) >= \
-                float(atual.get("atualizado_em") or 0):
-            destino[chave] = _rico30(atual, pend)
-        elif uris_novas and uris_atuais:
-            destino[chave] = _rico30(pend, atual)
-            destino[chave]["atualizado_em"] = max(
-                float(pend.get("atualizado_em") or 0),
-                float(atual.get("atualizado_em") or 0))
-        elif not uris_atuais:
-            # sem uris dos dois lados: texto/resposta novos
-            # entram, mas canonico e sem apagar o que ja havia
-            destino[chave] = _rico30(atual, pend)
+    _r = _fila_estado_rust("mesclar_pendentes",
+                           destino=destino or {}, fonte=fonte)
+    if _r and isinstance(_r.get("destino"), dict):
+        destino.clear()
+        destino.update(_r["destino"])
     return destino
 
 
+
 def _pendente_v162_salvar():
-    # bloco23 melhoria (busca internet): escrita crash-safe =
-    # tmp no mesmo diretorio + fsync conteudo + rename atomico
-    # + fsync diretorio + leitura de volta; falha nomeada no
-    # diag//prova, nunca silenciosa (ack != duravel).
-    # https://toolforge-3et.pages.dev/durability/09-crash-safe-patterns/
+    # Estado serializado/validado no Rust; Python só grava bytes
+    # crash-safe (tmp+fsync+rename+fsync dir) e relê p/ validar.
     arquivo = _pendente_v162_arquivo()
     _PENDENTE_PERSIST23["arquivo"] = arquivo
     try:
+        _r = _fila_estado_rust(
+            "serializar", estado=_SPOTIFY_FILA_PENDENTE_V162)
+        if not _r or not _r.get("bytes"):
+            raise ValueError("rust_fila_estado_ausente")
         pasta = os.path.dirname(os.path.abspath(arquivo))
         os.makedirs(pasta, exist_ok=True)
         tmp = arquivo + ".tmp%d" % os.getpid()
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(_SPOTIFY_FILA_PENDENTE_V162, f,
-                      ensure_ascii=False)
+        with open(tmp, "wb") as f:
+            f.write(_r["bytes"].encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, arquivo)
@@ -11221,13 +10815,14 @@ def _pendente_v162_salvar():
         except Exception:
             pass
         with open(arquivo, encoding="utf-8") as f:
-            relido = json.load(f)
-        if not isinstance(relido, dict):
+            _texto = f.read()
+        _v = _fila_estado_rust("validar_estado", texto=_texto)
+        if not _v or not _v.get("valido"):
             raise ValueError("pendente_relida_invalida")
         _PENDENTE_PERSIST23.update(
-            ok=True, erro=None, pendentes=len(relido),
-            com_uris=sum(1 for v in relido.values()
-                         if isinstance(v, dict) and v.get("uris")))
+            ok=True, erro=None,
+            pendentes=_v.get("pendentes") or 0,
+            com_uris=_v.get("com_uris") or 0)
         return True
     except Exception as e:
         _PENDENTE_PERSIST23.update(ok=False, erro=type(e).__name__)
@@ -11235,6 +10830,7 @@ def _pendente_v162_salvar():
                      "pendente_nao_persistiu", "", merge=True,
                      persistencia_erro=type(e).__name__)
         return False
+
 
 
 def _pendente_v162_carregar():
