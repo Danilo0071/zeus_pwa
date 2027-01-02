@@ -723,7 +723,7 @@ def _linguistica():
     # Troca 1 Rust (Hefesto): chamador Rust antes, fallback Python
     # dentro dele; sem o modulo/binario, Python puro como antes.
     # Rollback: ZEUS_LINGUISTICA_RUST=0 ou apagar o chamador.
-    for _nome in ("zeus_linguistica_rust", "zeus_linguistica"):
+    for _nome in ("zeus_linguistica_rust",):  # bloco1: sem Python linguistica
         try:
             __import__("agentes." + _nome)
             import sys as _sys
@@ -1865,7 +1865,7 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False,
         return {"resposta": "Conectados no servidor: " + ", ".join(ligados) + ".",
                 "acao": "conectores", "conectores": status_conectores()}
     if not _so_spotify:
-        _rel34_cmd=_relogio34(t, contexto)  # bloco34 dono unico
+        _rel34_cmd=_dono3144_rota(t, contexto)  # bloco34 no Rust
         if _rel34_cmd is not None:
             return _rel34_cmd
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula", "coloca as melhores", "coloca os melhores", "poe as melhores", "bota as melhores")):
@@ -4415,8 +4415,21 @@ def _comando_prova31(texto):
                 "dados":{"anuncio31_ultima_busca":dict(_ANUNCIO31_DIAG)}}
     return None
 def _eh_anuncio31(texto):
-    # bloco31 correcao4: anuncio (aluguel/roteador/produto) tem
-    # dono antes de ficha/memoria/atalho/cache generico.
+    # bloco31: decisao do dono no Rust; Python so IO/cache.
+    try:
+        _zl=_linguistica()
+        _fn=getattr(_zl,"anuncio31_rust",None) if _zl else None
+        if _fn is not None:
+            _tipo=_fn(texto)
+            if _tipo:
+                return True
+            # None do Rust com binario vivo = nao e anuncio;
+            # binario fora tambem da None: confere diag executavel
+            _d=getattr(_zl,"diag3144",lambda:{})()
+            if _d.get("binario_executavel"):
+                return False
+    except Exception:
+        pass
     try: return _dominios_anuncio31(texto) is not None
     except Exception: return False
 def _diag31_chamada(provedor,n,erro=None,dominios=None):
@@ -6362,32 +6375,6 @@ def _pesquisa_agente(texto):
 # longa em clausulas curtas, troca palavra dificil por simples,
 # mantem numero/nome/assunto, sem inventar fato novo.
 _ULTIMA_RESPOSTA32={"texto":"","acao":""}
-def _tipo_continuacao32(texto):
-    n=_sem_acento(str(texto or "")).strip().rstrip("?!. ")
-    n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
-    if re.search(r"\b(spotify|musica|fila|lista|toca|tocando|curtidas)\b",n):
-        return ""  # dono fila/lista/Spotify, nao continuacao de texto
-    if re.search(r"\b(nao entendi|nao ficou claro|como assim|explica melhor|explica de novo|explica mais simples|fala mais simples|me explica isso|explica isso)\b",n):
-        tipo="explicar_simples"
-    elif re.search(r"\b(me fala de novo|fala de novo|diz de novo|me diz de novo|repete isso|repete ai)\b",n) or n=="repete":
-        tipo="repetir"
-    elif re.search(r"\b(releia|reler|le de novo|leia de novo|o que voce falou|o que vc falou)\b",n):
-        tipo="reler"
-    elif re.search(r"\b(resume isso|resumo disso|em resumo|resume ai)\b",n) or n=="resume":
-        tipo="resumir"
-    elif re.search(r"^me explica\b",n):
-        # "me explica" sozinho = continuacao; com assunto novo
-        # ("me explica buraco negro") NAO repete a anterior.
-        resto=re.sub(r"^me explica( direito)?( de novo| melhor| mais simples)?[ ,]*","",n).strip()
-        if resto and resto not in ("isso","ai","pra mim","para mim"):
-            return ""
-        tipo="explicar_simples"
-    else:
-        return ""
-    # assunto novo grudado na continuacao nao e continuacao pura
-    resto=re.sub(r"\b(nao entendi( direito)?|me explica( isso)?|explica( melhor| de novo| mais simples| isso melhor)?|fala mais simples|nao ficou claro|como assim|me fala de novo|fala de novo|diz de novo|me diz de novo|repete( isso| ai)?|releia( o que voce falou)?|reler|le de novo|leia de novo|o que voce falou|o que vc falou|resume( isso| ai)?|resumo disso|em resumo|direito|pra mim|para mim|por favor|zeus)\b"," ",n)
-    resto=[w for w in resto.split() if w not in ("e","o","a","de","do","da","isso","ai")]
-    return tipo if len(resto)<=2 else ""
 def _anterior32(contexto=None):
     hist=[]
     if isinstance(contexto,dict):
@@ -6399,81 +6386,6 @@ def _anterior32(contexto=None):
         if quem in ("zeus","assistant","assistente") and txt and not txt.startswith(("Isso de novo","Prova da busca","Prova da ultima","Explicando mais simples","Mesmo anuncio conferido","Um instante")):
             return txt
     return str(_ULTIMA_RESPOSTA32.get("texto") or "").strip()
-def _simples32(anterior):
-    # Correcao bloco32: simples de verdade, nao prefixo no texto
-    # longo. Plain language oficial: uma ideia por frase, frase
-    # curta, palavra comum, omitir excesso. Teto duro: 3 frases,
-    # 14 palavras por frase, 40 no total; detalhe tardio fora.
-    txt=re.sub(r"\n+Fontes?:.*$","",str(anterior or ""),flags=re.S)
-    txt=re.sub(r"https?://\S+","",txt)
-    txt=re.sub(r"(?m)^\s{0,3}#{1,6}\s+.*$","",txt)
-    txt=re.sub(r"(?m)^\s*[-*•]\s+","",txt)
-    txt=txt.replace("**","").replace("__","").replace("`","")
-    txt=re.sub(r"\([^)]{0,120}\)","",txt)
-    trocas=[(r"\bhorizonte de eventos\b","limite sem volta"),
-      (r"\bgravidade\b","forca que puxa"),(r"\butilizar\b","usar"),
-      (r"\butiliza\b","usa"),(r"\baproximadamente\b","mais ou menos"),
-      (r"\bentretanto\b","mas"),(r"\bportanto\b","entao"),
-      (r"\bdevido a\b","por causa de"),(r"\batraves de\b","por"),
-      (r"\brealizar\b","fazer"),(r"\bverificar\b","conferir"),
-      (r"\biniciar\b","comecar"),(r"\bfinalizar\b","terminar"),
-      (r"\badquirir\b","comprar"),(r"\batualmente\b","hoje"),
-      (r"\bposteriormente\b","depois"),(r"\banteriormente\b","antes"),
-      (r"\bnecessita\b","precisa"),(r"\bpossui\b","tem"),
-      (r"\bobter\b","conseguir"),(r"\bidentificar\b","achar"),
-      (r"\bselecionar\b","escolher"),(r"\bremover\b","tirar"),
-      (r"\bsupermassivo\b","muito pesado"),(r"\bextremamente\b","muito"),
-      (r"\bconsequentemente\b","por isso"),(r"\bprincipalmente\b","mais")]
-    frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+|\n+",txt) if len(f.strip().split())>=3]
-    candidatas=[]
-    for frase in frases:
-        for pat,simples in trocas:
-            frase=re.sub(pat,simples,frase,flags=re.I)
-        frase=re.sub(r"^(em resumo|basicamente|na pratica|ou seja|isto e)[,:]?\s+","",frase,flags=re.I)
-        partes=[x.strip(" ,;:") for x in re.split(
-            r";|\s+—\s+|\s+porque\s+|\s+pois\s+|\s+mas\s+|\s+entao\s+|\s+ou seja,?\s+|\s+de modo que\s+",
-            frase) if len(x.strip(" ,;:").split())>=3]
-        candidatas.extend(partes or [frase.strip(" .")])
-    curtas=[]; total=0
-    for parte in candidatas:
-        # corta subordinada longa na virgula quando a ideia central
-        # ja esta completa; nao arrasta detalhe/exemplo junto.
-        if len(parte.split())>14 and "," in parte:
-            cabeca=parte.split(",",1)[0].strip()
-            if len(cabeca.split())>=5: parte=cabeca
-        palavras=parte.split()
-        if len(palavras)>14:
-            corte=14
-            for i in range(14,7,-1):
-                if palavras[i-1].endswith(","): corte=i; break
-            palavras=palavras[:corte]
-            while palavras and _sem_acento(palavras[-1].strip(" ,;:")) in (
-                    "de","do","da","dos","das","e","ou","que","para","com","em","no","na","a","o"):
-                palavras.pop()
-        frase=" ".join(palavras).strip(" ,;:.")
-        if len(frase.split())<3: continue
-        chave=_sem_acento(frase)
-        if any(chave in _sem_acento(c) or _sem_acento(c) in chave for c in curtas):
-            continue
-        if total+len(frase.split())>40: break
-        curtas.append(frase[0].upper()+frase[1:]+".")
-        total+=len(frase.split())
-        if len(curtas)>=3: break
-    return " ".join(curtas)
-def _resposta_continuacao32(texto,contexto=None):
-    tipo=_tipo_continuacao32(texto)
-    if not tipo: return None
-    anterior=_anterior32(contexto)
-    if not anterior:
-        return {"resposta":"Danilo, nao tenho a resposta anterior aqui pra repetir. Me fala o assunto que eu respondo de novo, sem inventar.","acao":"continuacao_sem_anterior","fonte":"continuacao32","aprendeu":False,"falar":True,"stream_frases":True}
-    if tipo in ("repetir","reler"):
-        resp=anterior
-    elif tipo=="resumir":
-        frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+",_simples32(anterior)) if f.strip()]
-        resp="Resumindo, Danilo: "+" ".join(frases[:2])
-    else:
-        resp="Explicando mais simples, Danilo: "+_simples32(anterior)
-    return {"resposta":resp,"acao":"continuacao_"+tipo,"fonte":"continuacao32","aprendeu":False,"falar":True,"stream_frases":True,"falar_texto":resp}
 def _guardar_ultima32(r):
     try:
         if isinstance(r,dict) and r.get("resposta") and not str(r.get("acao") or "").startswith(("continuacao","prova")):
@@ -6487,81 +6399,6 @@ def _guardar_ultima32(r):
 # permitidos (numero/+ - * / ** parenteses) sao avaliados com
 # Decimal (sem eval, sem float binario): docs.python.org/3/library/ast.html
 # e docs.python.org/3/library/decimal.html
-_NUM35={"zero":0,"um":1,"uma":1,"dois":2,"duas":2,"tres":3,"quatro":4,"cinco":5,"seis":6,"sete":7,"oito":8,"nove":9,"dez":10,"onze":11,"doze":12,"treze":13,"catorze":14,"quatorze":14,"quinze":15,"dezesseis":16,"dezessete":17,"dezoito":18,"dezenove":19,"vinte":20,"trinta":30,"quarenta":40,"cinquenta":50,"sessenta":60,"setenta":70,"oitenta":80,"noventa":90,"cem":100,"cento":100,"duzentos":200,"duzentas":200,"trezentos":300,"trezentas":300,"quatrocentos":400,"quatrocentas":400,"quinhentos":500,"quinhentas":500,"seiscentos":600,"seiscentas":600,"setecentos":700,"setecentas":700,"oitocentos":800,"oitocentas":800,"novecentos":900,"novecentas":900}
-def _extenso35(n):
-    palavras=n.split(); out=[]; i=0
-    while i<len(palavras):
-        w=palavras[i]
-        if w not in _NUM35 and w!="mil": out.append(w); i+=1; continue
-        total=atual=0; consumiu=False
-        while i<len(palavras):
-            q=palavras[i]
-            if q=="e" and consumiu and i+1<len(palavras) and (palavras[i+1] in _NUM35 or palavras[i+1]=="mil"): i+=1; continue
-            if q=="mil": atual=(atual or 1)*1000; total+=atual; atual=0; consumiu=True; i+=1; continue
-            if q in _NUM35: atual+=_NUM35[q]; consumiu=True; i+=1; continue
-            break
-        out.append(str(total+atual))
-    return " ".join(out)
-def _fmt35(v):
-    from decimal import Decimal
-    if v==v.to_integral_value(): return f"{int(v):,}".replace(",",".")
-    txt=f"{v.normalize():f}"
-    inteiro,_,frac=txt.partition(".")
-    sinal="-" if inteiro.startswith("-") else ""
-    inteiro=inteiro.lstrip("-")
-    return sinal+f"{int(inteiro):,}".replace(",",".")+","+frac.rstrip("0")
-def _calculadora35(texto,contexto=None):
-    n=_sem_acento(str(texto or "")).strip().rstrip("?!. ")
-    n=re.sub(r"^(zeus[, ]+|pra mim[, ]+|me (diz|diga|fala|fale)[, ]+)","",n)
-    if not n or _horario_funcionamento34(texto): return None
-    if re.search(r"\b(significa|quer dizer|o que e|o que sao|por que|porque|como funciona|pra que serve|para que serve|diferenca entre|chance|probabilidade|chuva|chover|backup|previsao|clima|temperatura|que horas|que dia|farmacia|fotossintese|spotify|musica|lista|aluguel|roteador)\b",n): return None
-    verbo=bool(re.match(r"(calcula|calcule|calcular|conta|faz a conta|faca a conta|resolve|resolva|resultado de|quanto (e|da|fica|seria))\b",n))
-    expr=re.sub(r"^(calcula|calcule|calcular|conta|faz a conta|faca a conta|resolve|resolva|resultado de|quanto (e|da|fica|seria))\s+","",n)
-    expr=re.sub(r"\bpor ?cento de\b","/100*",expr); expr=re.sub(r"%\s*de\b","/100*",expr)
-    expr=_extenso35(expr)
-    expr=re.sub(r"raiz(?: quadrada)? de\s*(\([^)]*\)|[0-9]+(?:[.,][0-9]+)?)",r"sqrt(\1)",expr)
-    expr=expr.replace("%","/100").replace("dividido por","/").replace("vezes","*")
-    expr=re.sub(r"\bmais\b","+",expr); expr=re.sub(r"\bmenos\b","-",expr)
-    expr=expr.replace("elevado a","**").replace("a potencia de","**").replace("^","**")
-    expr=expr.replace("÷","/").replace("×","*")
-    expr=re.sub(r"\bx\b","*",expr)
-    expr=re.sub(r"(\d)\.(\d{3})(?![\d])",r"\1\2",expr)  # milhar pt-BR
-    expr=re.sub(r"(\d),(\d)",r"\1.\2",expr)  # decimal pt-BR
-    expr=expr.strip()
-    if not expr or not re.search(r"\d",expr): return None
-    if not verbo and not re.search(r"(sqrt|\+|-|\*|/|\*\*)",expr): return None
-    if re.search(r"[^0-9.+\-*/() ]",expr.replace("sqrt","")): return None
-    if len(expr)>120: return None
-    import ast as _ast
-    from decimal import Decimal,InvalidOperation
-    def ev(no):
-        if isinstance(no,_ast.Expression): return ev(no.body)
-        if isinstance(no,_ast.Constant) and isinstance(no.value,(int,float)): return Decimal(str(no.value))
-        if isinstance(no,_ast.UnaryOp) and isinstance(no.op,(_ast.UAdd,_ast.USub)):
-            v=ev(no.operand); return v if isinstance(no.op,_ast.UAdd) else -v
-        if isinstance(no,_ast.Call) and isinstance(no.func,_ast.Name) and no.func.id=="sqrt" and len(no.args)==1 and not no.keywords:
-            v=ev(no.args[0])
-            if v<0: raise ValueError("raiz negativa")
-            return v.sqrt()
-        if isinstance(no,_ast.BinOp) and isinstance(no.op,(_ast.Add,_ast.Sub,_ast.Mult,_ast.Div,_ast.Pow)):
-            a,bv=ev(no.left),ev(no.right)
-            if isinstance(no.op,_ast.Add): return a+bv
-            if isinstance(no.op,_ast.Sub): return a-bv
-            if isinstance(no.op,_ast.Mult): return a*bv
-            if isinstance(no.op,_ast.Div):
-                if bv==0: raise ZeroDivisionError
-                return a/bv
-            if bv!=bv.to_integral_value() or abs(bv)>12 or abs(a)>1000000: raise ValueError("potencia fora do teto")
-            return a**int(bv)
-        raise ValueError("no nao permitido")
-    try:
-        valor=ev(_ast.parse(expr,mode="eval"))
-    except ZeroDivisionError:
-        return {"resposta":"Divisao por zero nao tem resultado, Danilo. Nao vou inventar numero.","acao":"calculadora35","fonte":"calculadora35","aprendeu":False,"dados":{"calculadora35":{"erro":"divisao_por_zero"}}}
-    except Exception:
-        return None
-    if not valor.is_finite() or abs(valor)>Decimal("1000000000000000"): return None
-    return {"resposta":f"Da {_fmt35(valor)}, Danilo. Conta fechada.","acao":"calculadora35","fonte":"calculadora35","aprendeu":False,"dados":{"calculadora35":{"expressao":expr,"resultado":str(valor)}}}
 
 _COT36_DIAG={}
 _COT36_CACHE={}
@@ -6752,19 +6589,6 @@ def _diag37_update(**kw):
     except Exception:
         pass
 
-def _conceitual_local37(texto,contexto=None):
-    # correcao37: conceitual antes local (significado nao e busca)
-    import re as _re37c
-    n=_sem_acento(texto or "")
-    if not _re37c.search(r"\b(o que (e|significa)|significado de|para que serve)\b",n): return None
-    if _re37c.search(r"\bchaveiro\b",n):
-        return {"resposta":("Chaveiro, Danilo, e o profissional que faz copia de chave, abre porta e carro trancado, "
-            "troca segredo e conserta fechadura. Tambem chamam de chaveiro o objeto de argola onde voce pendura as chaves."),
-            "acao":"conceitual_local37","fonte":"conceitual_local37","aprendeu":False,"final":True}
-    if _re37c.search(r"\b(guincho|reboque)\b",n):
-        return {"resposta":("Guincho, Danilo, e o veiculo/servico que reboca carro quebrado ou acidentado ate a oficina ou outro lugar seguro."),
-            "acao":"conceitual_local37","fonte":"conceitual_local37","aprendeu":False,"final":True}
-    return None
 _JOB_LOCAL37={}
 def _codespace_local37(texto,cat,cidade,latlon):
     # correcao2 bloco37: despacho igual ao anuncio31 (correcao11):
@@ -7026,15 +6850,6 @@ def _diag38_update(**kw):
         kw["ts"]=time.time(); _NOT38_DIAG.clear(); _NOT38_DIAG.update(kw)
         _not38_estado_gravar(diag=dict(_NOT38_DIAG))
     except Exception: pass
-def _conceitual_noticia38(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(o que e|o que significa|significado de|para que serve)\b[^.?!]*\b(noticia|manchete)\b",n):
-        return {"resposta":("Noticia, Danilo, e o relato de um fato recente "
-          "publicado por um veiculo, com data e fonte. Manchete e o "
-          "titulo curto que resume esse fato; ela nao substitui a "
-          "materia nem prova sozinha que o fato esta confirmado."),
-          "acao":"conceitual_noticia38","fonte":"interna","aprendeu":False}
-    return None
 def _tema_noticia38(texto):
     n=_sem_acento(texto or "")
     for tema in ("bitcoin","cripto","economia","futebol","ipatinga","minas gerais","brasil","mundo","tecnologia","politica","dolar"):
@@ -7174,110 +6989,6 @@ def _diag39_update(**kw):
         os.replace(tmp,p)
     except Exception: pass
 # unidade -> (grandeza, fator Decimal p/ base, rotulo)
-_CONV39_UNIDADES={
- "mm":("comprimento","0.001","mm"),"milimetro":("comprimento","0.001","mm"),
- "milimetros":("comprimento","0.001","mm"),
- "cm":("comprimento","0.01","cm"),"centimetro":("comprimento","0.01","cm"),
- "centimetros":("comprimento","0.01","cm"),
- "m":("comprimento","1","m"),"metro":("comprimento","1","m"),
- "metros":("comprimento","1","m"),
- "km":("comprimento","1000","km"),"quilometro":("comprimento","1000","km"),
- "quilometros":("comprimento","1000","km"),
- "polegada":("comprimento","0.0254","polegadas"),
- "polegadas":("comprimento","0.0254","polegadas"),
- "pe":("comprimento","0.3048","pes"),"pes":("comprimento","0.3048","pes"),
- "jarda":("comprimento","0.9144","jardas"),
- "jardas":("comprimento","0.9144","jardas"),
- "milha":("comprimento","1609.344","milhas"),
- "milhas":("comprimento","1609.344","milhas"),
- "g":("massa","0.001","g"),"grama":("massa","0.001","g"),
- "gramas":("massa","0.001","g"),
- "kg":("massa","1","kg"),"quilo":("massa","1","kg"),
- "quilos":("massa","1","kg"),"quilograma":("massa","1","kg"),
- "quilogramas":("massa","1","kg"),
- "libra":("massa","0.45359237","libras"),
- "libras":("massa","0.45359237","libras"),"lb":("massa","0.45359237","libras"),
- "onca":("massa","0.028349523125","oncas"),
- "oncas":("massa","0.028349523125","oncas"),"oz":("massa","0.028349523125","oncas"),
- "ml":("volume","0.001","ml"),"mililitro":("volume","0.001","ml"),
- "mililitros":("volume","0.001","ml"),
- "l":("volume","1","litros"),"litro":("volume","1","litros"),
- "litros":("volume","1","litros"),
- "galao":("volume","3.785411784","galoes"),
- "galoes":("volume","3.785411784","galoes"),
- "celsius":("temperatura",None,"graus Celsius"),
- "fahrenheit":("temperatura",None,"graus Fahrenheit"),
- "kelvin":("temperatura",None,"kelvin"),
- "kmh":("velocidade","1","km/h"),"mph":("velocidade","1.609344","mph"),
-}
-def _conceitual_conversao39(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    m=re.search(r"\b(o que e|o que significa|significado de|para que serve)\b[^.?!]*\b(milha|polegada|libra|galao|fahrenheit)\b",n)
-    if not m: return None
-    u=m.group(2)
-    expl={"milha":"Milha e unidade de distancia: 1 milha = 1,609344 km exato (NIST SP 811). Nao e milha aerea nem maritima.",
-      "polegada":"Polegada e unidade de comprimento: 1 polegada = 2,54 cm exato (NIST SP 811), muito usada em tela e rosca.",
-      "libra":"Libra tem dois sentidos, Danilo: unidade de massa (1 libra = 0,45359237 kg exato, NIST SP 811) e moeda do Reino Unido. Sem contexto eu nao chuto qual voce quer.",
-      "galao":"Galao americano e unidade de volume: 1 galao = 3,785411784 litros exato (NIST SP 811).",
-      "fahrenheit":"Fahrenheit e escala de temperatura: para Celsius, (F - 32) x 5/9. Agua congela a 32 F e ferve a 212 F."}[u]
-    return {"resposta":expl,"acao":"conceitual_conversao39","fonte":"interna","aprendeu":False}
-def _fmt39(v):
-    from decimal import Decimal as _D39,ROUND_HALF_UP as _RH39
-    q=v.quantize(_D39("0.000001"),rounding=_RH39) if abs(v)<100000 else v.quantize(_D39("0.01"),rounding=_RH39)
-    t=format(q.normalize(),"f") if q==q.to_integral() or abs(q)>=1 else format(q,"f").rstrip("0").rstrip(".")
-    return t.replace(".",",")
-def _conversao39(texto,contexto=None):
-    # correcao39: conversao explicita ("100 graus Fahrenheit sao
-    # quantos graus Celsius?") e dono ANTES do clima33 na rota
-    # viva; "graus" entre numero e escala nao quebra a origem.
-    # Mencao de tempo sem pista de conversao segue sendo clima.
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva)\b",n): return None
-    if _conceitual_conversao39(texto,contexto): return None
-    _pista39=bool(re.search(r"\b(converte|converter|conversao|quantos|quantas|quanto|equivale|equivalem)\b",n))
-    if not _pista39 and re.search(r"\b(hoje|amanha|ontem|tempo|previsao|chuva|faz|fazer)\b",n): return None
-    n2=n.replace("km/h","kmh").replace("km por hora","kmh").replace("milhas por hora","mph")
-    n2=re.sub(r"\bmenos\s+(?=\d)","-",n2)
-    toks=[t for t in re.findall(r"(?<![\d.,])-\d+(?:[.,]\d+)?|[a-z]+|\d+(?:[.,]\d+)?",n2)
-          if t not in ("grau","graus")]
-    unidades=[(i,t) for i,t in enumerate(toks) if t in _CONV39_UNIDADES]
-    if len(unidades)<2: return None
-    # origem = unidade logo apos o numero; destino = outra unidade
-    num=None; origem=None
-    for i,t in enumerate(toks):
-        if re.fullmatch(r"-?\d+(?:[.,]\d+)?",t) and i+1<len(toks) and toks[i+1] in _CONV39_UNIDADES:
-            num=t; origem=(i+1,toks[i+1]); break
-    if num is None and unidades:
-        for i,t in enumerate(toks):
-            if t in ("um","uma") and i+1<len(toks) and toks[i+1] in _CONV39_UNIDADES:
-                num="1"; origem=(i+1,toks[i+1]); break
-    if num is None: return None
-    destino=None
-    for i,t in unidades:
-        if i!=origem[0]: destino=(i,t); break
-    if destino is None: return None
-    # ordem invertida "quantos km sao 10 milhas": destino vem antes
-    go,fo,ro=_CONV39_UNIDADES[origem[1]]; gd,fd,rd=_CONV39_UNIDADES[destino[1]]
-    if go!=gd:
-        _diag39_update(de=ro,para=rd,fonte="nist_sp811",etapas="grandeza_incompativel")
-        return {"resposta":("Nao da pra converter %s para %s, Danilo: sao grandezas "
-          "diferentes (%s contra %s). Me diz a unidade certa que eu converto na hora."
-          %(ro,rd,go,gd)),"acao":"conversao39_incompativel","fonte":"nist_sp811",
-          "aprendeu":False,"dados":{"de":ro,"para":rd}}
-    from decimal import Decimal as _D39
-    valor=_D39(num.replace(",","."))
-    if go=="temperatura":
-        c=valor if ro.endswith("Celsius") else ((valor-_D39(32))*_D39(5)/_D39(9) if ro.endswith("Fahrenheit") else valor-_D39("273.15"))
-        res=c if rd.endswith("Celsius") else (c*_D39(9)/_D39(5)+_D39(32) if rd.endswith("Fahrenheit") else c+_D39("273.15"))
-        formula="(F - 32) x 5/9" if ro.endswith("Fahrenheit") else "formula exata da escala"
-    else:
-        res=valor*_D39(fo)/_D39(fd)
-        formula="fator exato NIST SP 811"
-    _diag39_update(de=ro,para=rd,fonte="nist_sp811",etapas="decimal_fator_exato")
-    return {"resposta":("%s %s = %s %s, Danilo (%s; fonte NIST SP 811, "
-      "Appendix B)."%(_fmt39(valor),ro,_fmt39(res),rd,formula)),
-      "acao":"conversao39","fonte":"nist_sp811","aprendeu":False,
-      "dados":{"de":ro,"para":rd,"valor":str(valor),"resultado":str(res)}}
 
 
 # bloco40 calculo de datas: datetime.date/timedelta oficiais
@@ -7285,11 +6996,6 @@ def _conversao39(texto,contexto=None):
 # datas da timedelta, somar timedelta da data, weekday() seg=0.
 # Hoje no fuso America/Sao_Paulo via _agora_sp (bloco34).
 _DAT40_DIAG={}
-_MESES40={"janeiro":1,"fevereiro":2,"marco":3,"abril":4,"maio":5,
- "junho":6,"julho":7,"agosto":8,"setembro":9,"outubro":10,
- "novembro":11,"dezembro":12}
-_DIAS40=("segunda-feira","terca-feira","quarta-feira","quinta-feira",
- "sexta-feira","sabado","domingo")
 def _dat40_estado_path():
     return os.getenv("ZEUS_DATAS40_ESTADO","/tmp/zeus_datas40_estado.json")
 def _dat40_estado_ler():
@@ -7312,91 +7018,6 @@ def _diag40_update(**kw):
         with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
         os.replace(tmp,p)
     except Exception: pass
-def _conceitual_datas40(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    if not re.search(r"\b(o que e|o que significa|significado de|por que)\b[^.?!]*\b(ano bissexto|bissexto)\b",n):
-        return None
-    return {"resposta":("Ano bissexto e o ano com 366 dias, Danilo: "
-      "fevereiro ganha o dia 29. A regra gregoriana: ano divisivel "
-      "por 4 e bissexto, exceto se divisivel por 100 sem ser por "
-      "400. Por isso 2028 e bissexto e 2100 nao e."),
-      "acao":"conceitual_datas40","fonte":"interna","aprendeu":False}
-def _datas40_extrair(n,hoje):
-    import datetime as _dt40
-    ach=[]
-    for m in re.finditer(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b",n):
-        d,mes,ano=int(m.group(1)),int(m.group(2)),m.group(3)
-        ano=int(ano) if ano else hoje.year
-        if ano<100: ano+=2000
-        try: ach.append((m.start(),_dt40.date(ano,mes,d)))
-        except ValueError: ach.append((m.start(),None))
-    for m in re.finditer(r"\b(\d{1,2}) de (%s)(?: de (\d{4}))?\b"%"|".join(_MESES40),n):
-        d,mes=int(m.group(1)),_MESES40[m.group(2)]
-        ano=int(m.group(3)) if m.group(3) else hoje.year
-        try: ach.append((m.start(),_dt40.date(ano,mes,d)))
-        except ValueError: ach.append((m.start(),None))
-    return [x for _,x in sorted(ach)]
-def _fmt40(d):
-    return "%s, %02d/%02d/%04d"%(_DIAS40[d.weekday()],d.day,d.month,d.year)
-def _datas40(texto,contexto=None,agora=None):
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva|vencimento|validade|boleto|fatura)\b",n):
-        return None
-    if _conceitual_datas40(texto,contexto): return None
-    agora=agora or _agora_sp()
-    hoje=agora.date()
-    datas=_datas40_extrair(n,hoje)
-    import datetime as _dt40
-    def _resp(resp,tipo):
-        _diag40_update(tipo=tipo,fonte="datetime_stdlib",
-                       etapas="date_timedelta_weekday")
-        return {"resposta":resp,"acao":"datas40","fonte":"datetime_stdlib",
-                "aprendeu":False,"dados":{"tipo":tipo}}
-    if datas and any(d is None for d in datas):
-        return _resp("Essa data nao existe no calendario, Danilo "
-          "(confere dia e mes: fevereiro so tem 29 em ano bissexto). "
-          "Me passa a data certa que eu calculo na hora.","data_invalida")
-    if datas and re.search(r"\b(idade|quantos anos|nasceu|nascimento)\b",n):
-        nasc=datas[0]
-        if nasc>hoje:
-            return _resp("Essa data de nascimento esta no futuro, Danilo "
-              "(%s); confere o ano que eu calculo a idade."%_fmt40(nasc),
-              "idade_futura")
-        anos=hoje.year-nasc.year-((hoje.month,hoje.day)<(nasc.month,nasc.day))
-        return _resp("Quem nasceu em %s tem %d anos hoje, Danilo "
-          "(%s, America/Sao_Paulo)." % (_fmt40(nasc),anos,_fmt40(hoje)),
-          "idade")
-    if len(datas)>=2 and re.search(r"\b(quantos dias|diferenca|entre|faltam|falta)\b",n):
-        dif=(datas[1]-datas[0]).days
-        return _resp("De %s ate %s sao %d dias, Danilo." % (
-            _fmt40(datas[0]),_fmt40(datas[1]),dif),"diferenca")
-    if datas and re.search(r"\b(quantos dias (faltam|falta)|falta quanto|em quantos dias)\b",n):
-        alvo=datas[0]; dif=(alvo-hoje).days
-        if dif>0:
-            return _resp("Faltam %d dias para %s, Danilo (hoje e %s, "
-              "America/Sao_Paulo)." % (dif,_fmt40(alvo),_fmt40(hoje)),
-              "faltam")
-        if dif==0:
-            return _resp("E hoje, Danilo: %s (America/Sao_Paulo)."
-              % _fmt40(alvo),"faltam_hoje")
-        return _resp("%s ja passou ha %d dias, Danilo (hoje e %s)."
-          % (_fmt40(alvo),-dif,_fmt40(hoje)),"ja_passou")
-    m=re.search(r"\b(\d{1,4}) dias? (depois|antes|a partir)\b",n)
-    m2=re.search(r"\b(mais|menos) (\d{1,4}) dias?\b",n)
-    if datas and (m or m2):
-        if m:
-            qtd=int(m.group(1)); sinal=-1 if m.group(2)=="antes" else 1
-        else:
-            qtd=int(m2.group(2)); sinal=1 if m2.group(1)=="mais" else -1
-        alvo=datas[0]+_dt40.timedelta(days=sinal*qtd)
-        return _resp("%s %s %d dias e %s, Danilo." % (
-            _fmt40(datas[0]),"mais" if sinal>0 else "menos",qtd,
-            _fmt40(alvo)),"somar_dias")
-    if datas and re.search(r"\b(que dia( da semana)? (cai|e)|cai (em )?que dia|dia da semana)\b",n):
-        return _resp("%s cai numa %s, Danilo." % (
-            "%02d/%02d/%04d"%(datas[0].day,datas[0].month,datas[0].year),
-            _DIAS40[datas[0].weekday()]),"dia_semana")
-    return None
 
 
 # bloco41 feriados nacionais Brasil: Portaria MGI 10.334/2026
@@ -7407,17 +7028,6 @@ def _datas40(texto,contexto=None,agora=None):
 # Carnaval/Cinzas/Corpus Christi = ponto facultativo federal,
 # nunca feriado nacional. Municipal/estadual fora (honesto).
 _FER41_DIAG={}
-_FER41_FIXOS=((1,1,"Confraternizacao Universal"),(4,21,"Tiradentes"),
- (5,1,"Dia Mundial do Trabalho"),(9,7,"Independencia do Brasil"),
- (10,12,"Nossa Senhora Aparecida"),(11,2,"Finados"),
- (11,15,"Proclamacao da Republica"),
- (11,20,"Dia Nacional de Zumbi e da Consciencia Negra"),
- (12,25,"Natal"))
-_FER41_NOMES=(("confraternizacao universal","ano novo"),("tiradentes",),
- ("dia do trabalho","dia mundial do trabalho","primeiro de maio"),
- ("independencia",),("aparecida","nossa senhora aparecida"),
- ("finados",),("proclamacao da republica",),
- ("consciencia negra","zumbi"),("natal",))
 def _fer41_estado_path():
     return os.getenv("ZEUS_FERIADOS41_ESTADO","/tmp/zeus_feriados41_estado.json")
 def _fer41_estado_ler():
@@ -7440,122 +7050,6 @@ def _diag41_update(**kw):
         with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
         os.replace(tmp,p)
     except Exception: pass
-def _pascoa41(ano):
-    # computus gregoriano anonimo (Meeus/Jones/Butcher)
-    a=ano%19; b,c=divmod(ano,100); d,e=divmod(b,4)
-    f=(b+8)//25; g=(b-f+1)//3
-    h=(19*a+b-d-g+15)%30; i,k=divmod(c,4)
-    l=(32+2*e+2*i-h-k)%7; m=(a+11*h+22*l)//451
-    mes=(h+l-7*m+114)//31; dia=((h+l-7*m+114)%31)+1
-    import datetime as _dt41; return _dt41.date(ano,mes,dia)
-def _feriados41_ano(ano):
-    import datetime as _dt41
-    pas=_pascoa41(ano)
-    nac=sorted([(_dt41.date(ano,mes,dia),nome,"feriado nacional")
-                for mes,dia,nome in _FER41_FIXOS]
-               +[(pas-_dt41.timedelta(days=2),"Paixao de Cristo (Sexta-feira Santa)","feriado nacional")])
-    fac=[(pas-_dt41.timedelta(days=48),"Carnaval (segunda-feira)","ponto facultativo federal"),
-         (pas-_dt41.timedelta(days=47),"Carnaval (terca-feira)","ponto facultativo federal"),
-         (pas-_dt41.timedelta(days=46),"Quarta-feira de Cinzas (ate as 14h)","ponto facultativo federal"),
-         (pas+_dt41.timedelta(days=60),"Corpus Christi","ponto facultativo federal"),
-         (_dt41.date(ano,12,24),"Vespera de Natal (apos as 13h)","ponto facultativo federal"),
-         (_dt41.date(ano,12,31),"Vespera de Ano Novo (apos as 13h)","ponto facultativo federal")]
-    return nac,sorted(fac)
-def _conceitual_feriados41(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    if not re.search(r"\b(o que e|o que significa|significado de|diferenca entre|qual a diferenca)\b[^.?!]*\b(ponto facultativo|feriado)\b",n):
-        return None
-    return {"resposta":("Feriado nacional e criado por lei federal e vale no "
-      "Brasil inteiro, Danilo: em regra nao se trabalha, salvo servico "
-      "essencial. Ponto facultativo e ato do governo para os orgaos "
-      "dele: Carnaval e Corpus Christi, por exemplo, sao ponto "
-      "facultativo federal, nao feriado nacional, e empresa privada "
-      "nao e obrigada a dar folga so por isso (pode haver feriado "
-      "estadual ou municipal na cidade)."),
-      "acao":"conceitual_feriados41","fonte":"interna","aprendeu":False}
-def _feriados41(texto,contexto=None,agora=None):
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva|vencimento|boleto|fatura|aniversario)\b",n):
-        return None
-    if _conceitual_feriados41(texto,contexto): return None
-    if not re.search(r"\b(feriado|feriados|ponto facultativo|carnaval|corpus christi|sexta-feira santa|sexta feira santa|paixao de cristo|tiradentes|finados|consciencia negra|natal|independencia do brasil|proclamacao da republica|confraternizacao universal|nossa senhora aparecida|dia do trabalho)\b",n):
-        return None
-    agora=agora or _agora_sp(); hoje=agora.date()
-    m=re.search(r"\b(20\d{2})\b",n); ano=int(m.group(1)) if m else hoje.year
-    def _resp(resp,tipo):
-        _diag41_update(tipo=tipo,ano=ano,fonte="portaria_mgi_10334_2026",
-                       etapas="fixos_lei662_paixao_computus_facultativo_rotulado")
-        return {"resposta":resp,"acao":"feriados41",
-                "fonte":"portaria_mgi_10334_2026","aprendeu":False,
-                "dados":{"tipo":tipo,"ano":ano}}
-    if ano<2024:
-        return _resp("Minha lista nacional conferida vale de 2024 em diante, "
-          "Danilo (o 20 de novembro virou feriado nacional pela Lei "
-          "14.759/2023). Me pede um ano de 2024 pra frente que eu listo "
-          "sem inventar.","ano_fora")
-    nac,fac=_feriados41_ano(ano)
-    fonte=("Fonte: calendario oficial federal (Portaria MGI "
-           "10.334/2026 para 2027; leis 662/1949, 6.802/1980 e "
-           "14.759/2023). Feriado estadual/municipal pode somar na cidade.")
-    # quando cai X / carnaval e feriado?
-    alvo=None
-    for (mes,dia,nome),apelidos in zip(_FER41_FIXOS,_FER41_NOMES):
-        if any(a in n for a in apelidos):
-            import datetime as _dt41; alvo=(_dt41.date(ano,mes,dia),nome,"feriado nacional"); break
-    if alvo is None:
-        for d,nome,tipo in nac+fac:
-            chave=_sem_acento(nome).split(" (")[0]
-            if (chave in n and not (chave.startswith("carnaval") and "segunda" not in n and "terca" not in n and "(segunda" in _sem_acento(nome))) or (chave.startswith("carnaval") and "carnaval" in n and "(terca" in _sem_acento(nome) and "segunda" not in n) \
-               or (chave.startswith("paixao") and re.search(r"paixao de cristo|sexta[ -]feira santa",n)):
-                alvo=(d,nome,tipo); break
-    if alvo and re.search(r"\b(quando|que dia|cai|data|e feriado|eh feriado|feriado|ponto facultativo|quantos dias faltam)\b",n) \
-       and not re.search(r"\b(quais|lista|todos|proximo|proxima)\b",n):
-        d,nome,tipo=alvo; dif=(d-hoje).days
-        extra=""
-        if dif>0: extra=" Faltam %d dias (hoje e %s)."%(dif,_fmt40(hoje))
-        elif dif==0: extra=" E hoje."
-        rot=("feriado nacional" if tipo=="feriado nacional" else
-             "ponto facultativo federal, nao feriado nacional")
-        return _resp("%s em %d cai %s, Danilo: e %s.%s %s"%(
-            nome,ano,_fmt40(d),rot,extra,fonte),"quando")
-    # data explicita / hoje / amanha e feriado?
-    datas=_datas40_extrair(n,hoje)
-    alvo_d=None
-    if re.search(r"\bhoje\b",n): alvo_d=hoje
-    elif re.search(r"\bamanha\b",n):
-        import datetime as _dt41; alvo_d=hoje+_dt41.timedelta(days=1)
-    elif datas and datas[0] is not None: alvo_d=datas[0]
-    if alvo_d is not None and re.search(r"\bferiado\b",n):
-        nac2,fac2=_feriados41_ano(alvo_d.year)
-        for d,nome,tipo in nac2:
-            if d==alvo_d:
-                return _resp("Sim, Danilo: %s e feriado nacional (%s). %s"%(
-                    _fmt40(alvo_d),nome,fonte),"eh_feriado")
-        for d,nome,tipo in fac2:
-            if d==alvo_d:
-                return _resp("%s nao e feriado nacional, Danilo: e %s (%s). %s"%(
-                    _fmt40(alvo_d),tipo,nome,fonte),"facultativo")
-        return _resp("Nao, Danilo: %s nao e feriado nacional nem ponto "
-          "facultativo federal. Pode existir feriado estadual ou "
-          "municipal na cidade, que eu nao afirmo sem a lei local. %s"%(
-          _fmt40(alvo_d),fonte),"nao_feriado")
-    if re.search(r"\b(proximo|proxima)\b[^.?!]*\bferiado\b|\bferiado\b[^.?!]*\b(proximo|proxima)\b",n):
-        futuros=[(d,nome) for d,nome,_ in nac if d>=hoje]
-        if not futuros:
-            nac,fac=_feriados41_ano(hoje.year+1); ano=hoje.year+1
-            futuros=[(d,nome) for d,nome,_ in nac if d>=hoje]
-        d,nome=futuros[0]
-        return _resp("O proximo feriado nacional e %s, Danilo: %s "
-          "(faltam %d dias; hoje e %s). %s"%(nome,_fmt40(d),
-          (d-hoje).days,_fmt40(hoje),fonte),"proximo")
-    if re.search(r"\b(quais|lista|todos|calendario)\b[^.?!]*\bferiados?\b|\bferiados?\b[^.?!]*\b(de|em|do ano)\b",n) or n.strip(" ?.!") in ("feriados","feriado"):
-        linhas=["Feriados nacionais de %d, Danilo (10):"%ano]
-        linhas+=["- %s: %s"%(_fmt40(d),nome) for d,nome,_ in nac]
-        linhas.append("Ponto facultativo federal (nao e feriado nacional): "
-          +"; ".join("%s %s"%(_fmt40(d),nome) for d,nome,_ in fac)+".")
-        linhas.append(fonte)
-        return _resp("\n".join(linhas),"lista")
-    return None
 
 # --- bloco42: porcentagem e juros na rota viva ---
 # Formula valor futuro da Calculadora do Cidadao do BCB
@@ -7586,95 +7080,6 @@ def _diag42_update(**kw):
         with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
         os.replace(tmp,p)
     except Exception: pass
-def _num42(tok):
-    from decimal import Decimal
-    t=tok.strip().replace("r$","").strip()
-    if "," in t: t=t.replace(".","").replace(",",".")
-    return Decimal(t)
-def _fmt42(v,casas=2):
-    from decimal import Decimal,ROUND_HALF_UP
-    q=Decimal(1).scaleb(-casas)
-    v=Decimal(v).quantize(q,rounding=ROUND_HALF_UP)
-    txt=("%.*f"%(casas,v)).replace(".",",")
-    if "," in txt: txt=txt.rstrip("0").rstrip(",")
-    return txt or "0"
-def _conceitual_porcentagem42(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    if not re.search(r"\b(o que e|o que significa|significado de|diferenca entre|qual a diferenca)\b[^.?!]*\b(juros compostos|juros simples|porcentagem|desconto)\b",n):
-        return None
-    return {"resposta":("Juros compostos sao juros sobre juros, Danilo: "
-      "a cada periodo os juros entram no saldo e rendem tambem, "
-      "pela formula valor final = capital x (1 + taxa) elevado ao "
-      "numero de periodos (metodologia da Calculadora do Cidadao "
-      "do Banco Central). Juros simples rendem so sobre o capital "
-      "inicial, sempre o mesmo valor por periodo. Porcentagem e "
-      "parte de cem: 15% de desconto em R$ 200 tira R$ 30 e o "
-      "preco fica R$ 170."),
-      "acao":"conceitual_porcentagem42","fonte":"bcb_calculadora_cidadao","aprendeu":False}
-def _porcentagem42(texto,contexto=None):
-    from decimal import Decimal
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(fotossintese|chance de chuva|vai chover|cotacao|dolar|ouro|saldo|trade|posicao|feriado|noticia|clima)\b",n):
-        return None
-    if _conceitual_porcentagem42(texto,contexto): return None
-    if not re.search(r"%|\bpor cento\b|\bdesconto\b|\baumento\b|\bjuros\b",n):
-        return None
-    fonte=("Fonte: formula da Calculadora do Cidadao do Banco "
-           "Central (valor final = capital x (1 + taxa)^periodos), "
-           "conta em Decimal.")
-    def _resp(resp,tipo):
-        _diag42_update(tipo=tipo,fonte="bcb_calculadora_cidadao",
-                       etapas="decimal_formula_bcb_valor_futuro")
-        return {"resposta":resp,"acao":"porcentagem42",
-                "fonte":"bcb_calculadora_cidadao","aprendeu":False,
-                "dados":{"tipo":tipo}}
-    NUM=r"(\d+(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)"
-    # juros: capital a X% ao mes/ano por N meses/anos
-    m=re.search(NUM+r"\s*(?:reais|r\$)?\b[^.?!]*?"+NUM+r"\s*(?:%|por cento)\s*(?:ao|a|por)\s*(mes|ano)\b[^.?!]*?\b(?:por|em|durante)\s*"+NUM+r"\s*(meses|mes|anos|ano)\b",n)
-    if m and re.search(r"\b(juros|rende|render|vira|invest|aplica|emprest|deve|divida|quanto)\b",n):
-        cap=_num42(m.group(1)); taxa=_num42(m.group(2))/100
-        per_taxa=m.group(3); prazo=_num42(m.group(4)); per_prazo=m.group(5)
-        periodos=prazo
-        if per_taxa=="mes" and per_prazo.startswith("ano"): periodos=prazo*12
-        if per_taxa=="ano" and per_prazo.startswith("mes"): periodos=prazo/12
-        simples="simples" in n
-        if simples: final=cap*(1+taxa*periodos)
-        else: final=cap*((1+taxa)**int(periodos) if periodos==int(periodos)
-                         else (1+taxa)**periodos)
-        juros=final-cap
-        tipo="juros_simples" if simples else "juros_compostos"
-        return _resp("R$ %s a %s%% ao %s por %s %s vira R$ %s, Danilo "
-          "(juros de R$ %s, %s). %s"%(_fmt42(cap),_fmt42(_num42(m.group(2))),
-          per_taxa,_fmt42(prazo),per_prazo,_fmt42(final),_fmt42(juros),
-          "juros simples, so sobre o capital" if simples else
-          "juros compostos, juros sobre juros",fonte),tipo)
-    # parte: X e quantos % de Y
-    m=re.search(NUM+r"\s*(?:reais)?\s+(?:e|eh|representa)\s+quantos?\s*(?:%|por cento)\s+de\s+"+NUM,n)
-    if m:
-        parte=_num42(m.group(1)); todo=_num42(m.group(2))
-        if todo==0:
-            return _resp("Nao da pra tirar porcentagem de zero, Danilo: "
-              "o todo nao pode ser 0.","parte_zero")
-        return _resp("%s e %s%% de %s, Danilo (%s / %s x 100)."%(
-          _fmt42(parte),_fmt42(parte/todo*100,4),_fmt42(todo),
-          _fmt42(parte),_fmt42(todo)),"parte")
-    # desconto / aumento: X% em valor | valor com X% | valor com aumento de X%
-    m=re.search(NUM+r"\s*(?:%|por cento)\s+de\s+(desconto|aumento)\s+(?:em|sobre|num|numa|de)\s*(?:r\$\s*)?"+NUM,n)
-    if m: pct=_num42(m.group(1)); tipo=m.group(2); valor=_num42(m.group(3))
-    else:
-        m=re.search(NUM+r"\s*(?:reais|r\$)?\b[^.?!]*?"+NUM+r"\s*(?:%|por cento)\s+de\s+(desconto|aumento)",n) \
-          or re.search(NUM+r"\s*(?:reais|r\$)?\b[^.?!]*?\b(desconto|aumento)\s+de\s+"+NUM+r"\s*(?:%|por cento)",n)
-        if not m: return None
-        if m.group(3) in ("desconto","aumento"):
-            valor=_num42(m.group(1)); pct=_num42(m.group(2)); tipo=m.group(3)
-        else:
-            valor=_num42(m.group(1)); tipo=m.group(2); pct=_num42(m.group(3))
-    delta=valor*pct/100
-    final=valor-delta if tipo=="desconto" else valor+delta
-    return _resp("R$ %s com %s%% de %s fica R$ %s, Danilo "
-      "(%s de R$ %s)."%(_fmt42(valor),_fmt42(pct),tipo,_fmt42(final),
-      "tira" if tipo=="desconto" else "soma",_fmt42(delta)),tipo)
-    return None
 
 # --- bloco43: financiamento prestacoes fixas na rota viva ---
 # Financiamento com prestacoes fixas da Calculadora do Cidadao
@@ -7705,86 +7110,6 @@ def _diag43_update(**kw):
         with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
         os.replace(tmp,p)
     except Exception: pass
-def _conceitual_financiamento43(texto,contexto=None):
-    # Correcao bloco43 (falha viva): "O que significa Price e SAC?"
-    # voltou so Price. Dono conceitual unico, antes da ficha/LLM e
-    # com os DOIS sistemas nas primeiras frases. Fontes oficiais:
-    # CAIXA, SAC amortizacao constante/prestacoes decrescentes e
-    # Price prestacoes fixas (https://caixanoticias.caixa.gov.br/Paginas/Not%C3%ADcias/2026/02-FEVEREIRO/SAC-ou-Price-entenda-as-diferen%C3%A7as-entre-os-sistemas-de-amortiza%C3%A7%C3%A3o-e-fa%C3%A7a-a-melhor-escolha.aspx);
-    # BCB Nota Tecnica 56/2025, Price prestacao nominal constante e
-    # SAC prestacoes decrescentes por definicao
-    # (https://www.bcb.gov.br/content/publicacoes/notastecnicas/NT_56_202510.pdf).
-    n=_sem_acento(texto or "")
-    _tema=bool(re.search(r"\b(tabela price|price|sac|sistema de amortizacao constante|amortizacao constante|prestacao fixa)\b",n))
-    _pergunta=bool(re.search(
-      r"\b(o que e|o que significa|significado de|diferenca entre|"
-      r"qual a diferenca|qual e a diferenca|me explica|explica|"
-      r"como funciona|compara|comparacao|price\s*(e|x|ou|versus|vs)\s*sac|"
-      r"sac\s*(e|x|ou|versus|vs)\s*(tabela\s*)?price)\b",n))
-    if not (_tema and _pergunta):
-        return None
-    _diag43_update(tipo="conceitual_price_sac",
-                   fonte="caixa_bcb_price_sac",
-                   etapas="price_prestacao_fixa_sac_amortizacao_constante_antes_ficha")
-    return {"resposta":(
-      "Price, Danilo: a prestacao e fixa todo mes; no comeco a "
-      "maior parte e juros e pouca amortizacao, e com o tempo os "
-      "juros caem e a amortizacao cresce, sem mudar o valor da "
-      "prestacao. SAC e o Sistema de Amortizacao Constante: a "
-      "amortizacao e fixa todo mes, os juros caem com o saldo "
-      "devedor e a prestacao comeca maior e diminui mes a mes. "
-      "Resumindo: Price fixa a prestacao; SAC fixa a amortizacao. "
-      "Seguro, tarifas, impostos e correcao do contrato podem "
-      "mexer no valor final e entram no CET. Fontes: CAIXA e "
-      "Banco Central."),
-      "acao":"conceitual_financiamento43",
-      "fonte":"caixa_bcb_price_sac","aprendeu":False,"final":True}
-def _financiamento43(texto,contexto=None):
-    from decimal import Decimal
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(fotossintese|chance de chuva|vai chover|cotacao|dolar|ouro|saldo|trade|posicao|feriado|noticia|clima|desconto)\b",n):
-        return None
-    if _conceitual_financiamento43(texto,contexto): return None
-    if not re.search(r"\b(financiar|financiamento|parcela|prestacao|parcelado|emprestimo)\b",n):
-        return None
-    NUM=r"(\d+(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)"
-    # valor ... em N parcelas/meses/anos ... X% ao mes/ano (ordens variadas)
-    mv=re.search(r"\b(?:financiar|financiamento de|emprestimo de|valor de|bem de|custa|preco de)\s*(?:r\$\s*)?"+NUM+r"\s*(mil)?\b",n) or re.search(NUM+r"\s*(mil)?\s*(?:reais)?\b[^.?!]*\b(?:financiar|parcela|prestacao)",n)
-    mp=re.search(r"\b(?:em|por|de)\s*"+NUM+r"\s*(parcelas|prestacoes|meses|mes|anos|ano)\b",n)
-    mt=re.search(NUM+r"\s*(?:%|por cento)\s*(?:ao|a|por)\s*(mes|ano)\b",n)
-    if not (mv and mp): return None
-    valor=_num42(mv.group(1))*(1000 if mv.group(2) else 1)
-    nper=int(_num42(mp.group(1)))
-    if mp.group(2).startswith("ano"): nper*=12
-    if valor<=0 or nper<=0: return None
-    entrada=Decimal(0)
-    me=re.search(r"\bentrada\s*(?:de\s*)?(?:r\$\s*)?"+NUM+r"\s*(mil)?\b",n)
-    if me: entrada=_num42(me.group(1))*(1000 if me.group(2) else 1)
-    financiado=valor-entrada
-    if financiado<=0:
-        return {"resposta":"A entrada cobre o valor todo, Danilo: nao sobra nada pra financiar.","acao":"financiamento43","fonte":"bcb_calculadora_cidadao","aprendeu":False}
-    if mt:
-        taxa=_num42(mt.group(1))/100
-        if mt.group(2)=="ano": taxa=(1+taxa)**(Decimal(1)/12)-1
-    elif re.search(r"\bsem juros\b",n): taxa=Decimal(0)
-    else: return None
-    if taxa==0: prest=financiado/nper
-    else: prest=financiado*taxa/(1-(1+taxa)**(-nper))
-    total=prest*nper; juros=total-financiado
-    _diag43_update(tipo="prestacao_fixa",fonte="bcb_calculadora_cidadao",
-                   etapas="decimal_price_bcb_sem_entrada_no_financiado")
-    resp=("Financiando R$ %s em %d prestacoes fixas a %s%% ao mes, "
-      "a prestacao fica R$ %s, Danilo (total pago R$ %s, juros de "
-      "R$ %s%s). Fonte: financiamento com prestacoes fixas da "
-      "Calculadora do Cidadao do Banco Central (juros compostos, "
-      "capitalizacao mensal, 1a prestacao nao no ato); seguro, "
-      "tarifas e impostos do contrato entram a parte no CET."
-      %(_fmt42(financiado),nper,_fmt42(taxa*100,4),_fmt42(prest),
-        _fmt42(total),_fmt42(juros),
-        ", entrada de R$ %s fora do financiado"%_fmt42(entrada) if entrada else ""))
-    return {"resposta":resp,"acao":"financiamento43",
-            "fonte":"bcb_calculadora_cidadao","aprendeu":False,
-            "dados":{"tipo":"prestacao_fixa","prestacao":str(prest)}}
 
 # --- bloco44: combustivel etanol x gasolina na rota viva ---
 # Regra dos 70% e precos ANP: levantamento oficial Semil-SP
@@ -7815,79 +7140,76 @@ def _diag44_update(**kw):
         with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
         os.replace(tmp,p)
     except Exception: pass
-def _conceitual_combustivel44(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    if not re.search(r"\b(o que e|o que significa|me explica|explica|como funciona|regra dos 70)\b[^.?!]*\b(etanol|alcool|gasolina|combustivel|70)\b",n):
-        return None
-    if re.search(r"\b\d+[.,]\d+\b",n): return None
-    _diag44_update(tipo="conceitual_regra70",fonte="semil_sp_anp_regra70",
-                   etapas="regra70_antes_ficha_custo_km_consumo_real")
-    return {"resposta":("Regra dos 70%, Danilo: divida o preco do litro do "
-      "etanol pelo preco do litro da gasolina. Se der 0,70 ou menos, o "
-      "etanol tende a compensar; acima de 0,70, a gasolina tende a sair "
-      "mais barata por quilometro, porque o etanol rende menos por litro. "
-      "Com o consumo real do seu carro a conta fica exata: custo por km "
-      "e preco do litro dividido pelos km por litro de cada combustivel. "
-      "Fonte: levantamento oficial da Semil-SP com precos da ANP."),
-      "acao":"conceitual_combustivel44","fonte":"semil_sp_anp_regra70",
-      "aprendeu":False,"final":True}
-def _combustivel44(texto,contexto=None):
-    from decimal import Decimal
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(fotossintese|chance de chuva|cotacao|dolar|ouro|saldo|trade|posicao|feriado|noticia|clima|financiar|parcela|desconto)\b",n):
-        return None
-    if _conceitual_combustivel44(texto,contexto): return None
-    if not re.search(r"\b(etanol|alcool|gasolina|combustivel|abastecer|consumo do carro|km por litro|km/l)\b",n):
-        return None
-    NUM=r"(\d+(?:\.\d{3})*(?:,\d+)?|\d+(?:[.,]\d+)?)"
-    fonte=("Fonte: regra dos 70% do levantamento oficial da Semil-SP "
-           "com precos da ANP; conta em Decimal.")
-    def _resp(resp,tipo):
-        _diag44_update(tipo=tipo,fonte="semil_sp_anp_regra70",
-                       etapas="decimal_regra70_custo_km")
-        return {"resposta":resp,"acao":"combustivel44",
-                "fonte":"semil_sp_anp_regra70","aprendeu":False,
-                "dados":{"tipo":tipo}}
-    # precos: etanol/alcool X ... gasolina Y (e ordem inversa)
-    me=re.search(r"\b(?:etanol|alcool)\b[^.?!]*?(?:r\$\s*)?"+NUM,n)
-    mg=re.search(r"\bgasolina\b[^.?!]*?(?:r\$\s*)?"+NUM,n)
-    # consumo opcional: faz A km/l no etanol e B na gasolina
-    ce=re.search(NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)\s+(?:no|na|com|de)?\s*(?:etanol|alcool)\b",n) or re.search(r"\b(?:etanol|alcool)\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)",n)
-    cg=re.search(NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)\s+(?:no|na|com|de)?\s*gasolina\b",n) or re.search(r"\bgasolina\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)",n)
-    if me and mg:
-        pe=_num42(me.group(1)); pg=_num42(mg.group(1))
-        if pe<=0 or pg<=0: return None
-        rel=pe/pg*100
-        if ce and cg:
-            ke=_num42(ce.group(1)); kg=_num42(cg.group(1))
-            if ke>0 and kg>0:
-                c100e=pe/ke*100; c100g=pg/kg*100
-                vence="etanol" if c100e<c100g else ("gasolina" if c100g<c100e else "empate")
-                return _resp("Pelo consumo do seu carro, Danilo: etanol a R$ %s "
-                  "fazendo %s km/l custa R$ %s a cada 100 km; gasolina a R$ %s "
-                  "fazendo %s km/l custa R$ %s a cada 100 km. Compensa %s "
-                  "(etanol esta a %s%% do preco da gasolina). %s"%(
-                  _fmt42(pe),_fmt42(ke),_fmt42(c100e),_fmt42(pg),_fmt42(kg),
-                  _fmt42(c100g),vence,_fmt42(rel,1),fonte),"custo_km_consumo_real")
-        vence="etanol" if rel<=70 else "gasolina"
-        return _resp("Etanol a R$ %s e gasolina a R$ %s, Danilo: o etanol "
-          "esta a %s%% do preco da gasolina (%s / %s). Pela regra dos 70%%, "
-          "compensa %s. Se me passar quantos km/l seu carro faz em cada um, "
-          "eu faco a conta exata pelo custo por km. %s"%(
-          _fmt42(pe),_fmt42(pg),_fmt42(rel,1),_fmt42(pe),_fmt42(pg),vence,fonte),
-          "regra70_precos")
-    # custo de viagem: X km, carro faz Y km/l, litro Z
-    mv=re.search(NUM+r"\s*km\b[^.?!]*?"+NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)[^.?!]*?(?:r\$\s*)?"+NUM,n)
-    if mv and re.search(r"\b(viagem|gastar|custa|custo|litros?)\b",n):
-        dist=_num42(mv.group(1)); kml=_num42(mv.group(2)); preco=_num42(mv.group(3))
-        if dist>0 and kml>0 and preco>0:
-            litros=dist/kml; custo=litros*preco
-            return _resp("Viagem de %s km fazendo %s km/l, Danilo: gasta "
-              "%s litros e, a R$ %s o litro, custa R$ %s de combustivel. %s"%(
-              _fmt42(dist),_fmt42(kml),_fmt42(litros,1),_fmt42(preco),
-              _fmt42(custo),fonte),"custo_viagem")
-    return None
 
+
+
+def _dono3144_rota(t, contexto=None, com_rede=True):
+    """Donos 31-44 no processo Rust (Danilo 02/01 10:27-10:31).
+    Offline: resposta completa do binário, fonte=rust. Rede
+    33/36/37/38: decisão do Rust, Python só IO fino HTTPS.
+    None = não é dono 31-44; rota normal segue."""
+    _zl=_linguistica()
+    _fn=getattr(_zl,"dono3144_rust",None) if _zl else None
+    if _fn is None:
+        return None
+    try:
+        _ant=_anterior32(contexto)
+    except Exception:
+        _ant=""
+    try:
+        _agora=_agora_sp().strftime("%Y-%m-%dT%H:%M:%S")
+    except Exception:
+        _agora=""
+    try:
+        _r=_fn(t, contexto, anterior=_ant, agora_iso=_agora)
+    except Exception:
+        return None
+    if not _r:
+        return None
+    _dono=_r.get("dono"); _tipo=_r.get("tipo")
+    # diag por bloco no /prova, fonte=rust
+    try:
+        _diag_map={"conversao39":_diag39_update,"datas40":_diag40_update,
+          "feriados41":_diag41_update,"porcentagem42":_diag42_update,
+          "financiamento43":_diag43_update,"combustivel44":_diag44_update}
+        if _dono in _diag_map:
+            _kw=dict(tipo=_tipo,fonte=_r.get("fonte_resposta"),
+                     etapas="rust_dono3144_fonte_rust")
+            if _dono=="feriados41":
+                _m=re.search(r"\b(20\d{2})\b",t or "")
+                _kw["ano"]=int(_m.group(1)) if _m else _agora_sp().year
+            if _dono=="conversao39":
+                _kw=dict(de=None,para=None,fonte="nist_sp811",
+                         etapas="rust_dono3144_fonte_rust")
+            _diag_map[_dono](**_kw)
+    except Exception:
+        pass
+    if _r.get("resposta"):
+        return {"resposta":_r["resposta"],"acao":_r.get("acao") or _dono,
+          "fonte":_r.get("fonte_resposta") or _dono,"aprendeu":False,
+          "final":True,"falar":True,"stream_frases":True,
+          "falar_texto":_r["resposta"],
+          "interpretacao":{"intencao":_dono,
+            "fonte_entendimento":"rust_dono3144"},
+          "dados":{"rust_dono":{"dono":_dono,"tipo":_tipo,"fonte":"rust"}}}
+    if _r.get("rede"):
+        _io=None
+        if _dono=="cotacao36":
+            _io=_cotacao36(t, contexto, com_rede=com_rede)
+        elif _dono=="local37":
+            _io=_local37(t, contexto, com_rede=com_rede)
+        elif _dono=="noticia38":
+            _io=_noticia38(t, contexto, com_rede=com_rede)
+        elif _dono=="clima33" and com_rede:
+            _io=_clima33(t, contexto)
+        if _io is not None:
+            _io=dict(_io)
+            _io["interpretacao"]={"intencao":_dono,
+              "fonte_entendimento":"rust_decisao_python_io"}
+            _io.setdefault("dados",{})["rust_dono"]={
+              "dono":_dono,"tipo":_tipo,"fonte":"rust_decisao"}
+            return _io
+    return None
 
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
@@ -7902,7 +7224,7 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     if _zl is not None:
         # contexto CHEGA aqui (antes: NameError contexto/iid derrubava
         # toda rota deterministica e a continuacao nunca respondia)
-        _cont = _resposta_continuacao32(t, contexto)  # bloco32 dono unico
+        _cont = _dono3144_rota(t, contexto, com_rede=com_rede)
         if _cont is not None:
             if interaction_id:
                 _cont["interaction_id"] = interaction_id
@@ -7920,75 +7242,9 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
             # clima/calculadora/busca nao capturam (v186 repetia
             # previsao e puxava memoria antiga).
             return None
-    _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
-    if _func34_v108 is not None:
-        return _func34_v108
-    _conc44v=_conceitual_combustivel44(t, contexto)  # bloco44 conceitual antes combustivel
-    if _conc44v is not None:
-        return _conc44v
-    _comb44v=_combustivel44(t, contexto)  # bloco44 combustivel antes externo
-    if _comb44v is not None:
-        _comb44v=dict(_comb44v); _comb44v["interpretacao"]={"intencao":"combustivel","fonte_entendimento":"combustivel44_antes_externo"}; return _comb44v
-    _conc43v=_conceitual_financiamento43(t, contexto)  # bloco43 conceitual antes financiamento
-    if _conc43v is not None:
-        return _conc43v
-    _fin43v=_financiamento43(t, contexto)  # bloco43 financiamento antes porcentagem/externo
-    if _fin43v is not None:
-        _fin43v=dict(_fin43v); _fin43v["interpretacao"]={"intencao":"financiamento","fonte_entendimento":"financiamento43_antes_externo"}; return _fin43v
-    _conc42v=_conceitual_porcentagem42(t, contexto)  # bloco42 conceitual antes porcentagem
-    if _conc42v is not None:
-        return _conc42v
-    _pct42v=_porcentagem42(t, contexto)  # bloco42 porcentagem/juros antes externo
-    if _pct42v is not None:
-        _pct42v=dict(_pct42v); _pct42v["interpretacao"]={"intencao":"porcentagem","fonte_entendimento":"porcentagem42_antes_externo"}; return _pct42v
-    _conc41v=_conceitual_feriados41(t, contexto)  # bloco41 conceitual antes feriados
-    if _conc41v is not None:
-        return _conc41v
-    _fer41v=_feriados41(t, contexto)  # bloco41 feriados antes datas/externo
-    if _fer41v is not None:
-        _fer41v=dict(_fer41v); _fer41v["interpretacao"]={"intencao":"feriados","fonte_entendimento":"feriados41_antes_externo"}; return _fer41v
-    _conc40v=_conceitual_datas40(t, contexto)  # bloco40 conceitual antes datas
-    if _conc40v is not None:
-        return _conc40v
-    _dat40v=_datas40(t, contexto)  # bloco40 datas antes externo
-    if _dat40v is not None:
-        _dat40v=dict(_dat40v); _dat40v["interpretacao"]={"intencao":"datas","fonte_entendimento":"datas40_antes_externo"}; return _dat40v
-    _rel34_v108=_relogio34(t, contexto)  # bloco34 antes externo
-    if _rel34_v108 is not None:
-        _rel34_v108=dict(_rel34_v108)
-        _rel34_v108["interpretacao"]={"intencao":"relogio",
-            "fonte_entendimento":"relogio34_antes_externo"}
-        return _rel34_v108
-    _conc35v=_conceitual_chuva35(t, contexto)  # correcao35 antes clima/calculadora
-    if _conc35v is not None:
-        return _conc35v
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
         return _conc
-    _calc35=_calculadora35(t, contexto)  # bloco35 antes externo
-    if _calc35 is not None:
-        _calc35=dict(_calc35); _calc35["interpretacao"]={"intencao":"calculadora","fonte_entendimento":"calculadora35_antes_externo"}; return _calc35
-    _cot36=_cotacao36(t, contexto, com_rede=com_rede)  # bloco36 antes externo
-    if _cot36 is not None:
-        _cot36=dict(_cot36); _cot36["interpretacao"]={"intencao":"cotacao","fonte_entendimento":"cotacao36_antes_externo"}; return _cot36
-    _conc37=_conceitual_local37(t, contexto)  # correcao37 conceitual antes local
-    if _conc37 is not None:
-        return _conc37
-    _loc37=_local37(t, contexto, com_rede=com_rede)  # bloco37 servico local antes externo
-    if _loc37 is not None:
-        _loc37=dict(_loc37); _loc37["interpretacao"]={"intencao":"busca_local","fonte_entendimento":"local37_antes_externo"}; return _loc37
-    _conc38=_conceitual_noticia38(t, contexto)  # bloco38 conceitual antes noticia
-    if _conc38 is not None:
-        return _conc38
-    _not38=_noticia38(t, contexto, com_rede=com_rede)  # bloco38 noticia antes externo
-    if _not38 is not None:
-        _not38=dict(_not38); _not38["interpretacao"]={"intencao":"noticia","fonte_entendimento":"noticia38_antes_externo"}; return _not38
-    _conc39v=_conceitual_conversao39(t, contexto)  # bloco39 conceitual antes conversao
-    if _conc39v is not None:
-        return _conc39v
-    _conv39=_conversao39(t, contexto)  # bloco39 conversao unidades antes externo
-    if _conv39 is not None:
-        _conv39=dict(_conv39); _conv39["interpretacao"]={"intencao":"conversao","fonte_entendimento":"conversao39_antes_externo"}; return _conv39
     if not com_rede:
         return None
     n = _sem_acento(t)
@@ -8016,16 +7272,6 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
         return None
     if _conhecimento_geral(t):
         return None  # conceitual nunca vira clima atual
-    # bloco33 correcao2: dono clima33 antes do fallback externo
-    # (frase completa "depois de amanha... tempo em Ipatinga"
-    # caia no formato decimal sem data).
-    _cl33_v108=_clima33(t, contexto)
-    if _cl33_v108 is not None:
-        _cl33_v108=dict(_cl33_v108)
-        _cl33_v108["interpretacao"]={"intencao":"clima",
-            "fonte_entendimento":"clima33_antes_fallback"}
-        _cl33_v108.setdefault("aprendeu",False)
-        return _cl33_v108
     try:
         from agentes import zeus_clima as _zc
     except Exception:
@@ -8562,7 +7808,7 @@ def _executar_passo_v83(ferramenta, t, ent, interp, spotify_comando=None,
     if ferramenta == "trade":
         return _trade_acao(t)
     if ferramenta == "hora" and _horario_funcionamento34(t):
-        return _funcionamento34(t)
+        return _dono3144_rota(t)
     if ferramenta == "hora":
         return {"resposta": _agora_sp().strftime("Agora são %H:%M de %d/%m/%Y."),
                 "acao": "relogio", "fonte": "relogio"}
@@ -9553,8 +8799,9 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
 
 
 def _calculadora_acao(texto):
-    """Bloco35: dono unico _calculadora35, sem modulo externo."""
-    return _calculadora35(texto)
+    """Bloco35: calculadora no processo Rust."""
+    _r=_dono3144_rota(texto)
+    return _r if _r and (_r.get("dados") or {}).get("rust_dono",{}).get("dono")=="calculadora35" else None
 
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
@@ -9923,6 +9170,20 @@ def _diag_linguistica_rust():
         return {"erro": type(e).__name__}
 
 
+def _prova_donos3144():
+    # prova viva: amostra offline respondida pelo binario Rust
+    try:
+        _zl=_linguistica()
+        _r=_zl.dono3144_rust(
+            "etanol a 4,09 e gasolina a 6,41 qual compensa?",
+            agora_iso=_agora_sp().strftime("%Y-%m-%dT%H:%M:%S"))
+        return {"fonte":"rust" if _r and _r.get("resposta") else "python",
+                "amostra_dono":(_r or {}).get("dono"),
+                "amostra_tipo":(_r or {}).get("tipo"),
+                "diag":_zl.diag3144()}
+    except Exception as e:
+        return {"fonte":"python","erro":type(e).__name__}
+
 _ROTA_TRACE=[]
 _FILA_DIAG20 = {}  # bloco20: ultima execucao fila (sem device_id cru)
 _FILA_LINHAGEM27 = []  # bloco27: contagens por etapa, sem nome cru
@@ -10000,7 +9261,7 @@ def prova_servidor_v154():
                  # passava como publicado (lista qual/nome viva).
                  "zeus_linguistica_rust.py": _sha16_modulo(
                      "zeus_linguistica_rust")},
-             "linguistica_rust_diag": _diag_linguistica_rust(),
+             "linguistica_rust_diag": _diag_linguistica_rust(), "rust_donos3144": _prova_donos3144(),
              "rota_trace": list(_ROTA_TRACE),
              "fila_diag20": dict(_FILA_DIAG20),
              "fila_linhagem27": list(_FILA_LINHAGEM27),
@@ -10085,20 +9346,12 @@ _CIDADES33=("ipatinga","timoteo","coronel fabriciano","santana do paraiso",
 # NWS oficial: PoP = probabilidade de precipitacao mensuravel num
 # ponto, no periodo da previsao; nao e fracao do dia nem intensidade.
 # https://www.weather.gov/lmk/pops
-def _conceitual_chuva35(texto,contexto=None):
-    n=_sem_acento(texto or "")
-    m=re.search(r"(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?(?:chance|probabilidade)?\s*(?:de\s+)?(?:chuva|chover)",n)
-    if not m: return None
-    if not re.search(r"\b(significa|quer dizer|o que e|o que significa|como funciona|do dia|dia todo|duracao|tempo todo)\b",n): return None
-    pct=m.group(1).replace(".",",")
-    return {"resposta":("%s%% de chance de chuva, Danilo, e a probabilidade de chover de forma mensuravel num ponto da area, dentro do periodo da previsao. Nao significa chover %s%% do dia, nem diz a forca da chuva: pode ser uma pancada curta, chover perto e nao em voce, ou nem chover. Fonte: National Weather Service."%(pct,pct)),"acao":"conceitual_chuva35","fonte":"conceitual_chuva35","aprendeu":False,"final":True}
 
 def _clima33(texto,contexto=None,payload_fn=None,agora=None):
     # Correcao bloco33 (falha viva): "depois de amanha" follow-up
     # caia no fallback sem data/formato decimal. Dono unico tambem
     # nas variantes curtas e com a ultima resposta guardada como
     # contexto, sempre mesmo formato rotulo (dia, dd/mm) + fonte.
-    if _conceitual_chuva35(texto,contexto): return None  # correcao35 conceitual nao e previsao
     n=_sem_acento(texto or "").strip()
     n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
     ctx=contexto if isinstance(contexto,dict) else {}
@@ -10194,74 +9447,6 @@ def _horario_funcionamento34(texto):
     # funcionamento (busca local), nunca relogio/Natal do externo.
     n=_sem_acento(texto or "")
     return bool(re.search(r"\b(que horas (abre|fecha|comeca|termina)|horario de (funcionamento|atendimento|abertura|fechamento)|hora extra|data de (vencimento|validade|nascimento|entrega))\b",n))
-def _funcionamento34(texto,contexto=None):
-    # correcao2 bloco34: horario de funcionamento e do lugar/servico
-    # (schema.org OpeningHoursSpecification: opens/closes/dayOfWeek),
-    # nunca hora atual/Natal. Dono ANTES de relogio/calculadora/externo
-    # na rota viva e no v108; generico sem nome/cidade = clarifica,
-    # nao inventa horario. https://www.schema.org/OpeningHoursSpecification
-    if not _horario_funcionamento34(texto):
-        return None
-    n=_sem_acento(texto or "")
-    if re.search(r"\b(hora extra|data de (vencimento|validade|nascimento|entrega))\b",n):
-        return None
-    m=re.search(r"(?:que horas|horario de (?:funcionamento|atendimento|abertura|fechamento))\s+(?:abre|fecha|comeca|termina)?\s*(?:a|o|as|os)?\s*(.+?)\s*\??$",n)
-    lugar=(m.group(1).strip(" ?,.") if m else "")
-    generico=not lugar or lugar in ("farmacia","drogaria","mercado","loja","posto","banco","padaria","restaurante","a farmacia","o mercado")
-    if generico:
-        resp=("Isso e horario de funcionamento, Danilo, nao a hora de agora. "
-              "Qual farmacia e em qual bairro ou cidade? Me fala o nome "
-              "que eu confiro o horario na fonte, sem inventar.")
-        if "farmacia" not in n and "drogaria" not in n:
-            resp=("Isso e horario de funcionamento, Danilo, nao a hora de agora. "
-                  "Qual lugar e em qual bairro ou cidade? Me fala o nome "
-                  "que eu confiro o horario na fonte, sem inventar.")
-    else:
-        resp=("Isso e horario de funcionamento de %s, Danilo, nao a hora "
-              "de agora. Nao confirmei opens/closes desse lugar numa "
-              "fonte agora, entao nao vou inventar horario. Me fala a "
-              "cidade/bairro exato que eu confiro na fonte."%lugar)
-    return {"resposta":resp,"acao":"funcionamento34","fonte":"funcionamento34",
-        "aprendeu":False,"final":True,"falar":True,"stream_frases":True,
-        "falar_texto":resp,"dados":{"funcionamento34":{"lugar":lugar or None,
-        "generico":generico,"schema":"OpeningHoursSpecification"}}}
-def _relogio34(texto,contexto=None,agora=None):
-    n=_sem_acento(texto or "").strip()
-    n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
-    if re.search(r"\b(hora extra|horario de (funcionamento|atendimento|abertura|fechamento)|que horas (abre|fecha|comeca|termina)|data de (vencimento|validade|nascimento|entrega)|prazo|tempo (de resposta|vai chover|hoje|amanha)|clima|chuva|temperatura)\b",n):
-        return None
-    ctx=contexto if isinstance(contexto,dict) else {}
-    hist=" ".join(str(x.get("texto") or x.get("resposta") or x.get("content") or x.get("conteudo") or x.get("mensagem") or "") for x in (ctx.get("ultimas") or ctx.get("historico") or ctx.get("mensagens") or ctx.get("conversa") or []) if isinstance(x,dict))
-    hn=_sem_acento(hist+" "+str((globals().get("_ULTIMA_RESPOSTA32") or {}).get("texto") or ""))
-    ctx_data=bool(re.search(r"relogio34|america/sao_paulo|que dia|data de hoje|hoje e (segunda|terca|quarta|quinta|sexta|sabado|domingo)",hn))
-    m=re.search(r"\bdaqui a (\d{1,3}) dias?\b",n)
-    curto=re.fullmatch(r"(e\s+)?(amanha|depois de amanha|depois|no dia seguinte)(\s*,?\s*(que dia( cai| e)?|cai que dia|qual (e )?a data))?\s*\??",n)
-    quer_hora=bool(re.search(r"\b(que horas( sao| e)?|hora agora|horas agora|me fala a hora|qual (e )?a hora|relogio)\b",n))
-    quer_data=bool(m or re.search(r"\b(que dia( e| cai)?( hoje| amanha| depois de amanha)?|qual (e )?a data( de)?( hoje| amanha| depois de amanha)?|data de (hoje|amanha|depois de amanha)|hoje e que dia|amanha e que dia|dia da semana)\b",n) or (curto and ctx_data))
-    if not (quer_hora or quer_data):
-        return None
-    agora=agora or _agora_sp()
-    off=int(m.group(1)) if m else (2 if "depois de amanha" in n or (curto and curto.group(2)=="depois de amanha") else 1 if "amanha" in n or (curto and curto.group(2) in ("amanha","depois","no dia seguinte")) else 0)
-    import datetime as _dt34
-    alvo=agora.date()+_dt34.timedelta(days=off)
-    dias=("segunda-feira","terca-feira","quarta-feira","quinta-feira","sexta-feira","sabado","domingo")
-    rotulo=("hoje","amanha","depois de amanha")[off] if off<3 else "daqui a %d dias"%off
-    data_txt="%s, %02d/%02d/%04d"%(dias[alvo.weekday()],alvo.day,alvo.month,alvo.year)
-    if quer_hora and off==0 and not quer_data:
-        resp="Agora sao %s de %s, Danilo (America/Sao_Paulo)."%(
-            agora.strftime("%H:%M"),data_txt)
-    elif quer_hora and off==0:
-        resp="Agora sao %s; hoje e %s, Danilo (America/Sao_Paulo)."%(
-            agora.strftime("%H:%M"),data_txt)
-    else:
-        resp="%s e %s, Danilo (America/Sao_Paulo)."%(
-            rotulo.capitalize(),data_txt)
-    return {"resposta":resp,"acao":"relogio34","fonte":"relogio34",
-        "aprendeu":False,"final":True,"falar":True,"stream_frases":True,
-        "falar_texto":resp,
-        "dados":{"relogio34":{"timezone":"America/Sao_Paulo",
-        "data":alvo.isoformat(),"offset":off,
-        "hora":agora.strftime("%H:%M") if off==0 else None}}}
 
 def _v156_clima(texto):
     iris = _v156_import("zeus_v156_iris")
@@ -13332,75 +12517,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cache16=_resposta_cache_anuncio31(t)  # correcao16 antes dedup/dono
     if _cache16 is not None:
         return _cache16
-    _cont32=_resposta_continuacao32(t, contexto)  # bloco32 rota viva
-    if _cont32 is not None:
-        return _cont32
-    _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
-    if _func34 is not None:
-        return _func34
-    _conc44=_conceitual_combustivel44(t, contexto)  # bloco44 conceitual antes combustivel
-    if _conc44 is not None:
-        return _conc44
-    _comb44=_combustivel44(t, contexto)  # bloco44 combustivel rota viva
-    if _comb44 is not None:
-        return _comb44
-    _conc43=_conceitual_financiamento43(t, contexto)  # bloco43 conceitual antes financiamento
-    if _conc43 is not None:
-        return _conc43
-    _fin43=_financiamento43(t, contexto)  # bloco43 financiamento rota viva
-    if _fin43 is not None:
-        return _fin43
-    _conc42=_conceitual_porcentagem42(t, contexto)  # bloco42 conceitual antes porcentagem
-    if _conc42 is not None:
-        return _conc42
-    _pct42=_porcentagem42(t, contexto)  # bloco42 porcentagem/juros rota viva
-    if _pct42 is not None:
-        return _pct42
-    _conc41=_conceitual_feriados41(t, contexto)  # bloco41 conceitual antes feriados
-    if _conc41 is not None:
-        return _conc41
-    _fer41=_feriados41(t, contexto)  # bloco41 feriados nacionais rota viva
-    if _fer41 is not None:
-        return _fer41
-    _conc40=_conceitual_datas40(t, contexto)  # bloco40 conceitual antes datas/relogio
-    if _conc40 is not None:
-        return _conc40
-    _dat40=_datas40(t, contexto)  # bloco40 datas explicitas antes relogio34
-    if _dat40 is not None:
-        return _dat40
-    _rel34=_relogio34(t, contexto)  # bloco34 relogio/data fuso certo
-    if _rel34 is not None:
-        return _rel34
-    _conc35=_conceitual_chuva35(t, contexto)  # correcao35 antes clima/calculadora
-    if _conc35 is not None:
-        return _conc35
-    _conc39=_conceitual_conversao39(t, contexto)  # correcao39 conceitual antes conversao/clima
-    if _conc39 is not None:
-        return _conc39
-    _conv39v=_conversao39(t, contexto)  # correcao39 conversao explicita antes clima33
-    if _conv39v is not None:
-        return _conv39v
-    _cl33=_clima33(t, contexto)  # bloco33 clima data certa
-    if _cl33 is not None:
-        return _cl33
-    _calc35v=_calculadora35(t, contexto)  # bloco35 calculadora rota viva
-    if _calc35v is not None:
-        return _calc35v
-    _cot36v=_cotacao36(t, contexto)  # bloco36 cotacao dolar/ouro rota viva
-    if _cot36v is not None:
-        return _cot36v
-    _conc37v=_conceitual_local37(t, contexto)  # correcao37 conceitual antes local
-    if _conc37v is not None:
-        return _conc37v
-    _loc37v=_local37(t, contexto)  # bloco37 chaveiro/guincho rota viva
-    if _loc37v is not None:
-        return _loc37v
-    _conc38v=_conceitual_noticia38(t, contexto)  # bloco38 conceitual antes noticia
-    if _conc38v is not None:
-        return _conc38v
-    _not38v=_noticia38(t, contexto)  # bloco38 noticia manchete data fonte link
-    if _not38v is not None:
-        return _not38v
+    _d3144=_dono3144_rota(t, contexto)  # donos31-44 Rust, fonte=rust
+    if _d3144 is not None:
+        return _d3144
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
@@ -14354,7 +13473,7 @@ def _ficha_antes_pesquisa(texto):
     fluxo normal (pesquisa inclusa) segue na mesma fala."""
     # Correcao bloco43: conceitual Price/SAC tem dono deterministico
     # antes de ficha/memoria/LLM; ficha velha so Price nao vence.
-    _conc43_ficha=_conceitual_financiamento43(texto)
+    _conc43_ficha=_dono3144_rota(texto)  # conceitual43 no Rust
     if _conc43_ficha is not None:
         return _conc43_ficha
     _ord="normal"

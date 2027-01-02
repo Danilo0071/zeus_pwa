@@ -31,10 +31,9 @@ import time
 import os
 import subprocess
 
-try:
-    from agentes import zeus_linguistica as _py
-except Exception:  # host roda com agentes/ no sys.path
-    import zeus_linguistica as _py
+# Bloco1 (Danilo 02/01 10:31 sequencial): zeus_linguistica.py
+# EXCLUIDO da rota. Linguistica e do binario Rust; sem binario,
+# devolve vazio/None e a rota normal segue (sem Python escondido).
 
 _TIMEOUT_S = 0.5
 _TIMEOUT_DONO_S = 1.5  # bloco5: dono/lista nao cai no fallback por spawn lento
@@ -76,52 +75,41 @@ def fonte(texto):
 
 
 def decompor(texto, contexto=None):
-    """Python como base (contexto/referencias resolvidas/regras) e
-    Rust mandando nos campos da troca 1 quando responde. Campo que
-    o Rust nao tem nao apaga o do Python."""
-    d = dict(_py.decompor(texto, contexto))
+    """So Rust (bloco1): campos do binario + estado do bloco2.
+    Sem binario: dict minimo honesto, fonte_linguistica=ausente."""
     r = _rust(texto)
     if not r:
-        d["fonte_linguistica"] = "python"
-        return d
-    if r.get("intencoes"):
-        # uniao na ordem do Rust + o que so o Python viu (multi)
-        d["intencoes"] = list(r["intencoes"]) + [
-            i for i in d.get("intencoes", []) if i not in r["intencoes"]]
-        d["multi"] = len(d["intencoes"]) >= 2
-    if r.get("sequencia"):
-        d["sequencia"] = list(r["sequencia"])
-    if r.get("continuacao"):
-        d["continuacao"] = r["continuacao"]
-    if r.get("correcao") and not d.get("correcao"):
-        d["correcao"] = (texto or "").strip()[:90]
-    if r.get("pagar_apagar"):
-        d["pagar_apagar"] = r["pagar_apagar"]
-    if r.get("recuperar"):
-        d["recuperar"] = True
-    if r.get("referencias"):
-        d["referencias"] = sorted(set(d.get("referencias", []))
-                                   | set(r["referencias"]))
-    d["intencao_rust"] = r.get("intencao", "")
-    d["pragmatica"] = r.get("pragmatica", {})
-    d["fonte_linguistica"] = "rust"
+        return {"intencoes": [], "sequencia": [], "continuacao": "",
+                "correcao": "", "pagar_apagar": "", "recuperar": False,
+                "referencias": [], "multi": False,
+                "fonte_linguistica": "ausente"}
+    d = {"intencoes": list(r.get("intencoes") or []),
+         "sequencia": list(r.get("sequencia") or []),
+         "continuacao": r.get("continuacao") or "",
+         "correcao": (texto or "").strip()[:90] if r.get("correcao") else "",
+         "pagar_apagar": r.get("pagar_apagar") or "",
+         "recuperar": bool(r.get("recuperar")),
+         "referencias": sorted(set(r.get("referencias") or [])),
+         "intencao_rust": r.get("intencao", ""),
+         "pragmatica": r.get("pragmatica", {}),
+         "fonte_linguistica": "rust"}
+    d["multi"] = len(d["intencoes"]) >= 2
     est = estado_dialogo(texto, contexto)
     if est:
         d["estado_dialogo"] = est
         d["fonte_contexto"] = "rust"
-        if not d.get("topico_contexto") and est.get("topico_recente"):
+        if est.get("topico_recente"):
             d["topico_contexto"] = est["topico_recente"][:160]
-        resolvidas = dict(d.get("referencias_resolvidas") or {})
-        for ref in d.get("referencias", []):
-            if ref not in ("depois", "antes") and ref not in resolvidas \
-                    and d.get("topico_contexto"):
+        resolvidas = {}
+        for ref in d["referencias"]:
+            if ref not in ("depois", "antes") and d.get("topico_contexto"):
                 resolvidas[ref] = d["topico_contexto"]
         d["referencias_resolvidas"] = resolvidas
     return d
 
 
 def bloco_prompt(texto, contexto=None):
-    bloco = _py.bloco_prompt(texto, contexto)
+    bloco = ""  # bloco1: prompt so com extras do Rust
     r = _rust(texto)
     if not r:
         return bloco
@@ -302,21 +290,19 @@ def estado_dialogo(texto, contexto=None):
     return None
 
 
-def _resposta_rust(op, texto, contexto, fn_python, autoritativo=False):
+def _resposta_rust(op, texto, contexto, fn_python=None, autoritativo=False):
+    # blocos2-4: so Rust; sem binario/resultado, None (rota segue)
     d = _ctx(op, texto, contexto)
     if d is None:
-        return fn_python(texto, contexto)
+        return None
     resultado = d.get("resultado")
     if isinstance(resultado, dict) and resultado.get("resposta"):
         return resultado
-    if autoritativo:
-        return None
-    return fn_python(texto, contexto)
+    return None
 
 
 def resposta_continuacao(texto, contexto=None):
-    return _resposta_rust("resposta_continuacao", texto, contexto,
-                          _py.resposta_continuacao)
+    return _resposta_rust("resposta_continuacao", texto, contexto)
 
 
 def _lista_ligado():
@@ -340,51 +326,48 @@ def lista_rust(texto, contexto=None):
 
 def resposta_lista_contexto(texto, contexto=None):
     if not _lista_ligado():
-        return _py.resposta_lista_contexto(texto, contexto)
+        return None
     r = lista_rust(texto, contexto)
     if r:
         # mesma forma do Python (paridade): sem estado_lista extra
         return {"resposta": r["resposta"], "acao": r["acao"],
                 "fonte": r["fonte"]}
-    return _resposta_rust("resposta_lista_contexto", texto, contexto,
-                          _py.resposta_lista_contexto)
+    return _resposta_rust("resposta_lista_contexto", texto, contexto)
 
 
 def resposta_memoria_contexto(texto, contexto=None):
-    return _resposta_rust("resposta_memoria_contexto", texto, contexto,
-                          _py.resposta_memoria_contexto)
+    return _resposta_rust("resposta_memoria_contexto", texto, contexto)
 
 
 def resposta_memoria_geral(texto, contexto=None):
-    return _resposta_rust("resposta_memoria_geral", texto, contexto,
-                          _py.resposta_memoria_geral)
+    return _resposta_rust("resposta_memoria_geral", texto, contexto)
 
 
 def resposta_correcao_contexto(texto, contexto=None):
     # autoritativo: None do Rust nao cai no Python (bug fica-terca)
     return _resposta_rust("resposta_correcao_contexto", texto, contexto,
-                          _py.resposta_correcao_contexto, autoritativo=True)
+                          autoritativo=True)
 
 
 def _historico(contexto=None):
     d = _ctx("historico", "", contexto)
     if d and isinstance(d.get("resultado"), list):
         return d["resultado"]
-    return _py._historico(contexto)
+    return []
 
 
 def _itens_lista(texto):
     d = _ctx("itens_lista", texto)
     if d and isinstance(d.get("resultado"), list):
         return d["resultado"]
-    return _py._itens_lista(texto)
+    return []
 
 
 def _feitos_lista(texto, itens):
     d = _ctx("feitos_lista", texto, extra={"itens": list(itens or [])})
     if d and isinstance(d.get("resultado"), list):
         return d["resultado"]
-    return _py._feitos_lista(texto, itens)
+    return []
 
 
 def _projeto_objetivo(texto):
@@ -392,7 +375,7 @@ def _projeto_objetivo(texto):
     if d and isinstance(d.get("resultado"), list) \
             and len(d["resultado"]) == 2:
         return tuple(d["resultado"])
-    return _py._projeto_objetivo(texto)
+    return ("", "")
 
 
 # --- bloco 3: dono deterministico fila/lista/TV no Rust ---
@@ -485,3 +468,80 @@ def fila_plano_rust(aparelho):
                  tipo=(res or {}).get("motivo") if isinstance(res, dict)
                  else None)
     return res if isinstance(res, dict) and "estrategias" in res else None
+
+
+# --- donos 31-44 no processo Rust (ordem Danilo 02/01 10:27-10:29:
+# Rust de verdade, bloco validado => Python correspondente excluido).
+# Offline: resposta completa do binário. Rede (31/33/36/37/38):
+# decisão dono/tipo do Rust, Python só IO fino (HTTPS/TLS).
+# Rollback: ZEUS_DONOS3144_RUST=0 volta ao Python restante.
+_DIAG3144 = {"dono": None, "tipo": None, "fonte": None, "ms": None,
+             "chamadas": 0, "respostas_rust": 0, "decisoes_rede": 0,
+             "sem_dono": 0, "falhas": 0}
+
+
+def diag3144():
+    d = diag()
+    return dict(_DIAG3144, binario_sha256_16=d.get("binario_sha256_16"),
+                binario_executavel=d.get("binario_executavel"))
+
+
+def _dono3144_ligado():
+    return _ligado() and os.getenv("ZEUS_DONOS3144_RUST", "1").strip() != "0"
+
+
+def dono3144_rust(texto, contexto=None, anterior="", agora_iso=""):
+    """Dict {dono,tipo,fonte:rust,rede,resposta,acao,fonte_resposta}
+    ou None (não é dono 31-44 / binário fora: rota normal segue)."""
+    if not _dono3144_ligado() or not (texto or "").strip():
+        return None
+    pedido = {"op": "dono3144", "texto": texto,
+              "contexto": _contexto_enxuto(contexto),
+              "anterior": (anterior or "")[:4000],
+              "agora": agora_iso or ""}
+    try:
+        chave = json.dumps(pedido, ensure_ascii=False, sort_keys=True,
+                           default=str)
+    except Exception:
+        return None
+    _CACHE_CTX.pop(chave, None)  # agora muda; sem replay velho
+    t0 = time.monotonic()
+    d = _rust_ctx(chave, _TIMEOUT_DONO_S)
+    ms = int((time.monotonic() - t0) * 1000)
+    res = (d or {}).get("resultado")
+    _DIAG3144["chamadas"] += 1
+    _DIAG3144["ms"] = ms
+    if not isinstance(res, dict) or not res.get("dono"):
+        if d is None:
+            _DIAG3144["falhas"] += 1
+        else:
+            _DIAG3144["sem_dono"] += 1
+        return None
+    _DIAG3144.update(dono=res.get("dono"), tipo=res.get("tipo"),
+                     fonte="rust")
+    if res.get("rede"):
+        _DIAG3144["decisoes_rede"] += 1
+    elif res.get("resposta"):
+        _DIAG3144["respostas_rust"] += 1
+    _DIAG.update(op="dono3144", chamadas=_DIAG["chamadas"] + 1,
+                 tipo="%s:%s" % (res.get("dono"), res.get("tipo")))
+    return res
+
+
+def anuncio31_rust(texto):
+    """Decisão anúncio31 no Rust: 'aluguel'|'loja'|None.
+    None também quando binário fora (servidor cai no Python)."""
+    if not _dono3144_ligado() or not (texto or "").strip():
+        return None
+    pedido = {"op": "anuncio31", "texto": texto}
+    try:
+        chave = json.dumps(pedido, ensure_ascii=False, sort_keys=True)
+    except Exception:
+        return None
+    d = _rust_ctx(chave, _TIMEOUT_S)
+    res = (d or {}).get("resultado")
+    if isinstance(res, dict) and res.get("tipo"):
+        _DIAG3144.update(dono="anuncio31", tipo=res.get("tipo"),
+                         fonte="rust")
+        return res["tipo"]
+    return None
