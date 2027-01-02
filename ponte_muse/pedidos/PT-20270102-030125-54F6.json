@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-030125-54F6",
+  "criado_em": "2027-01-02T03:01:25-03:00",
+  "criado_ts": 1798869685.1084478,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DASHUSDT #3 1798869685",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DASHUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DASHUSDT (armar plano na zona atual): SELL HEMIUSDT preco_demo 0.00211 zona 0.0020958-0.0021042 dist +0.28%",
+  "dados": {
+    "preco": null,
+    "simbolo": "DASHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: DASHUSDT (armar plano na zona atual): SELL HEMIUSDT preco_demo 0.00211 zona 0.0020958-0.0021042 dist +0.28%",
+    "job_id": "PLANO-DASHUSDT-1798869673",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798869685,
+    "seq": 3
+  },
+  "chave_decisao": "dedupe:nao_execucao:DASHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
