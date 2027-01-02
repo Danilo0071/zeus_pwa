@@ -6373,32 +6373,65 @@ def _anterior32(contexto=None):
             return txt
     return str(_ULTIMA_RESPOSTA32.get("texto") or "").strip()
 def _simples32(anterior):
-    txt=re.sub(r"\n+Fontes?:.*$","",anterior,flags=re.S).strip()
-    txt=re.sub(r"https?://\S+","",txt).strip()
-    trocas=[(r"\butilizar\b","usar"),(r"\butiliza\b","usa"),(r"\baproximadamente\b","mais ou menos"),
-      (r"\bentretanto\b","mas"),(r"\bportanto\b","entao"),(r"\bdevido a\b","por causa de"),
-      (r"\batraves de\b","por"),(r"\brealizar\b","fazer"),(r"\bverificar\b","conferir"),
-      (r"\biniciar\b","comecar"),(r"\bfinalizar\b","terminar"),(r"\badquirir\b","comprar"),
-      (r"\batualmente\b","hoje"),(r"\bposteriormente\b","depois"),(r"\banteriormente\b","antes"),
-      (r"\bnecessita\b","precisa"),(r"\bpossui\b","tem"),(r"\bobter\b","conseguir"),
-      (r"\bidentificar\b","achar"),(r"\bselecionar\b","escolher"),(r"\bremover\b","tirar")]
-    frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+",txt) if f.strip()]
-    curtas=[]
+    # Correcao bloco32: simples de verdade, nao prefixo no texto
+    # longo. Plain language oficial: uma ideia por frase, frase
+    # curta, palavra comum, omitir excesso. Teto duro: 3 frases,
+    # 14 palavras por frase, 40 no total; detalhe tardio fora.
+    txt=re.sub(r"\n+Fontes?:.*$","",str(anterior or ""),flags=re.S)
+    txt=re.sub(r"https?://\S+","",txt)
+    txt=re.sub(r"(?m)^\s{0,3}#{1,6}\s+.*$","",txt)
+    txt=re.sub(r"(?m)^\s*[-*•]\s+","",txt)
+    txt=txt.replace("**","").replace("__","").replace("`","")
+    txt=re.sub(r"\([^)]{0,120}\)","",txt)
+    trocas=[(r"\bhorizonte de eventos\b","limite sem volta"),
+      (r"\bgravidade\b","forca que puxa"),(r"\butilizar\b","usar"),
+      (r"\butiliza\b","usa"),(r"\baproximadamente\b","mais ou menos"),
+      (r"\bentretanto\b","mas"),(r"\bportanto\b","entao"),
+      (r"\bdevido a\b","por causa de"),(r"\batraves de\b","por"),
+      (r"\brealizar\b","fazer"),(r"\bverificar\b","conferir"),
+      (r"\biniciar\b","comecar"),(r"\bfinalizar\b","terminar"),
+      (r"\badquirir\b","comprar"),(r"\batualmente\b","hoje"),
+      (r"\bposteriormente\b","depois"),(r"\banteriormente\b","antes"),
+      (r"\bnecessita\b","precisa"),(r"\bpossui\b","tem"),
+      (r"\bobter\b","conseguir"),(r"\bidentificar\b","achar"),
+      (r"\bselecionar\b","escolher"),(r"\bremover\b","tirar"),
+      (r"\bsupermassivo\b","muito pesado"),(r"\bextremamente\b","muito"),
+      (r"\bconsequentemente\b","por isso"),(r"\bprincipalmente\b","mais")]
+    frases=[f.strip() for f in re.split(r"(?<=[.!?])\s+|\n+",txt) if len(f.strip().split())>=3]
+    candidatas=[]
     for frase in frases:
         for pat,simples in trocas:
             frase=re.sub(pat,simples,frase,flags=re.I)
-        partes=[x.strip(" ,;") for x in re.split(r";|\s+porque\s+|\s+mas\s+|\s+entao\s+|\s+ou seja,?\s+",frase) if x.strip(" ,;")]
-        for parte in partes:
-            palavras=parte.split()
-            while len(palavras)>20:
-                corte=20
-                for i in range(19,9,-1):
-                    if palavras[i-1].endswith(","): corte=i; break
-                curtas.append(" ".join(palavras[:corte]).strip(" ,")+".")
-                palavras=palavras[corte:]
-            if palavras: curtas.append(" ".join(palavras).strip(" ,"))
-        if len(curtas)>=4: break
-    curtas=[c if c.endswith((".","!","?")) else c+"." for c in curtas[:4] if c]
+        frase=re.sub(r"^(em resumo|basicamente|na pratica|ou seja|isto e)[,:]?\s+","",frase,flags=re.I)
+        partes=[x.strip(" ,;:") for x in re.split(
+            r";|\s+—\s+|\s+porque\s+|\s+pois\s+|\s+mas\s+|\s+entao\s+|\s+ou seja,?\s+|\s+de modo que\s+",
+            frase) if len(x.strip(" ,;:").split())>=3]
+        candidatas.extend(partes or [frase.strip(" .")])
+    curtas=[]; total=0
+    for parte in candidatas:
+        # corta subordinada longa na virgula quando a ideia central
+        # ja esta completa; nao arrasta detalhe/exemplo junto.
+        if len(parte.split())>14 and "," in parte:
+            cabeca=parte.split(",",1)[0].strip()
+            if len(cabeca.split())>=5: parte=cabeca
+        palavras=parte.split()
+        if len(palavras)>14:
+            corte=14
+            for i in range(14,7,-1):
+                if palavras[i-1].endswith(","): corte=i; break
+            palavras=palavras[:corte]
+            while palavras and _sem_acento(palavras[-1].strip(" ,;:")) in (
+                    "de","do","da","dos","das","e","ou","que","para","com","em","no","na","a","o"):
+                palavras.pop()
+        frase=" ".join(palavras).strip(" ,;:.")
+        if len(frase.split())<3: continue
+        chave=_sem_acento(frase)
+        if any(chave in _sem_acento(c) or _sem_acento(c) in chave for c in curtas):
+            continue
+        if total+len(frase.split())>40: break
+        curtas.append(frase[0].upper()+frase[1:]+".")
+        total+=len(frase.split())
+        if len(curtas)>=3: break
     return " ".join(curtas)
 def _resposta_continuacao32(texto,contexto=None):
     tipo=_tipo_continuacao32(texto)
@@ -8494,7 +8527,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "continuacao32": {"correcao": "bloco32_continuacao_rota_viva_simples", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
