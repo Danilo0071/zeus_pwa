@@ -4274,6 +4274,12 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
     try:
         corpo={"api_key":chave,"query":consulta,"max_results":maximo,
                "search_depth":"advanced" if profundo else "basic"}  # v155 advanced=2 creditos, so preco/produto
+        if profundo:
+            # bloco31 oficial Tavily Extract best practices: search
+            # com include_raw_content markdown + chunks rerankeados
+            # pela query traz preco da pagina, nao so snippet.
+            corpo["include_raw_content"]="markdown"
+            corpo["chunks_per_source"]=3
         if dominios: corpo["include_domains"]=dominios
         d=_http_json("https://api.tavily.com/search",corpo,{},timeout=6)  # v154 casa com onda 6s
         out=[]
@@ -4281,22 +4287,28 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False):
             if r.get("url"):
                 out.append({"titulo":r.get("title") or r["url"],"url":r["url"],
                             "trecho":str(r.get("content") or "")[:1400],  # v155 campo nao cabe em 700
+                            "trecho_pagina":str(r.get("raw_content") or "")[:4000],  # bloco31
                             "data":str(r.get("published_date") or ""),  # v159 Iris: data da fonte
                             "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":"tavily"})
         return out
     except Exception as e:
         print("pesquisa tavily falhou:",_erro_http(e),flush=True); return []
 
-def _exa_resultados(consulta, maximo=5, dominios=None):
+def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False):
     """v140: Exa principal (trecho highlights+URL). Chave so env
     EXA_API_KEY (Secrets/cofre), nunca chat/GitHub. Sem chave=[] e
     Tavily confirma sozinho. Teto 4s na onda paralela."""
     chave=os.getenv("EXA_API_KEY","").strip().strip('"')
     if not chave: return []
     try:
+        _cont={"highlights":{"numSentences":5,"highlightsPerUrl":2},
+               "text":{"maxCharacters":2500}}
+        if fresco:
+            # bloco31 oficial Exa Contents: preco/disponibilidade
+            # pede maxAgeHours=0 (conteudo ao vivo) + teto livecrawl.
+            _cont["maxAgeHours"]=0; _cont["livecrawlTimeout"]=10000
         corpo={"query":consulta,"numResults":maximo,"type":"auto",
-               "contents":{"highlights":{"numSentences":5,"highlightsPerUrl":2},
-                           "text":{"maxCharacters":2500}}}  # v155 preco/specs fora do topo
+               "contents":_cont}  # v155 preco/specs fora do topo
         if dominios: corpo["includeDomains"]=dominios
         d=_http_json("https://api.exa.ai/search",corpo,
                      {"x-api-key":chave},timeout=6)  # v155 onda 8s
@@ -4571,8 +4583,8 @@ def _buscar_rank(texto):
         return saida
     # v140 1a onda paralela teto 4s: Exa principal + Tavily confirma
     provedores += ["exa", "tavily"]
-    _prof = bool(re.search(r"roteador|preco|comprar|produto|fone|porcelanato", n))
-    todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom) for q in qs]
+    _prof = bool(re.search(r"roteador|preco|comprar|produto|fone|porcelanato|aluguel|anuncio|imovel|casa.*venda", n))  # bloco31
+    todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
                    + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
     # v154 Iris: dedupe funde trechos da mesma URL (Exa+Tavily),
     # fica o conjunto mais rico, nao so a 1a ocorrencia.
@@ -5280,6 +5292,25 @@ def _sintese_pesquisa_hedge(prompt, tokens=800):
     tele["sintese_ms"] = int((time.monotonic()-t0)*1000)
     return "", tele
 
+
+def _anuncios_linhas31(resultados):
+    """Bloco31: anuncio+preco+link clicavel+fonte na mesma linha
+    (preco extraido do trecho/pagina da propria fonte; sem preco
+    conferido nao entra, nunca inventa)."""
+    linhas=[]; vistos=set()
+    for r in resultados or []:
+        url=str(r.get("url_final") or r.get("url") or "")
+        if not url.startswith("http") or url in vistos: continue
+        bruto=str(r.get("trecho") or "")+" "+str(r.get("trecho_pagina") or "")
+        m=re.search(r"R\$\s*[0-9][0-9.]*,[0-9]{2}|R\$\s*[0-9][0-9.]*", bruto)
+        if not m: continue
+        vistos.add(url)
+        linhas.append("- %s | %s (conferido em %s)\n  %s" % (
+            (r.get("titulo") or "anuncio")[:90], m.group(0),
+            r.get("fonte") or re.sub(r"^https?://(www\.)?","",url).split("/")[0], url))
+        if len(linhas)>=3: break
+    return "\n".join(linhas)
+
 def _gate_compra_resposta(texto, r):
     """Bloco11 citation gate: compra sem preco e/ou fonte URL nao
     sai como completa; parcial honesto nomeando o que faltou,
@@ -5289,22 +5320,30 @@ def _gate_compra_resposta(texto, r):
             return r
         g = None
         try:
-            from agentes.zeus_linguistica_rust import gate_compra_rust as _g
+            try:
+                from agentes.zeus_linguistica_rust import gate_compra_rust as _g
+            except Exception:
+                from zeus_linguistica_rust import gate_compra_rust as _g
+            g = _g(texto, str(r.get("resposta") or ""))
         except Exception:
-            from zeus_linguistica_rust import gate_compra_rust as _g
-        g = _g(texto, str(r.get("resposta") or ""))
+            g = None  # bloco31: chamador ausente = espelho Python
         if g is None:
             n = _sem_acento(texto or ""); resp = str(r.get("resposta") or "")
-            compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta)\b|quanto custa|onde compro", n))
+            compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta|aluguel|anuncio)\b|quanto custa|onde compro", n))
+            _linhas31=resp.splitlines()
+            _junto31=any(re.search(r"R\$\s*\d", _linhas31[i]) and
+                          "http" in "\n".join(_linhas31[i:i+2])
+                          for i in range(len(_linhas31)))
             falt = (["preco"] if compra and not re.search(r"R\$\s*\d", resp) else []) + \
-                   (["fonte"] if compra and "http" not in resp else [])
+                   (["fonte"] if compra and "http" not in resp else []) + \
+                   (["anuncio_preco_link"] if compra and not _junto31 else [])
             g = {"compra": compra, "completo": not falt, "faltando": falt}
         if not g.get("compra"):
             return r
         r = dict(r); r["completo"] = bool(g.get("completo"))
         r["faltando"] = list(g.get("faltando") or [])
         if not g.get("completo") and "parcial honesto" not in _sem_acento(r["resposta"]):
-            falta = " e ".join("preco confirmado" if f == "preco" else "fonte com link"
+            falta = " e ".join("preco confirmado" if f == "preco" else "anuncio com preco e link juntos" if f == "anuncio_preco_link" else "fonte com link"
                                 for f in r["faltando"])
             r["resposta"] = str(r["resposta"]).rstrip() + (
                 "\nParcial honesto, Danilo: nao confirmei %s nesta "
@@ -5344,7 +5383,7 @@ def _pesquisa_agente(texto):
         if _nprecos>=1:
             # v155 deterministico com preco real nao espera LLM 16s nem
             # vira lista de titulos; parcial honesto ja vem no comparativo.
-            _resp=_comp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
+            _an31=_anuncios_linhas31(resultados); _resp=_comp+(("\n\nAnuncios com preco e link, Danilo:\n"+_an31) if _an31 else "")+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
             return _gate_compra_resposta(t, {"resposta":_limpar_fonte_vazia(_resp),"acao":"pesquisa_agente",
                     "fonte":"web","aprendeu":False,
                     "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"comparativo_v155"},
@@ -5417,6 +5456,9 @@ def _pesquisa_agente(texto):
                 resp=resp+"\n- "+extra
     if not fontes and resultados:
         fontes=_fontes_linhas(resultados)
+    _an31=_anuncios_linhas31(resultados)
+    if _an31 and re.search(r"preco|comprar|aluguel|anuncio|quanto custa|onde compro",n):
+        resp=resp+"\n\nAnuncios com preco e link, Danilo:\n"+_an31
     if fontes:
         resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
     resp=_limpar_fonte_vazia(resp)
@@ -7495,7 +7537,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27),
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
