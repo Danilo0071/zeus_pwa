@@ -35,6 +35,7 @@ except Exception:  # host roda com agentes/ no sys.path
     import zeus_linguistica as _py
 
 _TIMEOUT_S = 0.5
+_TIMEOUT_DONO_S = 1.5  # bloco5: dono/lista nao cai no fallback por spawn lento
 
 
 def _ligado():
@@ -181,15 +182,53 @@ def _contexto_ligado():
     return _ligado() and os.getenv("ZEUS_CONTEXTO_RUST", "1").strip() != "0"
 
 
+def _contexto_enxuto(contexto):
+    """Bloco5: poda de contexto (janela recente + falas de lista
+    fixadas, pares atomicos). Foto/base64 e campos alheios nao vao
+    ao binario: payload gigante estourava timeout e a rota viva
+    caia no fallback Python com eco "qual nome"."""
+    if not isinstance(contexto, dict):
+        return contexto
+    enxuto = {}
+    for chave in ("ultimas", "historico", "mensagens", "conversa",
+                  "turnos"):
+        v = contexto.get(chave)
+        if isinstance(v, list) and v:
+            falas = []
+            for item in v:
+                if isinstance(item, dict):
+                    quem = str(item.get("de") or item.get("quem") or
+                               item.get("papel") or item.get("role") or
+                               item.get("autor") or "")
+                    texto = str(item.get("texto") or item.get("conteudo")
+                                or item.get("content") or
+                                item.get("resposta") or
+                                item.get("mensagem") or "")[:1200]
+                else:
+                    quem, texto = "", str(item or "")[:1200]
+                if texto.strip():
+                    falas.append({"de": quem, "texto": texto})
+            fixas = [f for f in falas[:-12]
+                     if "lista" in f["texto"].lower()][-6:]
+            enxuto[chave] = fixas + falas[-18:]
+            # bloco5: nao para na 1a chave; ultimas e historico
+            # podem divergir e a lista estar so numa delas.
+    for chave in ("topico", "assunto", "ultima_resposta",
+                  "resposta_anterior"):
+        if contexto.get(chave):
+            enxuto[chave] = str(contexto[chave])[:600]
+    return enxuto
+
+
 @functools.lru_cache(maxsize=256)
-def _rust_ctx(pedido_json):
+def _rust_ctx(pedido_json, timeout_s=_TIMEOUT_S):
     """Pedido JSON de uma linha ao binario; dict ou None (fallback)."""
     if not _contexto_ligado():
         return None
     try:
         r = subprocess.run([_binario()], input=pedido_json + "\n",
                            capture_output=True, text=True,
-                           timeout=_TIMEOUT_S)
+                           timeout=timeout_s)
         if r.returncode != 0:
             return None
         dados = json.loads(r.stdout.strip().splitlines()[0])
@@ -199,7 +238,8 @@ def _rust_ctx(pedido_json):
 
 
 def _ctx(op, texto, contexto=None, extra=None):
-    pedido = {"op": op, "texto": texto or "", "contexto": contexto}
+    pedido = {"op": op, "texto": texto or "",
+              "contexto": _contexto_enxuto(contexto)}
     if extra:
         pedido.update(extra)
     try:
@@ -207,7 +247,9 @@ def _ctx(op, texto, contexto=None, extra=None):
                            default=str)
     except Exception:
         return None
-    return _rust_ctx(chave)
+    return _rust_ctx(chave, _TIMEOUT_DONO_S if op in
+                     ("dono", "lista", "resposta_lista_contexto")
+                     else _TIMEOUT_S)
 
 
 def estado_dialogo(texto, contexto=None):

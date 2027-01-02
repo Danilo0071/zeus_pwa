@@ -6653,10 +6653,23 @@ def _contexto_com_respostas_anteriores(pid, contexto):
     ctx = dict(contexto or {})
     hist = list(ctx.get("historico") or ctx.get("ultimas") or [])
     textos = {str(h.get("texto") or "") for h in hist if isinstance(h, dict)}
+    # bloco5: par atomico danilo+zeus na ordem, ANTES da fala atual
+    # (so zeus no fim embaralhava e a criacao da lista sumia).
+    pares = []
     for i in sorted(anteriores, key=lambda x: x["seq"]):
+        pedido_txt = str(i.get("texto") or "")
         resp = str((i.get("resultado") or {}).get("resposta") or "")
+        if pedido_txt and pedido_txt not in textos:
+            pares.append({"de": "danilo", "texto": pedido_txt}); textos.add(pedido_txt)
         if resp and resp not in textos:
-            hist.append({"de": "zeus", "texto": resp})
+            pares.append({"de": "zeus", "texto": resp}); textos.add(resp)
+    if pares:
+        corte = len(hist)
+        for idx in range(len(hist) - 1, -1, -1):
+            h = hist[idx]
+            if isinstance(h, dict) and str(h.get("de") or h.get("quem") or "").lower() in ("danilo", "user", "usuario", ""):
+                corte = idx; break
+        hist = hist[:corte] + pares + hist[corte:]
     ctx["historico"] = hist
     # conversa19: linguistica le "ultimas" primeiro; injetar so em
     # "historico" fazia lista/TV nao verem a resposta da fila.
@@ -9441,6 +9454,9 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                         r"[,;\n]|\be\b", trecho)]
                     achados = [i for i in achados
                                if 1 < len(i) < 90 and i != "danilo"]
+            achados = [i for i in achados if not re.match(
+                r"(qual|quais|o que|como|quando|onde|quem)\b", i)
+                and "?" not in i]  # bloco5 anti-eco pergunta-item
             if achados:
                 itens = achados
         if itens and _zl is not None:
@@ -9457,6 +9473,8 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             if _zl is not None:
                 for fonte in [t] + fontes:
                     _p, _o = _zl._projeto_objetivo(fonte)
+                    _p = re.sub(r"^(novo|nova)\s+(se chama|chama|chamado|chamada)\s+", "", _p or "")
+                    _o = "" if re.match(r"(qual|quais|o que)\b", _o or "") else _o
                     projeto = projeto or _p
                     objetivo = objetivo or _o
                     if projeto and objetivo:
@@ -9919,23 +9937,8 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
                                        "Pode pedir de novo que eu retomo "
                                        "sem inventar."),
                           "acao": "erro_conversa", "fonte": "erro"}
-        _r_lista = caixa.get("r")
-        if isinstance(_r_lista, dict) and (
-                _r_lista.get("acao") == "lista_contexto" or (
-                    re.search(r"\b(lista|faltantes?|o que falta)\b",
-                              _sem_acento(texto))
-                    and "guardada" not in str(
-                        _r_lista.get("resposta") or ""))):
-            _pend = _pendente_v162_obter(str(owner or "streamlit-v35"))
-            if _pend:
-                _r_lista = dict(_r_lista)
-                _r_lista["resposta"] = (
-                    str(_r_lista.get("resposta") or "")
-                    + "\nFila do Spotify segue guardada nomeada; "
-                      "nenhum aparelho ativo agora (TV nao ligada "
-                      "nele). Liga o Spotify na TV e me fala 'toca' "
-                      "que executo essa mesma ordem.")
-                caixa["r"] = _r_lista
+        # bloco5: SEM emenda de fila na lista (wrapper reemendava
+        # o que bloco4 tirou; fila so em "e a fila?" explicito).
         _pedido_concluir(pid, caixa.get("r"), texto=texto)
 
     th = threading.Thread(target=_rodar, daemon=True,
