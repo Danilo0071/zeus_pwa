@@ -989,6 +989,18 @@ pub fn conversao39(texto: &str) -> Option<(&'static str, &'static str)> {
     if ach.len() < 2 { return None; }
     Some((ach[0].0, ach[1].0))
 }
+pub fn conversao39_antes_clima39(texto: &str) -> bool {
+    // correcao39 paridade: conversao explicita (pista quantos/
+    // converte) vence o clima; tempo sem pista segue clima.
+    // "graus" entre numero e escala nao muda as duas unidades.
+    let n = crate::norm(texto);
+    if conversao39(texto).is_none() { return false; }
+    let pista = ["converte","converter","conversao","quantos","quantas","quanto","equivale"]
+        .iter().any(|w| n.contains(w));
+    let tempo = ["hoje","amanha","ontem","tempo","previsao","chuva","faz","fazer"]
+        .iter().any(|w| n.contains(w));
+    pista || !tempo
+}
 pub fn conceitual_conversao39(texto: &str) -> bool {
     let n = crate::norm(texto);
     (n.contains("o que e") || n.contains("o que significa")) &&
@@ -1200,5 +1212,8 @@ mod tests {
         assert_eq!(conversao39("me explica fotossintese"), None);
         assert_eq!(conversao39_fator_exato("milha"), Some("1609.344"));
         assert_eq!(conversao39_fator_exato("libra"), Some("0.45359237"));
+        assert!(conversao39_antes_clima39("100 graus fahrenheit sao quantos graus celsius?"));
+        assert!(conversao39_antes_clima39("quantos km sao 10 milhas?"));
+        assert!(!conversao39_antes_clima39("hoje faz 100 fahrenheit, ontem 37 celsius"));
     }
 }
