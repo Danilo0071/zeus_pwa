@@ -939,6 +939,15 @@ pub fn local37_busca37(fonte: &str) -> bool {
     // do navegador (captcha), html modulo sem sombra.
     matches!(fonte, "bing_rss" | "ddg_lite" | "brave_http" | "overpass_post")
 }
+pub fn local37_dist37(geo_pagina: bool, endereco: bool, nome_cidade: bool) -> Option<&'static str> {
+    // correcao4 paridade: distancia so de geo da pagina,
+    // endereco ou nome+cidade geocodificado <=25km; diag de
+    // sucesso codespace nunca sobrescrito por falha OSM/cache.
+    if geo_pagina { return Some("geo_pagina"); }
+    if endereco { return Some("endereco_geocodificado"); }
+    if nome_cidade { return Some("nome_cidade_25km"); }
+    None
+}
 pub fn local37_despacho37(executor: &str) -> bool {
     // correcao2 bloco37 paridade: servidor/streamlit despacham p/
     // computador (codespace); codespace nunca chama a si mesmo.
@@ -1120,6 +1129,9 @@ mod tests {
         assert!(local37_despacho37("streamlit"));
         assert!(!local37_despacho37("codespace"));
         assert!(local37_busca37("bing_rss"));
+        assert_eq!(local37_dist37(true,false,false), Some("geo_pagina"));
+        assert_eq!(local37_dist37(false,true,false), Some("endereco_geocodificado"));
+        assert_eq!(local37_dist37(false,false,false), None);
         assert!(!local37_busca37("brave_captcha"));
     }
 }
