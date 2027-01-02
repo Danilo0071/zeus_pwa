@@ -934,6 +934,12 @@ pub fn local37(texto: &str) -> Option<&'static str> {
     None
 }
 
+pub fn local37_despacho37(executor: &str) -> bool {
+    // correcao2 bloco37 paridade: servidor/streamlit despacham p/
+    // computador (codespace); codespace nunca chama a si mesmo.
+    executor != "codespace"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1105,5 +1111,8 @@ mod tests {
         assert_eq!(conceitual_local37("o que significa chaveiro?"), Some("chaveiro"));
         assert_eq!(conceitual_local37("chaveiro 24 horas em Ipatinga"), None);
         assert_eq!(local37("me explica fotossintese"), None);
+        assert!(local37_despacho37("servidor"));
+        assert!(local37_despacho37("streamlit"));
+        assert!(!local37_despacho37("codespace"));
     }
 }
