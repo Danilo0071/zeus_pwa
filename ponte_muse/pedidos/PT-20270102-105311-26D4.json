@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270102-105311-26D4",
+  "criado_em": "2027-01-02T10:53:11-03:00",
+  "criado_ts": 1798897991.258395,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida STRKUSDT #3 1798897991",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, STRKUSDT): STEP_TRAILING_TP — degrau 0 travado em +2.00 USDT líquidos (pnl líquido +1.3713, pico +3.5884, buffer entrega 0.0824)",
+  "dados": {
+    "simbolo": "STRKUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +2.00 USDT líquidos (pnl líquido +1.3713, pico +3.5884, buffer entrega 0.0824)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.3713033715519998,
+    "preco_saida": 0.0728068,
+    "qtd": 2264.8,
+    "evento": "saida",
+    "ts": 1798897991,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
