@@ -1401,7 +1401,8 @@ _ACOES_SPOTIFY_SEGURAS = frozenset((
     "playlist", "pausar", "continuar", "proxima", "anterior",
     "volume", "volume_mais", "volume_menos", "volume_mais_pontos",
     "volume_menos_pontos", "tocando",
-    "resolver_plano_v158", "executar_fila_v158"))
+    "resolver_plano_v158", "executar_fila_v158",
+    "nomes_faixas_v158"))  # bloco27 reidratacao nomes
 _SPOTIFY_RATE = []
 _SPOTIFY_RATE_LOCK = threading.Lock()
 
@@ -7413,6 +7414,7 @@ def _diag_linguistica_rust():
 
 _ROTA_TRACE=[]
 _FILA_DIAG20 = {}  # bloco20: ultima execucao fila (sem device_id cru)
+_FILA_LINHAGEM27 = []  # bloco27: contagens por etapa, sem nome cru
 _PENDENTE_PERSIST23 = {"ok": None, "erro": None, "arquivo": None,
                        "pendentes": 0, "com_uris": 0,
                        "sessao_r2": None, "lista_salva": False}  # b23/24
@@ -7490,6 +7492,7 @@ def prova_servidor_v154():
              "linguistica_rust_diag": _diag_linguistica_rust(),
              "rota_trace": list(_ROTA_TRACE),
              "fila_diag20": dict(_FILA_DIAG20),
+             "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -8319,6 +8322,7 @@ def _rota_iris_v164(t, contexto=None, spotify_comando=None):
         pendente = _SPOTIFY_FILA_PENDENTE_V164.get(sessao)
         if not pendente:
             return None
+        pendente = _fila27_reidratar(pendente, spotify_comando, sessao)
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
             execucao = _executar_fila20(
@@ -8740,6 +8744,11 @@ def _fila25_canonica(pend):
                 if nome and not f["nome"]: f["nome"] = nome
                 if artista and not f["artista"]: f["artista"] = artista
                 return
+        if isinstance(artista, (list, tuple)):
+            artista = ", ".join(str(x.get("name") if isinstance(x, dict) else x)
+                                 for x in artista if x)
+        elif isinstance(artista, dict):
+            artista = artista.get("name") or ""
         faixas.append({"uri": uri, "nome": str(nome or ""),
                        "artista": str(artista or "")})
     for fonte in (pend.get("faixas"), val.get("faixas"),
@@ -8771,12 +8780,23 @@ def _fila25_canonica(pend):
             for f in fonte.get(chave) or []:
                 if isinstance(f, dict):
                     add(f.get("uri") or f.get("id"), f.get("nome") or f.get("name") or f.get("titulo") or f.get("title"), f.get("artista") or f.get("artist"))
+    # bloco27: validacao so carrega nomes no texto numerado da
+    # resposta (validar_fila nao devolve faixas); sem resolucao
+    # ao lado, canonica descartava o unico lugar com nome.
+    nomes_resp = []
+    for fonte in fontes_nome:
+        if isinstance(fonte, dict) and fonte.get("resposta"):
+            nomes_resp = [m.group(1).strip() for m in re.finditer(
+                r"^\d+\)\s+(.+)$", str(fonte["resposta"]), re.M)]
+            if nomes_resp: break
     nomes = []
     for fonte in fontes_nome:
         if isinstance(fonte, dict):
             for chave in ("nomes", "titulos", "faixas_nomes", "nomes_faixas"):
                 if fonte.get(chave): nomes = list(fonte[chave]); break
         if nomes: break
+    if len(nomes_resp) > len([x for x in nomes if x]):
+        nomes = nomes_resp
     uris_ordem = list(pend.get("uris") or val.get("uris") or
                       (res.get("uris") if isinstance(res, dict) else []) or [])
     for i, uri in enumerate(uris_ordem):
@@ -8790,8 +8810,8 @@ def _fila25_canonica(pend):
     pend["nomes_completos"] = bool(faixas) and all(f["nome"] for f in faixas)
     val["faixas"] = faixas; val["uris"] = pend["uris"]
     val["nomes"] = pend["nomes"]; pend["validacao"] = val
-    pend["schema"] = 26; pend["dono_estado"] = "fila_spotify"
-    pend["versao"] = max(int(pend.get("versao") or 0), 26)
+    pend["schema"] = 27; pend["dono_estado"] = "fila_spotify"
+    pend["versao"] = max(int(pend.get("versao") or 0), 27)
     return pend
 
 def _fila25_resposta_nomes(resp, pend):
@@ -8801,6 +8821,56 @@ def _fila25_resposta_nomes(resp, pend):
     linhas = "\n".join("%d) %s" % (i + 1, n) for i, n in enumerate(nomes))
     if all(n in (resp or "") for n in nomes): return resp
     return ((resp or "").rstrip() + "\nFaixas na ordem:\n" + linhas).strip()
+
+def _fila27_linhagem(etapa, pend):
+    # bloco27 melhoria (internet): state tracing com versao/
+    # contagens observadas em cada leitura e commit, p/ a perda
+    # de nome aparecer como etapa, nao sumir entre spans verdes
+    # (telemetry.dev/blog/agent-state-tracing-debug-stale-writes).
+    try:
+        pend = pend if isinstance(pend, dict) else {}
+        val = pend.get("validacao") or {}
+        res = pend.get("resolucao") or {}
+        _FILA_LINHAGEM27.append({
+            "etapa": etapa,
+            "uris": len(pend.get("uris") or val.get("uris") or []),
+            "nomes": len([x for x in pend.get("nomes") or [] if x]),
+            "faixas": len(pend.get("faixas") or []),
+            "faixas_nomeadas": len([f for f in pend.get("faixas") or []
+                                     if isinstance(f, dict) and f.get("nome")]),
+            "resposta_linhas": len(re.findall(
+                r"^\d+\) ", str(val.get("resposta") or ""), re.M)),
+            "resolucao_trechos": len(res.get("trechos") or [])
+                if isinstance(res, dict) else 0,
+            "schema": pend.get("schema"), "versao": pend.get("versao")})
+        del _FILA_LINHAGEM27[:-24]
+    except Exception:
+        pass
+    return pend
+
+def _fila27_reidratar(pend, spotify_comando, chave=None):
+    # bloco27 melhoria (internet): nome nao e estado critico se
+    # a URI vive: Get Several Tracks reidrata nome/artista em
+    # lote pelas URIs (developer.spotify.com/personal/
+    # documentation/web-api/reference/get-several-tracks).
+    pend = _fila25_canonica(pend or {})
+    _fila27_linhagem("reidratar_antes", pend)
+    if spotify_comando is None or not pend.get("uris") or \
+            pend.get("nomes_completos"):
+        return pend
+    try:
+        bruto = spotify_comando("nomes_faixas_v158", json.dumps(
+            {"uris": pend["uris"]}, ensure_ascii=False))
+        dados = json.loads(bruto) if isinstance(bruto, str) else bruto
+    except Exception:
+        dados = None
+    if isinstance(dados, dict) and dados.get("faixas"):
+        pend = _fila25_canonica({**pend, "faixas":
+            (pend.get("faixas") or []) + list(dados["faixas"])})
+        _fila27_linhagem("reidratar_depois", pend)
+        if chave and pend.get("nomes_completos"):
+            _pendente_v162_guardar(chave, pend)
+    return pend
 
 def _fila24_guardar_executada(chave, validacao, texto, plano=None,
                               resolucao=None):
@@ -8948,6 +9018,7 @@ def _pendente_v162_guardar(chave, pendente):
     _pendente_v162_carregar()
     pendente = _fila25_canonica(pendente or {})
     pendente.setdefault("atualizado_em", time.time())
+    _fila27_linhagem("guardar_antes_merge", pendente)
     _pendente_merge23(_SPOTIFY_FILA_PENDENTE_V162,
                       {chave: pendente})
     # guardar vazio sobre pendente com uris: merge ja preservou;
@@ -8956,6 +9027,8 @@ def _pendente_v162_guardar(chave, pendente):
             not (pendente.get("uris") or []):
         pass  # preservada a executavel existente
     ok = _pendente_v162_salvar()
+    _fila27_linhagem("guardar_depois_disco",
+                     _SPOTIFY_FILA_PENDENTE_V162.get(chave) or {})
     _vencedora = _SPOTIFY_FILA_PENDENTE_V162.get(chave) or pendente
     if _vencedora.get("texto") or _vencedora.get("uris"):
         _fn24 = globals().get("_sessao24_salvar")
@@ -8965,6 +9038,8 @@ def _pendente_v162_guardar(chave, pendente):
 
 def _pendente_v162_obter(chave):
     _pendente_v162_carregar()
+    _fila27_linhagem("obter", _SPOTIFY_FILA_PENDENTE_V162.get(chave)
+                     or next(iter(_SPOTIFY_FILA_PENDENTE_V162.values()), {}))
     pendente = _SPOTIFY_FILA_PENDENTE_V162.get(chave)
     if pendente:
         return pendente
@@ -9837,24 +9912,31 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     # lista salvas como falas separadas do Danilo; sem isso
     # "e a fila?"/"e a lista?" trocavam de dono no fluxo normal.
     _musicas26 = bool(re.search(r"lista de (musicas|faixas)|quais (musicas|faixas)|minhas musicas", n))
-    if (not (ctx.get("ultimas") or ctx.get("historico")) or _musicas26) and re.search(
+    if re.search(
             r"\b(fila|lista|toca|falta|faltantes|pendencias|tarefas|musicas|faixas)\b", n):
         _s24 = _sessao24_ler() or {}
         _falas24 = []
         # bloco25: dono explicito injeta so o estado dele;
         # injetar fila+lista juntas trocava tarefas/faixas.
+        # bloco27: injecao sobrescrevia ultimas e a lista sumia
+        # no turno seguinte ao restart (lista de musicas -> e a
+        # lista? caia sem tarefas). Salvo entra ANTES do
+        # historico, dono explicito continua separando.
         _quer_fila25 = bool(re.search(r"\b(fila|toca|musicas|faixas|spotify)\b", n))
-        _quer_lista25 = bool(re.search(r"\b(lista|tarefas|falta|faltantes)\b", n)) and not _quer_fila25
+        _quer_lista25 = bool(re.search(r"\b(lista|tarefas|falta|faltantes)\b", n))
         if _quer_fila25 and (_s24.get("fila") or {}).get("texto"):
-            _fila26 = _fila25_canonica(_s24["fila"])
+            _fila26 = _fila27_reidratar(_s24["fila"], spotify_comando, dono)
+            _fila27_linhagem("injecao_fila", _fila26)
             _nomes26 = [x for x in _fila26.get("nomes") or [] if x]
             _falas24.append({"de": "danilo", "texto":
                 _s24["fila"]["texto"] + ((" Faixas: " + " depois ".join(_nomes26)) if _nomes26 else "")})
         _lista25 = (_s24.get("lista_estado") or {}).get("texto") or _s24.get("lista_texto")
-        if _quer_lista25 and _lista25:
+        if _quer_lista25 and _lista25 and not _musicas26:
             _falas24.append({"de": "danilo", "texto": _lista25})
         if _falas24:
-            ctx = dict(ctx); ctx["ultimas"] = _falas24
+            ctx = dict(ctx)
+            _hist27 = list(ctx.get("ultimas") or ctx.get("historico") or [])
+            ctx["ultimas"] = _falas24 + _hist27
             contexto = ctx
     if re.search(r"\b(lista|tarefas)\b\s*[:\-]", n) and \
             not re.search(r"\b(o que falta|e a lista|e a fila)\b", n):
@@ -9908,6 +9990,16 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                     and "Abra o Spotify e" not in str(
                     _exec3.get("resposta") or ""):
                 return _exec3
+            if _r3.get("tipo") in ("fila_estado", "fila_toca", "fila_repetida"):
+                _pend27 = _fila27_reidratar(
+                    _pendente_v162_obter(dono) or _pend3,
+                    spotify_comando, dono)
+                _fila27_linhagem("dono_resposta", _pend27)
+                _resp27 = _fila25_resposta_nomes(
+                    _r3.get("resposta") or "", _pend27)
+                if _resp27 != _r3.get("resposta"):
+                    _r3 = dict(_r3); _r3["resposta"] = _resp27
+                    _r3["falar_texto"] = _resp27
             if _r3.get("tipo") == "fila_guardar":
                 # bloco22: guardar com uris=[] apagava a pendente
                 # COM uris que o v162 acabara de guardar; repetida/
