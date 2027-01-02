@@ -7700,13 +7700,9 @@ def _rota_iris_v158(t, contexto=None, spotify_comando=None):
     if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
         pendente = _SPOTIFY_FILA_PENDENTE_V158.pop(sessao, None)
         if pendente and spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
             resp = iris158.resposta_execucao_spotify(
                 pendente["plano"], pendente["resolucao"],
                 bool((execucao or {}).get("tocou")),
@@ -8149,13 +8145,9 @@ def _rota_iris_v165(t, contexto=None, spotify_comando=None):
             return None
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V165.pop(sessao, None)
         resp = iris165.resposta_execucao_v165(
@@ -8210,15 +8202,9 @@ def _rota_iris_v165(t, contexto=None, spotify_comando=None):
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v165", "fonte": "iris",
                     "aprendeu": False, "falar": False}
-        execucao = {}
-        if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+        execucao = _executar_fila19(
+            spotify_comando, validacao["uris"], resolucao) \
+            if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V165[sessao] = {
                 "validacao": validacao, "uris": validacao["uris"]}
@@ -8310,13 +8296,9 @@ def _rota_iris_v164(t, contexto=None, spotify_comando=None):
             return None
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V164.pop(sessao, None)
         resp = iris164.resposta_execucao_v164(
@@ -8371,15 +8353,9 @@ def _rota_iris_v164(t, contexto=None, spotify_comando=None):
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v164", "fonte": "iris",
                     "aprendeu": False, "falar": False}
-        execucao = {}
-        if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+        execucao = _executar_fila19(
+            spotify_comando, validacao["uris"], resolucao) \
+            if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V164[sessao] = {
                 "validacao": validacao, "uris": validacao["uris"]}
@@ -8446,13 +8422,9 @@ def _rota_iris_v163(t, contexto=None, spotify_comando=None):
             return None
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V163.pop(sessao, None)
         resp = iris163.resposta_execucao_v163(
@@ -8512,15 +8484,9 @@ def _rota_iris_v163(t, contexto=None, spotify_comando=None):
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v163", "fonte": "iris",
                     "aprendeu": False, "falar": False}
-        execucao = {}
-        if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+        execucao = _executar_fila19(
+            spotify_comando, validacao["uris"], resolucao) \
+            if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V163[sessao] = {
                 "validacao": validacao, "uris": validacao["uris"]}
@@ -8721,8 +8687,8 @@ def _pendente_v162_obter(chave):
     return _SPOTIFY_FILA_PENDENTE_V162.get("padrao")
 
 
-def _executar_fila18(spotify_comando, uris, resolucao=None):
-    """Bloco18 wake-first: aparelho disponivel mas inativo nao
+def _executar_fila19(spotify_comando, uris, resolucao=None):
+    """Bloco19 wake-first verificado: aparelho disponivel mas inativo nao
     toca com play seco; executor recebe device_id/transferir
     para PUT /me/player (transfer) antes do play com device_id.
     Melhoria oficial Spotify transfer playback + available
@@ -8740,7 +8706,8 @@ def _executar_fila18(spotify_comando, uris, resolucao=None):
     for _tent in (False, True):
         try:
             _payload = {"uris": uris, "transferir": True,
-                        "wake_first": True, "retry": _tent}
+                        "wake_first": True, "verificar_estado": True,
+                        "retry": _tent}
             if _dev:
                 _payload["device_id"] = _dev
             _br = spotify_comando("executar_fila_v158",
@@ -8748,7 +8715,7 @@ def _executar_fila18(spotify_comando, uris, resolucao=None):
             _ex = json.loads(_br) if isinstance(_br, str) else _br
         except Exception:
             _ex = {}
-        if (_ex or {}).get("tocou"):
+        if (_ex or {}).get("tocou") or (_ex or {}).get("iniciado"):
             return _ex
         if isinstance(_ex, dict) and _ex.get("device_id"):
             _dev = str(_ex["device_id"])
@@ -8774,13 +8741,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                                    spotify_comando)
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
             for _k in [k for k, v in
                        _SPOTIFY_FILA_PENDENTE_V162.items()
@@ -8852,7 +8815,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         # (developer.spotify.com/documentation/web-api/reference/
         # get-a-users-available-devices).
         if _sem_aparelho and validacao.get("uris") and spotify_comando is not None:
-            _ex17 = _executar_fila18(spotify_comando,
+            _ex17 = _executar_fila19(spotify_comando,
                                      validacao["uris"], resolucao)
             if (_ex17 or {}).get("tocou"):
                 _resp17 = iris160.resposta_execucao_v162(
@@ -8903,7 +8866,8 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             _pendente_v162_guardar(sessao, {
                 "validacao": validacao,
                 "uris": validacao.get("uris") or [],
-                "texto": t, "plano": plano})
+                "texto": t, "plano": plano,
+                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
@@ -8920,7 +8884,8 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                      % _nomes)
             _pendente_v162_guardar(sessao, {
                 "validacao": validacao, "uris": [],
-                "texto": t, "plano": plano})
+                "texto": t, "plano": plano,
+                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
             return {"resposta": _resp,
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
@@ -8930,7 +8895,8 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             if validacao["uris"] and validacao.get("executavel"):
                 _pendente_v162_guardar(sessao, {
                     "validacao": validacao, "uris": validacao["uris"],
-                    "texto": t, "plano": plano})
+                    "texto": t, "plano": plano,
+                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
@@ -8942,19 +8908,14 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "aprendeu": False, "falar": True,
                     "stream_frases": True,
                     "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
-        execucao = {}
-        if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+        execucao = _executar_fila19(
+            spotify_comando, validacao["uris"], resolucao) \
+            if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
             _pendente_v162_guardar(sessao, {
                 "validacao": validacao, "uris": validacao["uris"],
-                "texto": t, "plano": plano})
+                "texto": t, "plano": plano,
+                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
         resp = iris160.resposta_execucao_v162(
             validacao, bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -9021,13 +8982,9 @@ def _rota_iris_v161(t, contexto=None, spotify_comando=None):
             return None
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V161.pop(sessao, None)
         resp = iris160.resposta_execucao_v161(
@@ -9087,15 +9044,9 @@ def _rota_iris_v161(t, contexto=None, spotify_comando=None):
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v161", "fonte": "iris",
                     "aprendeu": False, "falar": False}
-        execucao = {}
-        if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+        execucao = _executar_fila19(
+            spotify_comando, validacao["uris"], resolucao) \
+            if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V161[sessao] = {
                 "validacao": validacao, "uris": validacao["uris"]}
@@ -9163,13 +9114,9 @@ def _rota_iris_v160(t, contexto=None, spotify_comando=None):
             return None
         execucao = {}
         if spotify_comando is not None and pendente["uris"]:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": pendente["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+            execucao = _executar_fila19(
+                spotify_comando, pendente["uris"],
+                pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V160.pop(sessao, None)
         resp = iris160.resposta_execucao_v160(
@@ -9229,15 +9176,9 @@ def _rota_iris_v160(t, contexto=None, spotify_comando=None):
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v160", "fonte": "iris",
                     "aprendeu": False, "falar": False}
-        execucao = {}
-        if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "executar_fila_v158",
-                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
-                execucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                execucao = {}
+        execucao = _executar_fila19(
+            spotify_comando, validacao["uris"], resolucao) \
+            if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
             _SPOTIFY_FILA_PENDENTE_V160[sessao] = {
                 "validacao": validacao, "uris": validacao["uris"]}
@@ -10592,15 +10533,21 @@ def _ficha_antes_pesquisa(texto):
     fluxo normal (pesquisa inclusa) segue na mesma fala."""
     _ord="normal"
     try:
-        # bloco18: guard deterministico do frame sintoma ANTES da
-        # ordem/pesquisa (vivo bloco17: longe ainda noticia).
-        _n18=_sem_acento(texto or "")
-        if "roteador" in _n18 and any(k in _n18 for k in ("cai","caindo","reinicia","reiniciando")) and not any(k in _n18 for k in ("preco","link","quanto custa","onde comprar","onde compro","oferta")):
-            _c18=_proc_buscar(texto)
-            _trace_rota("ficha_frame18","hit" if _c18 else "miss",texto)
-            if _c18 and str(_c18.get("resposta") or "").strip():
-                _trace_rota("ficha_hit","memoria:"+str(_c18.get("ficha_id") or "?"),texto)
-                return _c18
+        # bloco19: frame distribuido de rede ANTES da ordem/
+        # pesquisa. Vivo bloco18: longa sem nucleo exato
+        # roteador+cai nem gerava frame e caia em noticia.
+        # Sujeito rede + evento + diagnostico/repeticao decide;
+        # preco/link/compra forte seguem pesquisa.
+        _n19=_sem_acento(texto or "")
+        _suj19=bool(re.search(r"\b(roteador|modem|internet|wi-?fi|rede|sinal)\b",_n19))
+        _ev19=bool(re.search(r"\b(cai|caindo|caiu|queda|reinicia|reiniciando|reiniciou|desliga|desligando|desconecta|desconectando|oscila|oscilando|instavel|some|sumindo)\b|sem sinal|sem internet",_n19))
+        _dg19=bool(re.search(r"\b(confiro|conferir|confere|testo|testar|teste|verifico|verificar|primeiro|primeira|resolvo|resolver|trocar|sozinho|sozinha)\b|toda noite|toda hora|antes de",_n19))
+        if _suj19 and _ev19 and (_dg19 or "roteador" in _n19) and not any(k in _n19 for k in ("preco","link","quanto custa","onde comprar","onde compro","oferta")):
+            _c19=_proc_buscar(texto)
+            _trace_rota("ficha_frame19","hit" if _c19 else "miss",texto)
+            if _c19 and str(_c19.get("resposta") or "").strip():
+                _trace_rota("ficha_hit","memoria:"+str(_c19.get("ficha_id") or "?"),texto)
+                return _c19
         _ord=_ordem_rota10(texto)
         _trace_rota("ficha_antes_pesquisa", _ord, texto)
         if _ord != "memoria_primeiro":
@@ -10612,15 +10559,6 @@ def _ficha_antes_pesquisa(texto):
             _core=re.split(r"\b(vi uma noticia|noticia comparando|qual o melhor|compara|comparando)\b",_sem_acento(texto))[0].strip(" ,")
             cache = _proc_buscar(_core) if len(_core)>=12 and _core!=_sem_acento(texto).strip() else None
             _trace_rota("ficha_reformulada","hit" if cache else "miss",texto)
-            if not cache:
-                # bloco17 frame intencao+slots (melhoria: semantic
-                # frame, nao palavra solta): sintoma roteador+
-                # cai/reinicia sem preco/link recupera a canonica
-                # pela consulta do frame; miss segue pesquisa.
-                _n17=_sem_acento(texto)
-                if "roteador" in _n17 and any(k in _n17 for k in ("cai","caindo","reinicia","reiniciando","desliga")) and not any(k in _n17 for k in ("preco","link","quanto custa","onde comprar")):
-                    cache=_proc_buscar("roteador wifi caindo reiniciando o que confiro primeiro")
-                    _trace_rota("ficha_frame","hit" if cache else "miss",texto)
         if cache and str(cache.get("resposta") or "").strip():
             _trace_rota("ficha_hit","memoria:"+str(cache.get("ficha_id") or "?"),texto)
             print("bloco10 ficha antes pesquisa: tempo_ms=%s metricas=%s"

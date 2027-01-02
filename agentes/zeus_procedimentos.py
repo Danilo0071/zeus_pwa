@@ -799,18 +799,29 @@ def buscar(texto, limiar=0.75):
     alvo = _nucleo(texto)
     # bloco14: sintoma estavel com cauda volatil (noticia de hoje)
     # nao veta a ficha; volatil so barra sem nucleo de sintoma.
-    _sintoma = "roteador" in alvo and bool(alvo & {"cai", "reinicia"})
-    # bloco18: frame deterministico antes de indice/candidatas.
+    # bloco19 frame distribuido: sujeito de rede + evento +
+    # diagnostico/repeticao. Vivo bloco18: frase longa sem o
+    # nucleo exato roteador+cai nao gerava ficha_frame18 e caia
+    # em noticia. Melhoria: representacao distribuida por slots,
+    # degradacao graciosa sem parse perfeito
+    # (lacuna.dev.tiptreesystems.com/work/distributing-
+    # representation-for-robust-interpretation).
+    _n19 = _sem_acento(texto)
+    _sujeito19 = bool(re.search(r"\b(roteador|modem|internet|wi-?fi|rede|sinal)\b", _n19))
+    _evento19 = bool(re.search(r"\b(cai|caindo|caiu|queda|reinicia|reiniciando|reiniciou|desliga|desligando|desconecta|desconectando|oscila|oscilando|instavel|some|sumindo)\b|sem sinal|sem internet", _n19))
+    _diag19 = bool(re.search(r"\b(confiro|conferir|confere|testo|testar|teste|verifico|verificar|primeiro|primeira|resolvo|resolver|trocar|sozinho|sozinha)\b|toda noite|toda hora|antes de", _n19))
+    _sintoma = _sujeito19 and _evento19 and (_diag19 or "roteador" in alvo)
+    # bloco19: frame deterministico antes de indice/candidatas.
     # Vivo bloco17: indice/Rust podiam nem ver a canonica e a
     # parafrase longe caia em noticia. Melhoria real: rota
     # deterministica de intencao conhecida antes do LLM/busca,
     # modelo so no ambiguo (elliotone.com/newsletter/2026-02-07-
     # issue-14-intent-routing-and-deterministic-ai-control-flow).
     # Preco/link/compra forte seguem pesquisa, nunca ficha.
-    _n18 = _norm(texto)
-    _compra18 = any(k in _n18 for k in ("preco", "link", "quanto custa",
+    _n19b = _sem_acento(texto)
+    _compra19 = any(k in _n19b for k in ("preco", "link", "quanto custa",
         "onde comprar", "onde compro", "melhor preco", "oferta"))
-    if _sintoma and not _compra18 and _seguro(texto):
+    if _sintoma and not _compra19 and _seguro(texto):
         with _LOCK:
             _carregar(); _semear_canonicas()
             for _f in _FICHAS:
@@ -904,12 +915,12 @@ def buscar(texto, limiar=0.75):
                 continue
             # Entidade nova no pedido (Terra-Marte x ficha Terra-Lua)
             # muda a resposta: nao reaproveita.
-            # bloco17 frame intencao+slots: roteador+cai/reinicia
+            # bloco19 frame intencao+slots: rede+evento+diagnostico
             # e o slot que decide; aparelho citado no contexto
             # (celular/TV/computador/noticia) nao e entidade nova
             # para a canonica. Preco/link ja barraram na rota.
-            _frame17 = (ficha.get("id") == _CANONICA_ID and _sintoma)
-            if _nota_rust is None and not _frame17 and ent_pedido - obrigatorias - core - {"internet"}:
+            _frame19 = (ficha.get("id") == _CANONICA_ID and _sintoma)
+            if _nota_rust is None and not _frame19 and ent_pedido - obrigatorias - core - {"internet"}:
                 continue
             numeros_ficha = set(re.findall(
                 r"\d+(?:[.,]\d+)?",
