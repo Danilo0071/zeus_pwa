@@ -22,10 +22,16 @@ fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
     format!("{{\"tipo\":\"{}\",\"resposta\":\"{}\",\"acao\":\"{}\",\
              \"fonte\":\"rust-dono\",\"aprendeu\":false,\"falar\":true,\
              \"stream_frases\":true,\"guardar_fila\":{},\"segmentos\":{},\
-             \"executar\":{},\"falar_texto\":\"{}\"}}",
+             \"executar\":{},\"retry_resolver\":{},\"diag_obrigatorio\":{},\
+             \"falar_texto\":\"{}\"}}",
             tipo, esc2(resposta), acao, guardar, lista_json(segmentos),
             // bloco21: fila repetida/guardar/estado e intencao de
             // efeito nao executado: servidor reexecuta, nunca replay
+            matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"),
+            // bloco22: fila = efeito pendente: retry resolver 1x
+            // (rate limit Spotify) e diag nomeado obrigatorio;
+            // guardada sem diag era o vivo b21 (fila_diag20={}).
+            if matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado") {1} else {0},
             matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"),
             esc2(resposta)) // bloco15 voz=texto sempre
 }
@@ -221,6 +227,8 @@ mod tests {
     #[test]
     fn fila_repetida_idempotente_e_nova_guarda() {
         let r = dono(FILA, None, true, FILA, true).unwrap();
+        assert!(r.contains("\"retry_resolver\":1")
+                && r.contains("\"diag_obrigatorio\":true"), "{}", r);
         assert!(r.contains("\"tipo\":\"fila_repetida\"")
                 && r.contains("\"guardar_fila\":false")
                 && r.contains("\"executar\":true"), "{}", r);
