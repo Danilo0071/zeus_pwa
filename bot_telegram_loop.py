@@ -12858,6 +12858,7 @@ def _tg_spotify_resolver_plano_v165(arg):
                           "nome": _dev19.get("name") or "",
                           "tipo": _dev19.get("type") or "",
                           "is_active": bool(_dev19.get("is_active")),
+                          "is_restricted": bool(_dev19.get("is_restricted")),
                           "volume_percent": _dev19.get("volume_percent")},
              "trechos": []}
     for trecho in pedido.get("trechos") or []:
@@ -12991,112 +12992,146 @@ def _tg_spotify_resolver_plano_v165(arg):
     return _json165.dumps(saida, ensure_ascii=False)
 
 def _tg_spotify_executar_fila_v165(arg):
-    """Toca fila confirmada so em aparelho ATIVO; sem ativo nao
-    escolhe aparelho calado nem toca substituto."""
-    import json as _json165
+    """Bloco20 executor vivo: tenta candidatos (ativo > caixa/TV
+    > livre) e estrategias do plano Rust; erro nomeado com
+    etapa/status/code, nunca engolido. Spotify oficial:
+    transfer play=true garante reproducao no novo aparelho,
+    start aceita device_id, ordem entre endpoints nao
+    garantida, restrito nao aceita controle. Confirmacao =
+    current_playback is_playing + item pedido + device."""
+    import json as _json165, time as _t20
     try:
         pedido = _json165.loads(arg or "{}")
     except Exception:
         pedido = {}
-    uris = [u for u in (pedido.get("uris") or []) if u][:50]
+    uris = list(dict.fromkeys(
+        [u for u in (pedido.get("uris") or []) if u]))[:50]
     sp = _tg_spotify_cliente()
-    if sp is None or not uris:
-        return _json165.dumps({"tocou": False, "artista": ""})
+    if sp is None:
+        return _json165.dumps({"tocou": False, "erro": "sem_credencial"})
+    if not uris:
+        return _json165.dumps({"tocou": False, "erro": "sem_uri"})
+    plano = pedido.get("plano20") if isinstance(
+        pedido.get("plano20"), dict) else {}
+    estrategias = [e for e in (plano.get("estrategias") or
+                   ["transfer_play_start", "start_direto",
+                    "transfer_sem_play_start"])]
+    excluir = set(pedido.get("excluir") or [])
+    tentativas = []
+    def _erro(etapa, e, dev):
+        tentativas.append({
+            "etapa": etapa,
+            "status": getattr(e, "http_status", None),
+            "code": str(getattr(e, "code", "") or "")[:40],
+            "aparelho_tipo": dev.get("type") or "",
+            "aparelho_nome": dev.get("name") or "",
+            "is_active": bool(dev.get("is_active")),
+            "is_restricted": bool(dev.get("is_restricted"))})
+        _tg_spotify_log_erro("fila20_" + etapa, e)
     try:
         devs = sp.devices().get("devices", []) or []
-        # bloco19: executor honra transferir/wake_first/device_id
-        # (antes ignorava o payload e so tocava se ja ativo;
-        # caixa disponivel vol70 ficava fila guardada). Spotify
-        # oficial: PUT /me/player transfer + play com device_id;
-        # ordem entre endpoints nao garantida, verificar estado.
-        _livres=[d for d in devs if d.get("id") and not d.get("is_restricted")]
-        def _rank19(d):
-            _tipo=str(d.get("type") or "").lower(); _nome=str(d.get("name") or "").lower()
-            return (0 if d.get("id")==pedido.get("device_id") else 1,
-                    0 if d.get("is_active") else 1,
-                    0 if _tipo in ("speaker","tv") or "caixa" in _nome else 1)
-        _livres.sort(key=_rank19)
-        ativo = _livres[0].get("id") if _livres else None
-        if not ativo:
-            return _json165.dumps({"tocou": False, "artista": "",
-                                   "erro": "sem_aparelho_disponivel"})
-        _dev_obj=next((d for d in _livres if d.get("id")==ativo),{})
-        if not _dev_obj.get("is_active") and (pedido.get("transferir") or pedido.get("wake_first")):
+    except Exception as e:
+        _erro("devices", e, {})
+        return _json165.dumps({"tocou": False, "erro": "devices_falhou",
+            "etapa": "devices",
+            "status": getattr(e, "http_status", None),
+            "tentativas": tentativas}, ensure_ascii=False)
+    def _rank20(d):
+        _tipo = str(d.get("type") or "").lower()
+        _nome = str(d.get("name") or "").lower()
+        return (0 if d.get("id") == pedido.get("device_id") else 1,
+                0 if d.get("is_active") else 1,
+                0 if _tipo in ("speaker", "tv") or "caixa" in _nome else 1)
+    candidatos = sorted(
+        [d for d in devs if d.get("id")
+         and not d.get("is_restricted")
+         and d.get("id") not in excluir], key=_rank20)
+    restritos = [d for d in devs if d.get("id")
+                 and d.get("is_restricted")]
+    if not candidatos:
+        return _json165.dumps({
+            "tocou": False, "erro": "sem_aparelho_disponivel",
+            "etapa": "devices", "restritos": len(restritos),
+            "aparelhos": len(devs), "tentativas": tentativas},
+            ensure_ascii=False)
+    ultimo = {}
+    for dev in candidatos[:max(1, int(plano.get(
+            "max_candidatos") or 3))]:
+        ativo = dev.get("id")
+        iniciado = False
+        for estrategia in estrategias:
             try:
-                sp.transfer_playback(ativo, force_play=False)
-                import time as _t19; _t19.sleep(0.6)
-            except Exception as _e19:
-                _tg_spotify_log_erro("transfer_playback19",_e19)
-        uris = list(dict.fromkeys(uris))  # sem repetir na fila
-        # v189: start_playback com a lista inteira tocava so a
-        # primeira em aparelho que ignora o resto; toca a primeira
-        # e enfileira as outras uma a uma (add_to_queue).
-        _tg_spotify_tentar(sp.start_playback, device_id=ativo,
-                           uris=uris[:1], etapa="executar_fila_v165")
-        # v190: espera a primeira faixa assumir antes de enfileirar
-        # (add_to_queue na corrida era apagado pela troca de contexto)
-        # e cada item tenta 2x sozinho; falha no meio NAO reinicia a
-        # lista inteira (restart tocava so a primeira de novo =
-        # parcial reportado como total).
-        import time as _t190
+                if estrategia.startswith("transfer"):
+                    sp.transfer_playback(
+                        ativo,
+                        force_play=(estrategia == "transfer_play_start"))
+                    _t20.sleep(0.6)
+                sp.start_playback(device_id=ativo, uris=uris[:1])
+                iniciado = True
+                tentativas.append({"etapa": estrategia, "ok": True,
+                    "aparelho_tipo": dev.get("type") or "",
+                    "aparelho_nome": dev.get("name") or ""})
+                break
+            except Exception as e:
+                _erro(estrategia, e, dev)
+                ultimo = {"tocou": False, "erro": "start_recusado",
+                          "etapa": estrategia,
+                          "status": getattr(e, "http_status", None),
+                          "code": str(getattr(e, "code", "") or "")[:40],
+                          "device_id": ativo,
+                          "aparelho_tipo": dev.get("type") or "",
+                          "aparelho_nome": dev.get("name") or ""}
+                # 403/404 neste aparelho: proxima estrategia/candidato
+                continue
+        if not iniciado:
+            continue
+        # confirma primeira faixa; ordem entre endpoints nao
+        # garantida (oficial), entao poll curto com device+item
+        confirmado = False; artista = ""
         for _ in range(10):
             try:
-                _pb = sp.current_playback()
-                if ((_pb or {}).get("item") or {}).get("uri") == uris[0]:
+                pb = sp.current_playback() or {}
+                faixa = pb.get("item") or {}
+                if faixa.get("uri") == uris[0] and pb.get("is_playing"):
+                    confirmado = True
+                    artista = ", ".join(
+                        x.get("name") or ""
+                        for x in (faixa.get("artists") or []))
                     break
             except Exception:
                 pass
-            _t190.sleep(0.3)
+            _t20.sleep(0.3)
         enfileiradas = 1
         for _u in uris[1:]:
             _ok_u = False
             for _tent in range(2):
                 try:
                     sp.add_to_queue(_u, device_id=ativo)
-                    enfileiradas += 1
-                    _ok_u = True
-                    break
-                except Exception:
-                    _t190.sleep(0.4)
+                    enfileiradas += 1; _ok_u = True; break
+                except Exception as e:
+                    _erro("add_to_queue", e, dev); _t20.sleep(0.4)
             if not _ok_u and enfileiradas == 1:
-                # v191 rollback: aparelho sem fila (add_to_queue
-                # recusado logo no 1o item, ex. TV) ficava parcial
-                # 1 de N e ainda gastava 2 retries por faixa ate
-                # estourar o prazo do cliente. Volta o fallback
-                # lista inteira SO neste caso; falha no meio, com
-                # itens ja enfileirados, nao reinicia (parcial
-                # rotulado abaixo).
                 try:
-                    _tg_spotify_tentar(sp.start_playback, device_id=ativo,
-                       uris=uris, etapa="executar_fila_v165_lista")
+                    sp.start_playback(device_id=ativo, uris=uris)
                     enfileiradas = len(uris)
-                except Exception:
-                    pass
+                except Exception as e:
+                    _erro("start_lista", e, dev)
                 break
-        artista = ""
-        try:
-            pb = sp.current_playback()
-            faixa = (pb or {}).get("item") or {}
-            # so confirma artista se e a faixa que mandamos tocar;
-            # current_playback atrasado devolvia o artista anterior
-            if faixa.get("uri") == uris[0]:
-                artista = ", ".join(x.get("name") or ""
-                                    for x in (faixa.get("artists") or []))
-                if enfileiradas < len(uris):
-                    artista += " (fila parcial: %d de %d enfileiradas)" % (
-                        enfileiradas, len(uris))
-        except Exception:
-            pass
-        _confirmado=bool(artista)
-        return _json165.dumps({"tocou": True, "iniciado": True,
-                               "confirmado": _confirmado,
-                               "device_id": ativo,
-                               "artista": artista,
-                               "fila_total": len(uris),
-                               "fila_enfileiradas": enfileiradas},
-                              ensure_ascii=False)
-    except Exception:
-        return _json165.dumps({"tocou": False, "artista": ""})
+        if enfileiradas < len(uris) and artista:
+            artista += " (fila parcial: %d de %d enfileiradas)" % (
+                enfileiradas, len(uris))
+        return _json165.dumps({
+            "tocou": bool(confirmado), "iniciado": True,
+            "confirmado": confirmado, "device_id": ativo,
+            "aparelho_tipo": dev.get("type") or "",
+            "aparelho_nome": dev.get("name") or "",
+            "artista": artista, "fila_total": len(uris),
+            "fila_enfileiradas": enfileiradas,
+            "tentativas": tentativas}, ensure_ascii=False)
+    ultimo["tentativas"] = tentativas
+    return _json165.dumps(ultimo or {
+        "tocou": False, "erro": "sem_aparelho_disponivel",
+        "tentativas": tentativas}, ensure_ascii=False)
 
 def _tg_spotify_comando(acao, argumento=None):
     """Despachante dos comandos de Spotify no Telegram (mesma semantica
