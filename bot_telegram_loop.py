@@ -12841,7 +12841,24 @@ def _tg_spotify_resolver_plano_v165(arg):
         devs = sp.devices().get("devices", []) or []
     except Exception:
         devs = []
+    # bloco19: disponivel != ativo. Devolve device escolhido
+    # (ativo > caixa/TV > primeiro livre) para o executor
+    # transferir/acordar em vez de guardar fila com caixa ligada.
+    _livres=[d for d in devs if d.get("id") and not d.get("is_restricted")]
+    def _rank19(d):
+        _tipo=str(d.get("type") or "").lower(); _nome=str(d.get("name") or "").lower()
+        return (0 if d.get("is_active") else 1,
+                0 if _tipo in ("speaker","tv") or "caixa" in _nome else 1)
+    _livres.sort(key=_rank19)
+    _dev19=_livres[0] if _livres else {}
     saida = {"aparelho_ativo": any(d.get("is_active") for d in devs),
+             "aparelho_disponivel": bool(_dev19),
+             "device_id": _dev19.get("id") or "",
+             "aparelho": {"id": _dev19.get("id") or "",
+                          "nome": _dev19.get("name") or "",
+                          "tipo": _dev19.get("type") or "",
+                          "is_active": bool(_dev19.get("is_active")),
+                          "volume_percent": _dev19.get("volume_percent")},
              "trechos": []}
     for trecho in pedido.get("trechos") or []:
         tipo = str(trecho.get("tipo") or "artista")
@@ -12987,9 +13004,29 @@ def _tg_spotify_executar_fila_v165(arg):
         return _json165.dumps({"tocou": False, "artista": ""})
     try:
         devs = sp.devices().get("devices", []) or []
-        ativo = next((d.get("id") for d in devs if d.get("is_active")), None)
+        # bloco19: executor honra transferir/wake_first/device_id
+        # (antes ignorava o payload e so tocava se ja ativo;
+        # caixa disponivel vol70 ficava fila guardada). Spotify
+        # oficial: PUT /me/player transfer + play com device_id;
+        # ordem entre endpoints nao garantida, verificar estado.
+        _livres=[d for d in devs if d.get("id") and not d.get("is_restricted")]
+        def _rank19(d):
+            _tipo=str(d.get("type") or "").lower(); _nome=str(d.get("name") or "").lower()
+            return (0 if d.get("id")==pedido.get("device_id") else 1,
+                    0 if d.get("is_active") else 1,
+                    0 if _tipo in ("speaker","tv") or "caixa" in _nome else 1)
+        _livres.sort(key=_rank19)
+        ativo = _livres[0].get("id") if _livres else None
         if not ativo:
-            return _json165.dumps({"tocou": False, "artista": ""})
+            return _json165.dumps({"tocou": False, "artista": "",
+                                   "erro": "sem_aparelho_disponivel"})
+        _dev_obj=next((d for d in _livres if d.get("id")==ativo),{})
+        if not _dev_obj.get("is_active") and (pedido.get("transferir") or pedido.get("wake_first")):
+            try:
+                sp.transfer_playback(ativo, force_play=False)
+                import time as _t19; _t19.sleep(0.6)
+            except Exception as _e19:
+                _tg_spotify_log_erro("transfer_playback19",_e19)
         uris = list(dict.fromkeys(uris))  # sem repetir na fila
         # v189: start_playback com a lista inteira tocava so a
         # primeira em aparelho que ignora o resto; toca a primeira
@@ -13050,7 +13087,11 @@ def _tg_spotify_executar_fila_v165(arg):
                         enfileiradas, len(uris))
         except Exception:
             pass
-        return _json165.dumps({"tocou": True, "artista": artista,
+        _confirmado=bool(artista)
+        return _json165.dumps({"tocou": True, "iniciado": True,
+                               "confirmado": _confirmado,
+                               "device_id": ativo,
+                               "artista": artista,
                                "fila_total": len(uris),
                                "fila_enfileiradas": enfileiradas},
                               ensure_ascii=False)
