@@ -7392,7 +7392,7 @@ def _prova_persistencia_v168():
         except Exception:
             return {"fonte": "ausente"}
     m = metricas() or {}
-    return {"fichas": m.get("fichas"), "formato": m.get("formato"), "persistencia": m.get("persistencia")}
+    return {"fichas": m.get("fichas"), "canonica": m.get("canonica"), "formato": m.get("formato"), "persistencia": m.get("persistencia")}  # bloco15
 def _diag_linguistica_rust():
     try:
         _zl = _linguistica()
@@ -8857,13 +8857,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": ("Fila guardada e confirmada, "
-                                    "Danilo: " + _nomes + ". Nenhum "
-                                    "aparelho do Spotify esta ativo "
-                                    "agora, a TV nao esta ligada "
-                                    "nele. Liga o Spotify e me fala "
-                                    "toca que executo essa mesma "
-                                    "ordem.")}
+                    "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
         if validacao["erro"]:
             # conversa10: resolver falhou (rede/aparelho): fila fica
             # GUARDADA pelo pedido e ele diz isso; "toca" re-resolve
@@ -8880,11 +8874,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": ("Fila guardada, Danilo: "
-                                    + _nomes + ". Nao consegui "
-                                    "resolver no Spotify agora. Me "
-                                    "fala toca em seguida que tento "
-                                    "essa mesma ordem.")}
+                    "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
         if validacao["pendente"]:
             if validacao["uris"] and validacao.get("executavel"):
                 _pendente_v162_guardar(sessao, {
@@ -8894,25 +8884,13 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": ("Fila guardada e confirmada, "
-                                    "Danilo: " + _nomes + ". Nenhum "
-                                    "aparelho do Spotify esta ativo "
-                                    "agora, a TV nao esta ligada "
-                                    "nele. Liga o Spotify e me fala "
-                                    "toca que executo essa mesma "
-                                    "ordem.")}
+                    "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
         if validacao["erro"] or not validacao["uris"]:
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
                     "stream_frases": True,
-                    "falar_texto": ("Fila guardada e confirmada, "
-                                    "Danilo: " + _nomes + ". Nenhum "
-                                    "aparelho do Spotify esta ativo "
-                                    "agora, a TV nao esta ligada "
-                                    "nele. Liga o Spotify e me fala "
-                                    "toca que executo essa mesma "
-                                    "ordem.")}
+                    "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
         execucao = {}
         if spotify_comando is not None:
             try:
@@ -9464,6 +9442,32 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             _r3 = None
         if _r3:
             return _r3
+    # bloco15: hardware antes do Spotify tambem no fallback
+    # (Rust fora do ar nao pode virar TV curta/Spotify).
+    if re.search(r"\b(tv|televisao)\b", n) and re.search(
+            r"sem luzinha|nem a luzinha|luzinha nao acende|nao acende|"
+            r"nao liga|nem liga|sem energia|apagada de vez|queimou|"
+            r"tela preta|sem imagem|nao aparece nada|standby|"
+            r"desligou e nao volta|nao liga mais|sem sinal de vida", n):
+        pend = _pendente_v162_obter(dono)
+        resp = ("Isso e a TV sem energia, Danilo, nao e o Spotify. "
+                "Faz assim, com calma: 1) confere se o cabo de "
+                "energia esta firme atras da TV e na tomada; "
+                "2) testa a tomada com outro aparelho ou troca a "
+                "TV de tomada, sem filtro de linha no meio; "
+                "3) aperta o botao fisico de ligar na propria TV, "
+                "nao so o controle; 4) se nao acender nem a "
+                "luzinha, tira da tomada por 1 minuto e liga de "
+                "novo. Se continuar sem luzinha, e defeito de "
+                "energia/fonte: nao abre a TV, leva pra "
+                "assistencia ou chama um tecnico.")
+        if pend:
+            resp += (" Sua fila do Spotify segue guardada na "
+                     "mesma ordem; quando a TV voltar, me fala "
+                     "'toca'.")
+        return {"resposta": resp, "acao": "tv_quebrada",
+                "fonte": "iris", "aprendeu": False, "falar": True,
+                "stream_frases": True, "falar_texto": resp}
     # --- TV / Spotify sem aparelho: passo completo, sem LLM ---
     if re.search(r"\b(tv|televisao)\b", n) and re.search(
             r"spotify|desligad|nao (ta|esta) ligada|nao liga|sem aparelho|nenhum aparelho|o que (eu )?faco|como (eu )?faco", n) \
@@ -9598,11 +9602,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 "acao": "spotify_fila_pendente_v162",
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
-                "falar_texto": ("Fila guardada, Danilo. Nenhum "
-                                "aparelho do Spotify esta ativo "
-                                "agora, a TV nao esta ligada nele. "
-                                "Liga o Spotify e me fala toca que "
-                                "executo essa mesma ordem.")}
+                "falar_texto": validacao["resposta"]}  # bloco15 voz=texto
     return None
 
 

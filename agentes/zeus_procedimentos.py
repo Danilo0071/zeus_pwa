@@ -40,7 +40,9 @@ _ARQ_NEURALESE = os.getenv("ZEUS_PROCEDIMENTOS_NEURALESE_ARQ") or (
 _CHAVE_B2 = "memoria/procedimentos_neuralese.json"
 _INDICE = {}
 _PERSIST = {"b2_baixar": None, "b2_salvar": None, "ok": None,
-            "fonte": None, "erro": None}
+            "fonte": None, "erro": None, "canonica": False,
+            "canonica_persistida": False, "semeadura_erro": None}
+_CANONICA_ID = "canonica-roteador-cai-reinicia"
 try:
     from agentes.zeus_ficha_neuralese import (
         codificar as _neu_cod, decodificar as _neu_dec,
@@ -291,6 +293,14 @@ def configurar_persistencia(b2_baixar, b2_salvar):
     _salvar grava B2+R2 e rele conferindo hash. Fail-closed no ok."""
     _PERSIST["b2_baixar"] = b2_baixar if callable(b2_baixar) else None
     _PERSIST["b2_salvar"] = b2_salvar if callable(b2_salvar) else None
+    # bloco15: handler chega depois da carga local (43): recarrega
+    # merge local+B2/R2 e semeia/persiste a canonica ja na ligacao,
+    # nao so num buscar futuro que a rota pode nem alcancar.
+    global _CARREGADO
+    with _LOCK:
+        _CARREGADO = False
+        _PERSIST["canonica_persistida"] = False
+        _carregar()
     return bool(_PERSIST["b2_salvar"])
 
 
@@ -329,49 +339,58 @@ def _persistir_b2_r2(linhas):
 
 
 def _carregar():
+    """Merge local + B2/R2 por id (atualizado_em maior vence):
+    arquivo local velho (sync) nao sombreia mais a canonica que ja
+    esta no B2/R2, e vice-versa. No fim semeia a canonica
+    idempotente por id (bloco15): /prova/metricas ja mostram 44."""
     global _FICHAS, _CARREGADO
     if _CARREGADO:
         return
-    _FICHAS = []
+    por_id = {}
+    def _juntar(ficha):
+        _normalizar(ficha)
+        fid = ficha.get("id")
+        if not fid:
+            return
+        velha = por_id.get(fid)
+        if velha is None or int(ficha.get("atualizado_em") or 0) >= \
+                int(velha.get("atualizado_em") or 0):
+            por_id[fid] = ficha
     try:
         with open(_ARQ_NEURALESE, encoding="utf-8") as f:
             for linha in f:
                 linha = linha.strip()
                 if linha:
                     try:
-                        _FICHAS.append(_normalizar(_neu_dec(linha)))
+                        _juntar(_neu_dec(linha))
                     except Exception:
                         continue
     except Exception:
-        _FICHAS = []
-    if not _FICHAS and _PERSIST["b2_baixar"]:
+        pass
+    if _PERSIST["b2_baixar"]:
         try:
             dados = _PERSIST["b2_baixar"](_CHAVE_B2)
             for linha in (dados or {}).get("linhas") or []:
                 try:
-                    _FICHAS.append(_normalizar(_neu_dec(linha)))
+                    _juntar(_neu_dec(linha))
                 except Exception:
                     continue
-            if _FICHAS:
+            if por_id:
                 _PERSIST.update(ok=True, fonte="b2+r2", erro=None)
         except Exception:
             pass
-    if not _FICHAS:  # legado JSON: le e migra p/ Neuralese
+    if not por_id:  # legado JSON: le e migra p/ Neuralese
         try:
             with open(_ARQ, encoding="utf-8") as f:
                 dados = json.load(f)
-            _FICHAS = [_normalizar(f) for f in dados] if isinstance(
-                dados, list) else []
+            for ficha in dados if isinstance(dados, list) else []:
+                _juntar(ficha)
         except Exception:
-            _FICHAS = []
-        _CARREGADO = True
-        _reindexar()
-        if _FICHAS:
-            _salvar()
-        return
+            pass
+    _FICHAS = list(por_id.values())
     _CARREGADO = True
     _reindexar()
-
+    _semear_canonicas()
 
 def _salvar():
     """Grava Neuralese (1 linha/ficha) local + B2/R2 se handler ligado.
@@ -623,18 +642,59 @@ def _adaptar(ficha, texto):
     return " ".join(partes)
 
 
-def _semear_canonicas():
-    """Bloco14: ficha canonica de sintoma com pre-condicao tipada
-    (roteador + cai/reinicia) semeada se ausente no B2/R2/local;
-    miss vivo era ficha inexistente, nao limiar. Melhoria: gated
-    procedural reuse, condicao de uso junto do procedimento
-    (contract.place/en/journal/gated-skill-reuse-skill-nb-2026-12-05)."""
-    core = {"roteador", "cai", "reinicia"}
+def _canonica_presente():
+    agora = int(time.time())
     for f in _FICHAS:
-        _normalizar(f)
-        if f.get("status") == "ativa" and core.issubset(
-                set(f.get("conceitos") or [])):
-            return
+        if f.get("id") == _CANONICA_ID and f.get("status") == "ativa" \
+                and int((f.get("volatilidade") or {}).get("expira_em")
+                        or 0) >= agora:
+            return True
+    return False
+
+
+def _verificar_canonica_persistida():
+    """Leitura de volta: local e, com handler, B2/R2 tem o id.
+    Sem handler, local basta (fonte=local)."""
+    try:
+        with open(_ARQ_NEURALESE, encoding="utf-8") as f:
+            local_ok = any(_CANONICA_ID in linha for linha in f)
+    except Exception:
+        local_ok = False
+    if not _PERSIST["b2_salvar"]:
+        _PERSIST["canonica_persistida"] = bool(local_ok)
+        return bool(local_ok)
+    remoto_ok = False
+    if _PERSIST["b2_baixar"]:
+        try:
+            dados = _PERSIST["b2_baixar"](_CHAVE_B2) or {}
+            remoto_ok = any(_CANONICA_ID in str(linha)
+                            for linha in dados.get("linhas") or [])
+        except Exception as exc:
+            _PERSIST["semeadura_erro"] = str(exc)[:160]
+    ok = bool(local_ok and remoto_ok and _PERSIST.get("ok"))
+    _PERSIST["canonica_persistida"] = ok
+    if not ok and not _PERSIST.get("semeadura_erro"):
+        _PERSIST["semeadura_erro"] = (
+            "canonica sem leitura de volta local=%s b2r2=%s ok=%s"
+            % (local_ok, remoto_ok, _PERSIST.get("ok")))
+    return ok
+
+
+def _semear_canonicas():
+    """Bloco15: seed idempotente por chave natural (id fixo), na
+    carga/configuracao/metricas/buscar -- nao so no buscar, que a
+    rota viva pode nem alcancar (fichas ficavam 43). Ficha outra
+    com os mesmos conceitos NAO conta como canonica semeada.
+    Melhoria: seed idempotente por chave estavel + leitura de
+    volta, rodar duas vezes nao muda nada
+    (encore.dev/articles/seed-database-local-development)."""
+    if _canonica_presente():
+        _PERSIST["canonica"] = True
+        if not _PERSIST["canonica_persistida"]:
+            _salvar()
+            _verificar_canonica_persistida()
+        return False
+    _FICHAS[:] = [f for f in _FICHAS if f.get("id") != _CANONICA_ID]
     resp = ("Confira primeiro isto, Danilo: a fonte e o cabo de "
             "energia do roteador, firmes e sem esquentar. Se nao "
             "resolver, siga nesta ordem: testar outra tomada sem "
@@ -650,8 +710,8 @@ def _semear_canonicas():
     ficha = _nova_ficha(
         "roteador wifi caindo reiniciando o que confiro primeiro",
         resp, "canonica_bloco14", 0, "procedimento_conceitual")
-    ficha["id"] = "canonica-roteador-cai-reinicia"
-    ficha["conceitos"] = sorted(core)
+    ficha["id"] = _CANONICA_ID
+    ficha["conceitos"] = ["cai", "reinicia", "roteador"]
     ficha["entidades_obrigatorias"] = ["roteador"]
     ficha["assunto"] = "roteador"
     ficha["exemplos"] = [
@@ -663,8 +723,10 @@ def _semear_canonicas():
         "pre-condicao roteador+cai/reinicia; passos sem trocar "
         "aparelho primeiro")
     _FICHAS.append(_normalizar(ficha))
+    _PERSIST["canonica"] = True
     _salvar()
-
+    _verificar_canonica_persistida()
+    return True
 
 def buscar(texto, limiar=0.75):
     inicio = time.monotonic()
@@ -958,8 +1020,10 @@ def metricas():
         dados["fichas"] = len(_FICHAS)
         dados["formato"] = "neuralese"
         dados["memoria_rust"] = os.getenv("ZEUS_MEMORIA_RUST", "1").strip() != "0"
-        dados["persistencia"] = {k: _PERSIST[k]
-                                 for k in ("ok", "fonte", "erro")}
+        dados["persistencia"] = {k: _PERSIST[k] for k in (
+            "ok", "fonte", "erro", "canonica",
+            "canonica_persistida", "semeadura_erro")}
+        dados["canonica"] = _canonica_presente()
         dados["fichas_ativas"] = sum(
             1 for f in _FICHAS if f.get("status") == "ativa")
         dados["telemetria_ultima"] = dict(_TELEMETRIA[-1]) \
