@@ -97,15 +97,25 @@ pub fn ordem(texto: &str) -> String {
 pub fn gate_compra(texto: &str, resposta: &str) -> String {
     let t = crate::norm(texto);
     let compra = palavra(&t, &["comprar", "compra", "preco", "precos",
-        "loja", "oferta", "promocao"]) || has(&t, &["quanto custa",
+        "loja", "oferta", "promocao", "aluguel", "anuncio", "anuncios"])
+        || has(&t, &["quanto custa",
         "onde compro", "melhor preco", "vale a pena comprar"]);
     let r = resposta.to_lowercase();
     let tem_preco = r.contains("r$") && r.chars().any(|c| c.is_ascii_digit());
     let tem_fonte = r.contains("http://") || r.contains("https://");
-    let completo = !compra || (tem_preco && tem_fonte);
+    // bloco31: preco e link do MESMO anuncio (linha do preco ou a
+    // seguinte); preco solto + link de outro anuncio nao completa.
+    let linhas: Vec<&str> = r.lines().collect();
+    let junto = linhas.iter().enumerate().any(|(i, l)| {
+        l.contains("r$") && l.chars().any(|c| c.is_ascii_digit())
+            && (l.contains("http") || linhas.get(i + 1)
+                .map(|n| n.contains("http")).unwrap_or(false))
+    });
+    let completo = !compra || (tem_preco && tem_fonte && junto);
     let mut faltando: Vec<&str> = vec![];
     if compra && !tem_preco { faltando.push("\"preco\""); }
     if compra && !tem_fonte { faltando.push("\"fonte\""); }
+    if compra && !junto { faltando.push("\"anuncio_preco_link\""); }
     format!("{{\"compra\":{},\"tem_preco\":{},\"tem_fonte\":{},\"completo\":{},\"faltando\":[{}]}}",
         compra, tem_preco, tem_fonte, completo, faltando.join(","))
 }
@@ -142,6 +152,13 @@ mod tests {
         let g = gate_compra("onde comprar roteador wifi 6", "Recomendo o modelo X.");
         assert!(g.contains("\"completo\":false") && g.contains("preco") && g.contains("fonte"));
         let g = gate_compra("onde comprar roteador", "Sai por R$ 299. Fontes: https://loja.exemplo/x");
+        assert!(g.contains("\"completo\":true"));
+        // bloco31: preco solto + link de outro anuncio = parcial
+        let g = gate_compra("aluguel casa preco link",
+            "Achei por R$ 1.200.\nFontes:\n- outro\n  https://portal.exemplo/9");
+        assert!(g.contains("\"completo\":false") && g.contains("anuncio_preco_link"));
+        let g = gate_compra("aluguel casa preco link",
+            "- Casa Betania | R$ 1.200 (conferido em portal.exemplo)\n  https://portal.exemplo/1");
         assert!(g.contains("\"completo\":true"));
         assert!(gate_compra("o que e pix", "Pagamento instantaneo.").contains("\"compra\":false"));
     }
