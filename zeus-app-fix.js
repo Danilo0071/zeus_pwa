@@ -2276,13 +2276,7 @@
        generica do servidor/previa. Grok nao localizado: nao inventa. */
     var nRoteia=semAcento(texto);
     var ehCod141=ehCodigo(texto); /* v141 codigo vai direto ao servidor/sandbox */
-    /* Iris v164: data local so pergunta pura; v165 correcao 80 tambem vai ao servidor; 86 clima/moto e 88
-       hora/Natal vao ao servidor (v163 viravam so data). */
-    if(!ehCod141&&/(que dia|qual dia|qual e o dia|data de hoje|que data|dia e hoje|dia da semana)/.test(nRoteia)&&!/clima|chuva|moto|fim de semana|belo horizonte|que horas|horas sao|natal|compara|temperatura|certo|certa|correcao|corrigid|errada|ficou/.test(nRoteia)){
-      var respData='Hoje é '+new Date().toLocaleDateString('pt-BR',
-        {weekday:'long',day:'numeric',month:'long',year:'numeric'})+', Danilo.';
-      bolha('zeus',respData); falarJarvis(respData); status('te esperando'); return;
-    }
+    /* bloco34 correcao: data/hora sem atalho local; servidor _relogio34 dono unico (amanha/depois nao viram hoje no cliente). */
     if(!ehCod141&&/\bqual (foi )?o erro\b|\bo que falhou\b|\bqual erro\b/.test(nRoteia)){
       var respErro=textoUltimoErro();
       bolha('zeus',respErro); falarJarvis(respErro); status('te esperando'); return;
@@ -2309,7 +2303,7 @@
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
     var _ehAnuncio31=/\b(aluguel|alugar|imovel|apartamento|casa|roteador|wi-?fi ?6|anuncio|preco|comprar|loja|oferta|betania|bethania|vagalume)\b/.test(nRoteia); /* correcao16 bloco31: repetir anuncio vai ao servidor/cache, nunca dedup cliente */
     var _ehCont32=/\b(nao entendi|me explica|explica melhor|explica de novo|como assim|me fala de novo|fala de novo|diz de novo|releia|leia de novo|o que voce falou|resume isso)\b/.test(nRoteia); /* bloco32: continuacao repetida vai ao servidor, nunca dedup cliente */
-    var _ehRelogio34=/\b(que horas|hora agora|horas agora|qual a hora|que dia|qual a data|data de hoje|dia da semana|daqui a [0-9]+ dias?)\b/.test(nRoteia); /* bloco34: repetir relogio/data vai ao servidor, nunca dedup cliente */
+    var _ehRelogio34=!/\bque horas (abre|fecha|comeca|termina)\b/.test(nRoteia)&&/\b(que horas|hora agora|horas agora|qual a hora|que dia|qual a data|data de (hoje|amanha|depois de amanha)|dia da semana|amanha e que dia|depois de amanha.*que dia|daqui a [0-9]+ dias?)\b/.test(nRoteia); /* bloco34: repetir relogio/data vai ao servidor, nunca dedup cliente */
     var _ehComandoRep=_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
     var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
@@ -3363,7 +3357,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=110; /* escuta/transcricao ao vivo + aprendizado */
+  var ZEUS_FIX_VERSAO=185; /* bloco34 correcao: quebra cache cliente velho (barra v=185) */ /* escuta/transcricao ao vivo + aprendizado */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
