@@ -13155,10 +13155,21 @@ def _tg_spotify_nomes_faixas_v165(arg):
            .split("?")[0] for u in uris]
     faixas = []
     try:
+        # correcao bloco30 (oficial Spotify Get Several Tracks:
+        # developer.spotify.com/personal/documentation/web-api/
+        # reference/get-several-tracks): um item por ID pedido,
+        # na ordem do pedido, indisponivel = null no slot
+        # original. Slot nunca some nem troca de faixa: uri do
+        # PEDIDO manda (relinking nao muda a identidade) e
+        # resposta curta e completada com slot vazio nomeado.
         dados = sp.tracks(ids) or {}
-        for uri, f in zip(uris, dados.get("tracks") or []):
-            if isinstance(f, dict) and f.get("uri"):
-                faixas.append(_tg_spotify_faixa_v165(f))
+        _tracks30 = list(dados.get("tracks") or [])
+        _tracks30 += [None] * (len(uris) - len(_tracks30))
+        for uri, f in zip(uris, _tracks30):
+            if isinstance(f, dict) and (f.get("uri") or f.get("name")):
+                _fx30 = _tg_spotify_faixa_v165(f)
+                _fx30["uri"] = uri
+                faixas.append(_fx30)
             else:
                 faixas.append({"uri": uri, "titulo": "", "nome": "",
                                "artistas": []})
@@ -13167,8 +13178,10 @@ def _tg_spotify_nomes_faixas_v165(arg):
         for uri, tid in zip(uris, ids):
             try:
                 f = sp.track(tid) or {}
-                if isinstance(f, dict) and f.get("uri"):
-                    faixas.append(_tg_spotify_faixa_v165(f))
+                if isinstance(f, dict) and (f.get("uri") or f.get("name")):
+                    _fx30 = _tg_spotify_faixa_v165(f)
+                    _fx30["uri"] = uri
+                    faixas.append(_fx30)
                     continue
             except Exception:
                 pass
