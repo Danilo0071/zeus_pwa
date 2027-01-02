@@ -1,0 +1,163 @@
+{
+  "job_id": "PT-20270102-001243-20CA",
+  "criado_em": "2027-01-02T00:12:43-03:00",
+  "criado_ts": 1798859563.2293084,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada NEARUSDT SELL score-4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia SHORT / SELL (score -4 de 4; limiar SELL 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 -6.29% | 0 cruz./24h | ATR 1.105% | vol x1.42): RSI15m=36.2, ATR15m=1.105%, momentum 2h=-1.477%, tendência 1h=baixa, funding=0.006046%.\nPlano: stop 2.21%, alvo 4.42% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme SELL SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance NEARUSDT: preço=2.5440 | var24h=1.76% | máx24h=2.7390 | mín24h=2.3280 | vol24h=397636888 | Mark=2.54468324 | FundingRate=+0.0061%\nCandidatos elegíveis neste ciclo (escolhido o de maior score): CCUSDT -2, NEARUSDT -4\n📈 Vigia NEAR: swing (SHORT) — padrão swing; RSI15m 35.3; 15m baixa / 1h baixa / 4h alta; EMA200 1h acima (+6.28%, 0 cruz./24h); suporte 2.519 (+0.6%); resistência 2.741 (+8.17%). Score técnico -4/4.Leque atual: CCUSDT + NEARUSDT + STRKUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): NEARUSDT SHORT (-4/4, RSI 36.2, ATR 1.105%) | STRKUSDT SHORT (-2/4, RSI 30.6, ATR 1.182%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +4.8803 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 1.23x funding -0.0193% RRliq 3.32x (vaga trocada de STRKUSDT)); SELL +2.2612 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 32.61 vol 1.17x funding +0.0081% RRliq 2.09x); SELL +3.4725 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04103 vol 1.20x funding +0.0050% RRliq 2.97x (vaga trocada de UNIUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))\nPreço atual do NEARUSDT: 2.545 | Saldo Demo: 4711.48 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"SELL\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "NEARUSDT",
+    "lado": "SELL",
+    "score": -4,
+    "score_ajustado": -4,
+    "componentes": {
+      "ema15m": -1,
+      "ema1h": -1,
+      "rsi": -1,
+      "mom2h": -1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": -6.2875,
+    "limiar_cruz_24h": 0,
+    "limiar_atr_pct": 1.105,
+    "limiar_vol_x": 1.42,
+    "rsi": 36.2,
+    "atr_pct": 1.105,
+    "mom_2h_pct": -1.477,
+    "tendencia_1h": "baixa",
+    "funding_pct": 0.006046,
+    "ema200_1h": 2.3841,
+    "cruz_ema200": 0,
+    "vol_ratio": 1.42,
+    "stop_pct": 2.21,
+    "tp_alvo_pct": 4.42,
+    "custo_rt_pct": 0.1,
+    "preco": 2.545,
+    "saldo_usdt": 4711.48343531,
+    "capital_disp": 4711.48343531,
+    "alavancagem_max": 2,
+    "abertas": [],
+    "leque": [
+      "CCUSDT",
+      "NEARUSDT",
+      "STRKUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "CCUSDT",
+          "motivo": "CC SELL score-4 zona0,097305-0,097695 vol2,5 RRliq2,69 stop1,54 tp4,5",
+          "decidido_ts": 1798854471,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "NEARUSDT",
+          "motivo": "NEAR SELL plano vivo zona2,566856-2,577144 stop1,98 tp4,5",
+          "decidido_ts": 1798855033,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "STRKUSDT",
+          "motivo": "STRK SELL score-2 zona0,0715566-0,0718434 vol1,31 RRliq1,84 stop2,3 tp4,5",
+          "decidido_ts": 1798859259,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "CCUSDT",
+        "NEARUSDT",
+        "STRKUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "Candidatos elegíveis neste ciclo (escolhido o de maior score): CCUSDT -2, NEARUSDT -4\n",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia NEAR: swing (SHORT) — padrão swing; RSI15m 35.3; 15m baixa / 1h baixa / 4h alta; EMA200 1h acima (+6.28%, 0 cruz./24h); suporte 2.519 (+0.6%); resistência 2.741 (+8.17%). Score técnico -4/4.",
+    "vigia_opiniao": {
+      "ts": "2027-01-02T00:00:38-03:00",
+      "ts_epoch": 1798858838,
+      "simbolo": "NEARUSDT",
+      "padrao": "swing",
+      "vela": null,
+      "direcao": "SHORT",
+      "timeframes": {
+        "15m": {
+          "rsi": 35.3,
+          "ema9": 2.5618,
+          "ema21": 2.5796,
+          "tendencia": "baixa"
+        },
+        "1h": {
+          "ema9": 2.5925,
+          "ema21": 2.6063,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 2.5972,
+          "ema21": 2.5108,
+          "tendencia": "alta"
+        }
+      },
+      "score_tecnico": -4,
+      "componentes": {
+        "ema15m": -1,
+        "ema1h": -1,
+        "rsi": -1,
+        "mom2h": -1
+      },
+      "suporte": 2.519,
+      "resistencia": 2.741,
+      "dist_suporte_pct": 0.6,
+      "dist_resistencia_pct": 8.17,
+      "ema200_1h": 2.3843,
+      "ema200_dist_pct": 6.28,
+      "cruz_ema200_24h": 0,
+      "regime": "acima_ema200",
+      "vol_ratio": 0.82,
+      "funding_pct": 0.0054,
+      "spread_pct": 0.0396,
+      "atr_15m_pct": 1.26,
+      "resumo": "padrão swing; RSI15m 35.3; 15m baixa / 1h baixa / 4h alta; EMA200 1h acima (+6.28%, 0 cruz./24h); suporte 2.519 (+0.6%); resistência 2.741 (+8.17%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "SELL",
+      "reutilizado": true,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): NEARUSDT SHORT (-4/4, RSI 36.2, ATR 1.105%) | STRKUSDT SHORT (-2/4, RSI 30.6, ATR 1.182%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +4.8803 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0993 vol 1.23x funding -0.0193% RRliq 3.32x (vaga trocada de STRKUSDT)); SELL +2.2612 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 32.61 vol 1.17x funding +0.0081% RRliq 2.09x); SELL +3.4725 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.04103 vol 1.20x funding +0.0050% RRliq 2.97x (vaga trocada de UNIUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))",
+    "dados_mercado": "Binance NEARUSDT: preço=2.5440 | var24h=1.76% | máx24h=2.7390 | mín24h=2.3280 | vol24h=397636888 | Mark=2.54468324 | FundingRate=+0.0061%"
+  },
+  "chave_decisao": "entrada:NEARUSDT:SELL:score-4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
