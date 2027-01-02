@@ -4391,6 +4391,10 @@ def _diag31_texto():
         linhas.append("- local37: categoria=%s cidade=%s fonte=%s n=%s executor=%s erros=%s etapas=%s" % (
             _loc.get("categoria"),_loc.get("cidade"),_loc.get("fonte"),
             _loc.get("n"),_loc.get("executor"),_loc.get("erros") or {},_loc.get("etapas") or ""))
+    _not=dict(globals().get("_NOT38_DIAG") or {})
+    linhas.append("- noticia38: tema=%s fonte=%s n=%s erros=%s etapas=%s" % (
+            _not.get("tema"),_not.get("fonte"),_not.get("n"),
+            _not.get("erros") or {},_not.get("etapas") or "sem_registro_neste_host"))
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -6970,6 +6974,123 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
         "dados":{"local37":info}}
 
 
+
+# bloco38: noticia do dia dono unico na rota viva. Antes sem dono:
+# _google_news_resultados descartava pubDate/fonte do item e o
+# pedido caia na cadeia/LLM recontando sem data por manchete.
+# Fonte oficial do formato: RSS 2.0 pubDate RFC-822
+# https://www.rssboard.org/rss-specification ; parse oficial
+# Python email.utils.parsedate_to_datetime
+# https://docs.python.org/3/library/email.utils.html
+_NOT38_DIAG={}
+_NOT38_CACHE={}
+def _conceitual_noticia38(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(o que e|o que significa|significado de|para que serve)\b[^.?!]*\b(noticia|manchete)\b",n):
+        return {"resposta":("Noticia, Danilo, e o relato de um fato recente "
+          "publicado por um veiculo, com data e fonte. Manchete e o "
+          "titulo curto que resume esse fato; ela nao substitui a "
+          "materia nem prova sozinha que o fato esta confirmado."),
+          "acao":"conceitual_noticia38","fonte":"interna","aprendeu":False}
+    return None
+def _tema_noticia38(texto):
+    n=_sem_acento(texto or "")
+    for tema in ("bitcoin","cripto","economia","futebol","ipatinga","minas gerais","brasil","mundo","tecnologia","politica","dolar"):
+        if re.search(r"\b"+tema+r"\b",n): return tema
+    m=re.search(r"\b(?:noticia|noticias|manchete|manchetes|novidade|novidades)\s+(?:de|do|da|sobre)\s+([a-z0-9][a-z0-9 \-]{1,40})",n)
+    if m:
+        tema=re.sub(r"\b(hoje|agora|por favor|pra mim|para mim)\b.*$","",m.group(1)).strip(" ?.")
+        if tema and tema not in ("hoje","agora"): return tema[:40]
+    return "brasil"
+def _eh_noticia38(texto):
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(significa|historia|como fazer|curso|fotossintese|saldo|posicao|trade|clima|vai chover|cotacao do dolar|grama do ouro)\b",n): return False
+    return bool(re.search(r"\b(noticia|noticias|manchete|manchetes|novidade|novidades)\b",n)
+      or re.search(r"\b(o que (ta|esta) (pegando|rolando)|o que rolou|o que aconteceu|me atualiza|alguma novidade)\b",n))
+def _noticias38_fetch(tema):
+    import html as _h38,urllib.parse,urllib.request,xml.etree.ElementTree as _ET38
+    from email.utils import parsedate_to_datetime as _pdt38
+    q=(tema+" hoje") if "hoje" not in tema else tema
+    url=("https://news.google.com/rss/search?q=%s&hl=pt-BR&gl=BR&ceid=BR:pt-419"
+         % urllib.parse.quote(q))
+    req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0 (Zeus assistente pessoal)",
+      "Accept":"application/rss+xml, application/xml, text/xml"})
+    with urllib.request.urlopen(req,timeout=6) as resp:
+        raiz=_ET38.fromstring(resp.read())
+    itens=[]
+    for item in raiz.iter("item"):
+        titulo=_h38.unescape(re.sub(r"<[^>]+>","",item.findtext("title") or "")).strip()
+        link=(item.findtext("link") or "").strip()
+        fonte_el=item.find("source")
+        fonte=(fonte_el.text or "").strip() if fonte_el is not None else ""
+        if fonte and titulo.endswith(" - "+fonte): titulo=titulo[:-(len(fonte)+3)].strip()
+        try: quando=_pdt38(item.findtext("pubDate") or "")
+        except Exception: quando=None
+        if titulo and link.startswith("http"):
+            itens.append({"titulo":titulo,"url":link,"fonte":fonte or "news.google.com",
+                          "quando":quando,"guid":(item.findtext("guid") or link).strip()})
+    return itens
+def _noticia38(texto,contexto=None,com_rede=True,payload_fn=None,agora=None):
+    if not _eh_noticia38(texto): return None
+    import time as _t38
+    from datetime import timezone as _tz38
+    tema=_tema_noticia38(texto); erros={}
+    ts,resp_cache,inf=_NOT38_CACHE.get(tema,(0,"",{}))
+    idade=int(_t38.time()-ts) if ts else 99999
+    itens=None
+    if payload_fn is not None:
+        try: itens=payload_fn()
+        except Exception as e: erros["payload"]=type(e).__name__; itens=None
+        if isinstance(itens,dict): erros.update(itens.get("_erros") or {}); itens=itens.get("itens")
+    elif com_rede:
+        try: itens=_noticias38_fetch(tema)
+        except Exception as e: erros["google_news_rss"]=_erro_http(e); itens=None
+    else:
+        erros["rede"]="desligada"
+    if itens:
+        vistos=set(); limpos=[]
+        for it in itens:
+            chave=_sem_acento(it.get("titulo") or "")+"|"+str(it.get("url") or "")
+            if chave in vistos or not it.get("titulo") or not str(it.get("url") or "").startswith("http"): continue
+            vistos.add(chave); limpos.append(it)
+        limpos.sort(key=lambda x:(x.get("quando") is not None,x.get("quando")),reverse=True)
+        limpos=limpos[:3]
+        if limpos:
+            try:
+                from zoneinfo import ZoneInfo as _ZI38; fuso=_ZI38("America/Sao_Paulo")
+            except Exception:
+                from datetime import timezone as _tzx,timedelta as _tdx; fuso=_tzx(_tdx(hours=-3))
+            linhas=[]
+            for it in limpos:
+                q=it.get("quando"); data="data nao informada pela fonte"
+                if q is not None:
+                    if q.tzinfo is None: q=q.replace(tzinfo=_tz38.utc)
+                    data=q.astimezone(fuso).strftime("%d/%m %H:%M")+" America/Sao_Paulo"
+                linhas.append("- %s | %s | %s | %s"%(it["titulo"],it.get("fonte") or "fonte nao informada",data,it["url"]))
+            resp=("Manchetes sobre %s, Danilo (mais recente primeiro):\n%s\n"
+                  "Fonte: Google News RSS (hl=pt-BR, gl=BR); data/hora de cada "
+                  "manchete vem do pubDate do item, convertida p/ America/Sao_Paulo."
+                  %(tema,"\n".join(linhas)))
+            _NOT38_CACHE[tema]=(_t38.time(),resp,{"tema":tema,"n":len(limpos)})
+            _NOT38_DIAG.clear(); _NOT38_DIAG.update(tema=tema,n=len(limpos),
+              fonte="google_news_rss",erros=erros,etapas="rss_pubdate_ordenado")
+            return {"resposta":resp,"acao":"noticia38","fonte":"google_news_rss",
+                    "aprendeu":False,"dados":{"tema":tema,"n":len(limpos)}}
+        erros["rss"]="sem_item_com_titulo_link"
+    if resp_cache and idade<=1800:
+        _NOT38_DIAG.clear(); _NOT38_DIAG.update(tema=tema,n=inf.get("n",0),
+          fonte="cache_noticia38",erros=erros,etapas="cache_%ss"%idade)
+        return {"resposta":resp_cache+"\n(cache de %ss, fonte nao respondeu agora)"%idade,
+                "acao":"noticia38_cache","fonte":"cache_noticia38","aprendeu":False,
+                "dados":{"tema":tema,"cache_idade_s":idade}}
+    _NOT38_DIAG.clear(); _NOT38_DIAG.update(tema=tema,n=0,fonte=None,
+      erros=erros,etapas="sem_item")
+    return {"resposta":("Nao confirmei manchete sobre %s agora, Danilo: a fonte "
+      "nao respondeu ou veio sem titulo/link/data aproveitavel, e nao vou "
+      "inventar noticia. Quer que eu tente de novo daqui a pouco?"%tema),
+      "acao":"noticia38_sem_fonte","fonte":"google_news_rss","aprendeu":False,
+      "dados":{"tema":tema,"erros":erros}}
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -7028,6 +7149,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _loc37=_local37(t, contexto, com_rede=com_rede)  # bloco37 servico local antes externo
     if _loc37 is not None:
         _loc37=dict(_loc37); _loc37["interpretacao"]={"intencao":"busca_local","fonte_entendimento":"local37_antes_externo"}; return _loc37
+    _conc38=_conceitual_noticia38(t, contexto)  # bloco38 conceitual antes noticia
+    if _conc38 is not None:
+        return _conc38
+    _not38=_noticia38(t, contexto, com_rede=com_rede)  # bloco38 noticia antes externo
+    if _not38 is not None:
+        _not38=dict(_not38); _not38["interpretacao"]={"intencao":"noticia","fonte_entendimento":"noticia38_antes_externo"}; return _not38
     if not com_rede:
         return None
     n = _sem_acento(t)
@@ -9046,7 +9173,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_noticia_rss_pubdate_fonte_link_cache", "diag": dict(_NOT38_DIAG)}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12398,6 +12525,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _loc37v=_local37(t, contexto)  # bloco37 chaveiro/guincho rota viva
     if _loc37v is not None:
         return _loc37v
+    _conc38v=_conceitual_noticia38(t, contexto)  # bloco38 conceitual antes noticia
+    if _conc38v is not None:
+        return _conc38v
+    _not38v=_noticia38(t, contexto)  # bloco38 noticia manchete data fonte link
+    if _not38v is not None:
+        return _not38v
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
