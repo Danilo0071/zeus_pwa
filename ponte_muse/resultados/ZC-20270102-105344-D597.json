@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20270102-105344-D597",
+  "tipo": "tarefa_navegador",
+  "consulta": "Quanto custa um roteador Wi-Fi 6? Traz preço, loja e link do anúncio",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T13:53:54.615114+00:00",
+  "status": "erro",
+  "resumo": "falha executando anuncio31 no computador: expected string or bytes-like object, got 'module'"
+}
