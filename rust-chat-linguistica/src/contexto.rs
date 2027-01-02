@@ -50,9 +50,17 @@ pub fn historico(contexto: Option<&J>) -> Vec<Fala> {
     match contexto {
         Some(J::Arr(a)) => itens = a.clone(),
         Some(obj @ J::Obj(_)) => {
+            // bloco5: ultimas E historico unidos sem duplicar
+            // (primeira chave nao vazia descartava a outra, onde
+            // a criacao da lista podia estar sozinha).
             for chave in ["ultimas", "historico", "mensagens", "conversa", "turnos"] {
                 if let Some(J::Arr(a)) = obj.get(chave) {
-                    if !a.is_empty() { itens = a.clone(); break; }
+                    // so dedupe ENTRE chaves; duplicata dentro da
+                    // mesma lista e evento (DuplicataIgnorada).
+                    let antes = itens.clone();
+                    for item in a {
+                        if !antes.contains(item) { itens.push(item.clone()); }
+                    }
                 }
             }
             for chave in ["ultima_resposta", "resposta_anterior"] {
@@ -88,7 +96,7 @@ pub fn historico(contexto: Option<&J>) -> Vec<Fala> {
             outro => (String::new(), outro.texto().trim().to_string()),
         };
         if !texto.is_empty() {
-            let de = if ["zeus", "assistant", "bot", "model", "ia"].contains(&de.as_str()) {
+            let de = if ["zeus", "assistant", "assistente", "bot", "model", "ia", "sistema"].contains(&de.as_str()) {
                 "zeus"
             } else {
                 "danilo"
