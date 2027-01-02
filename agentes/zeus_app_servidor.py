@@ -8793,7 +8793,13 @@ def _sessao24_salvar(**campos):
                                    in _sn30.items()
                                    if vv not in (None, [], {}, "")}}
                         if _fund30: _nova30[_sub30] = _fund30
-                    if _f30: v = _f30({**_velha30, **_nova30,
+                    if _f30 and v.get("texto") and \
+                            _velha30.get("texto") and \
+                            str(v["texto"]).strip() != \
+                            str(_velha30["texto"]).strip() and \
+                            not (v.get("uris") or v.get("faixas")):
+                        v = _f30(v)  # fila nova sem uris: sem herdar
+                    elif _f30: v = _f30({**_velha30, **_nova30,
                         "faixas": (_velha30.get("faixas") or []) +
                                   (v.get("faixas") or [])})
                 dados[k] = v
@@ -8935,7 +8941,15 @@ def _fila25_canonica(pend):
     # Spotify responder de novo.
     _uris30 = list(pend.get("uris") or val.get("uris") or
                    (res.get("uris") if isinstance(res, dict) else []) or [])
-    if _uris30 and len([x for x in nomes if x]) < len(_uris30):
+    # correcao bloco30 (upstream): guardar chegava com
+    # validacao/resolucao pobres e uris=[]; a derivacao exigia
+    # uris e os nomes do texto/resposta eram descartados ->
+    # persistia nomes/faixas/uris vazios. Sem uri, nomes
+    # derivados (segmentos menos faltantes) persistem como
+    # nomes pedidos; alinhamento com uri continua seguro:
+    # so segmentos == uris apos tirar faltantes nomeados.
+    if len([x for x in nomes if x]) < max(len(_uris30), 1) or \
+            (not _uris30 and not [x for x in nomes if x]):
         _txt30 = str(pend.get("texto") or "")
         _seg30 = _txt30.split(":", 1)[1] if ":" in _txt30 else _txt30
         _segs30 = [re.sub(r"^(?:zeus[, ]+)?(?:toca|coloca|poe|bota|"
@@ -8961,7 +8975,10 @@ def _fila25_canonica(pend):
                        (_art30 and _art30 in _norm30(f)))
                        for f in _falt30)
         _segs30 = [x for x in _segs30 if not _faltou30(x)]
-        if len(_segs30) == len(_uris30):
+        if _uris30 and len(_segs30) == len(_uris30):
+            nomes = _segs30
+        elif not _uris30 and _segs30 and \
+                len(_segs30) > len([x for x in nomes if x]):
             nomes = _segs30
     uris_ordem = list(pend.get("uris") or val.get("uris") or
                       (res.get("uris") if isinstance(res, dict) else []) or [])
@@ -8972,7 +8989,10 @@ def _fila25_canonica(pend):
         faixas.sort(key=lambda f: pos.get(f["uri"], len(pos)))
     pend["faixas"] = faixas
     pend["uris"] = [f["uri"] for f in faixas]
-    pend["nomes"] = [f["nome"] for f in faixas]
+    # sem faixas/uris os nomes derivados nao somem: restart
+    # lista as musicas pedidas e "toca" re-resolve o texto.
+    pend["nomes"] = [f["nome"] for f in faixas] or \
+        [str(x) for x in nomes if x]
     pend["nomes_completos"] = bool(faixas) and all(f["nome"] for f in faixas)
     val["faixas"] = faixas; val["uris"] = pend["uris"]
     val["nomes"] = pend["nomes"]; pend["validacao"] = val
@@ -8980,9 +9000,60 @@ def _fila25_canonica(pend):
     pend["versao"] = max(int(pend.get("versao") or 0), 30)
     return pend
 
+def _fila30_pendente(validacao=None, resolucao=None, texto="",
+                     plano=None, faixas=None, tocou=None):
+    # correcao bloco30 upstream: rota viva guardava
+    # validacao/resolucao pobres (uris=[] mesmo com faixas
+    # resolvidas nos trechos, id/name/artists em vez de
+    # uri/nome/artista). Enriquecer ANTES de guardar: faixas
+    # resolvidas (uri+nome+artista, ordem do resolver, slot
+    # vazio nao desloca) entram em validacao e na pendente.
+    val = dict(validacao or {})
+    res = resolucao if isinstance(resolucao, dict) else {}
+    achadas = []
+    def _add30(f):
+        if not isinstance(f, dict): return
+        uri = str(f.get("uri") or "").strip()
+        if not uri and f.get("id"):
+            uri = "spotify:track:" + str(f["id"]).strip()
+        if not uri or any(x["uri"] == uri for x in achadas): return
+        art = f.get("artista") or f.get("artistas") or \
+            f.get("artist") or f.get("artists") or ""
+        if isinstance(art, (list, tuple)):
+            art = ", ".join(str(x.get("name") if isinstance(x, dict)
+                                else x) for x in art if x)
+        elif isinstance(art, dict):
+            art = art.get("name") or ""
+        achadas.append({"uri": uri,
+            "nome": str(f.get("nome") or f.get("titulo") or
+                        f.get("name") or f.get("title") or ""),
+            "artista": str(art or "")})
+    for f in faixas or []: _add30(f)
+    for fonte in (val.get("faixas"), val.get("faixas_nomeadas"),
+                  res.get("faixas"), res.get("tracks"),
+                  res.get("items")):
+        for f in fonte or []: _add30(f)
+    for tr in res.get("trechos") or []:
+        if isinstance(tr, dict):
+            for f in tr.get("faixas") or tr.get("tracks") or []:
+                _add30(f)
+    if achadas:
+        val["faixas"] = achadas
+        if not val.get("uris"):
+            val["uris"] = [f["uri"] for f in achadas]
+        if not [x for x in val.get("nomes") or [] if x]:
+            val["nomes"] = [f["nome"] for f in achadas]
+    pend = {"validacao": val, "uris": val.get("uris") or
+            [f["uri"] for f in achadas], "texto": texto or "",
+            "plano": plano or {}, "resolucao": res,
+            "faixas": achadas, "atualizado_em": time.time()}
+    if tocou is not None: pend["tocou"] = bool(tocou)
+    return _fila25_canonica(pend)
+
 def _fila25_resposta_nomes(resp, pend):
     pend = _fila25_canonica(pend)
-    nomes = [f["nome"] for f in pend["faixas"] if f["nome"]]
+    nomes = [f["nome"] for f in pend["faixas"] if f["nome"]] or \
+        [x for x in pend.get("nomes") or [] if x]
     if not nomes: return resp
     linhas = "\n".join("%d) %s" % (i + 1, n) for i, n in enumerate(nomes))
     if all(n in (resp or "") for n in nomes): return resp
@@ -9146,14 +9217,10 @@ def _fila24_guardar_executada(chave, validacao, texto, plano=None,
     # bloco24: fila que TOCOU tambem persiste (antes: sucesso
     # nunca guardava e "toca" apagava a pendente -> restart/
     # sessao fresca sem pendente, sem historico p/ reconstruir).
-    pend = _fila25_canonica({"validacao": validacao,
-            "uris": (validacao or {}).get("uris") or [],
-            "texto": texto, "plano": plano or {},
-            "resolucao": resolucao if isinstance(resolucao, dict) else {},
-            # bloco28: executada nao reconstrói so da validacao
-            # (perdia faixas/nomes reidratados no restart)
-            "faixas": faixas or (validacao or {}).get("faixas") or [],
-            "tocou": True, "atualizado_em": time.time()})
+    # bloco28: executada nao reconstrói so da validacao
+    # (perdia faixas/nomes reidratados no restart)
+    pend = _fila30_pendente(validacao, resolucao, texto, plano,
+                            faixas=faixas, tocou=True)
     _pendente_v162_guardar(chave, pend)
     _sessao24_salvar(fila=pend)
     return pend
@@ -9216,6 +9283,16 @@ def _pendente_merge23(destino, fonte):
             return _fila25_canonica(fund)
         uris_novas = pend.get("uris") or []
         uris_atuais = atual.get("uris") or []
+        # correcao bloco30: fila NOVA (texto diferente) sem
+        # uris nao herda uris/faixas da velha: "toca"
+        # executaria a fila velha e nome novo alinharia em
+        # uri velha. Pobre sem texto continua preservando.
+        if not uris_novas and pend.get("texto") and \
+                atual.get("texto") and \
+                str(pend["texto"]).strip() != \
+                str(atual["texto"]).strip():
+            destino[chave] = _fila25_canonica(pend)
+            continue
         if uris_novas and not uris_atuais:
             destino[chave] = _rico30(atual, pend)
         elif uris_novas and float(pend.get("atualizado_em") or 0) >= \
@@ -9641,11 +9718,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                     "(a TV nao esta ligada nele), entao nao toquei "
                     "nada. Liga o Spotify na TV ou no celular e me "
                     "fala 'toca' que executo essa mesma ordem.")
-            _pendente_v162_guardar(sessao, {
-                "validacao": validacao,
-                "uris": validacao.get("uris") or [],
-                "texto": t, "plano": plano,
-                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
+            _pendente_v162_guardar(sessao, _fila30_pendente(validacao, resolucao, t, plano))
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
@@ -9660,10 +9733,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                      "nada nem troquei por parecido. Me fala 'toca' "
                      "em seguida que tento essa mesma ordem."
                      % _nomes)
-            _pendente_v162_guardar(sessao, {
-                "validacao": validacao, "uris": [],
-                "texto": t, "plano": plano,
-                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
+            _pendente_v162_guardar(sessao, _fila30_pendente(validacao, resolucao, t, plano))
             return {"resposta": _resp,
                     "acao": "spotify_fila_pendente_v162",
                     "fonte": "iris", "aprendeu": False, "falar": True,
@@ -9684,10 +9754,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                             "aprendeu": False, "falar": True,
                             "stream_frases": True, "falar_texto": _resp21}
             if validacao["uris"] and validacao.get("executavel"):
-                _pendente_v162_guardar(sessao, {
-                    "validacao": validacao, "uris": validacao["uris"],
-                    "texto": t, "plano": plano,
-                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
+                _pendente_v162_guardar(sessao, _fila30_pendente(validacao, resolucao, t, plano))
             return {"resposta": validacao["resposta"],
                     "acao": "spotify_fila_v162", "fonte": "iris",
                     "aprendeu": False, "falar": True,
@@ -9703,10 +9770,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             spotify_comando, validacao["uris"], resolucao) \
             if spotify_comando is not None else {}
         if not (execucao or {}).get("tocou"):
-            _pendente_v162_guardar(sessao, {
-                "validacao": validacao, "uris": validacao["uris"],
-                "texto": t, "plano": plano,
-                "resolucao": resolucao if isinstance(resolucao, dict) else {}})
+            _pendente_v162_guardar(sessao, _fila30_pendente(validacao, resolucao, t, plano))
         else:
             _fila24_guardar_executada(sessao, validacao, t,
                                       plano, resolucao)
@@ -10259,7 +10323,8 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
         _pend28 = _pendente_v162_obter(dono) or (_s24.get("fila") or {})
         _pend28 = _fila27_reidratar(_pend28, spotify_comando, dono)
         _nomes28 = [f["nome"] for f in _pend28.get("faixas") or []
-                    if f.get("nome")]
+                    if f.get("nome")] or \
+            [x for x in _pend28.get("nomes") or [] if x]
         if _nomes28:
             _resp28 = ("Sua fila guardada nessa ordem, Danilo: "
                        + " -> ".join(_nomes28)
@@ -10345,10 +10410,13 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 # toca ficava sem URI e nunca chamava executor.
                 _atual22 = _pendente_v162_obter(dono) or {}
                 if not _atual22.get("uris"):
-                    _pendente_v162_guardar(dono, {
-                        "validacao": {"resposta": "", "uris": [],
-                                      "pendente": True},
-                        "uris": [], "texto": t, "plano": {}})
+                    # correcao bloco30: nao guardar vazio;
+                    # resposta do v162/dono carrega os nomes
+                    _pendente_v162_guardar(dono, _fila30_pendente(
+                        {"resposta": str((_exec3 or {}).get("resposta")
+                                         or _r3.get("resposta") or ""),
+                         "uris": [], "pendente": True},
+                        {}, t, {}))
                 else:
                     _fila_diag22("pendente_uris_preservadas", None, t,
                                  merge=True,
@@ -10510,9 +10578,9 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             return r
         # resolver/bot velho ou erro seco: guarda a ordem pelo
         # pedido e diz a verdade, nunca "abre e da play primeiro".
-        _pendente_v162_guardar(dono, {
-            "validacao": {"resposta": "", "uris": [], "pendente": True},
-            "uris": [], "texto": t, "plano": {}})
+        _pendente_v162_guardar(dono, _fila30_pendente(
+            {"resposta": str((r or {}).get("resposta") or ""),
+             "uris": [], "pendente": True}, {}, t, {}))
         resp = ("Fila guardada, Danilo: %s.\nNenhum aparelho do "
                 "Spotify esta ativo agora (a TV nao esta ligada "
                 "nele), entao nao toquei nada. Liga o Spotify na "
