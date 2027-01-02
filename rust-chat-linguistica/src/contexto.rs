@@ -185,7 +185,17 @@ fn trecho_apos_lista(n: &str) -> Option<String> {
 
 pub fn itens_lista(texto: &str) -> Vec<String> {
     let n = norm(texto);
-    let trecho = match trecho_apos_lista(&n) {
+    // Bloco 3: criacao sem a palavra "lista" ("Tarefas: ...") era
+    // so do dono Python conversa19 e sumia no Rust — agora parseia.
+    let trecho = match trecho_apos_lista(&n).or_else(|| {
+        ["tarefas", "pendencias", "itens", "coisas pra fazer"]
+            .iter().find_map(|m| {
+                let p = n.find(m)?;
+                let resto = n[p + m.len()..].trim_start();
+                resto.strip_prefix(':').or_else(|| resto.strip_prefix('-'))
+                    .map(|x| x.trim_start().to_string())
+            })
+    }) {
         Some(t) => t,
         None => return Vec::new(),
     };
@@ -270,9 +280,18 @@ pub fn projeto_objetivo(texto: &str) -> (String, String) {
     let mut objetivo = String::new();
     if let Some(p) = n.find("projeto") {
         let mut resto = n[p + 7..].trim_start();
-        for pre in ["se chama ", "chama ", "chamado ", "nome e ",
-                    "e o ", "e a ", "e ", ": "] {
-            if let Some(x) = resto.strip_prefix(pre) { resto = x; break; }
+        // "projeto novo se chama Farol Azul": qualificadores e verbo
+        // de nomeacao nao sao o nome (slot = so o valor).
+        loop {
+            let mut tirou = false;
+            for pre in ["novo ", "nova ", "meu ", "minha ", "se chama ",
+                        "chama ", "chamado ", "chamada ", "nome e ",
+                        "e o ", "e a ", "e ", ": "] {
+                if let Some(x) = resto.strip_prefix(pre) {
+                    resto = x; tirou = true; break;
+                }
+            }
+            if !tirou { break; }
         }
         let mut corte = resto.len();
         for sep in [",", ";", ".", " e o objetivo", " objetivo", " lista"] {
@@ -289,7 +308,7 @@ pub fn projeto_objetivo(texto: &str) -> (String, String) {
             if let Some(x) = resto.strip_prefix(pre) { resto = x.trim_start(); break; }
         }
         let mut corte = resto.len();
-        for sep in [",", ";", ".", " lista"] {
+        for sep in [",", ";", ".", ":", " lista"] {
             if let Some(q) = resto.find(sep) { corte = corte.min(q); }
         }
         let cap = resto[..corte].trim_matches(|c| " ,;".contains(c));
@@ -302,7 +321,7 @@ pub fn projeto_objetivo(texto: &str) -> (String, String) {
 
 // duplicata do cliente (enfileira + executa registram a mesma fala):
 // replay idempotente — copia sem resposta aplicada depois dela sai.
-fn limpar_historico(hist: &[Fala], atual_norm: &str) -> Vec<Fala> {
+pub(crate) fn limpar_historico(hist: &[Fala], atual_norm: &str) -> Vec<Fala> {
     let mut h: Vec<Fala> = hist.to_vec();
     if h.last().map(|f| f.de == "danilo" && norm(&f.texto) == atual_norm).unwrap_or(false) {
         h.pop();
@@ -340,7 +359,7 @@ fn limpar_historico(hist: &[Fala], atual_norm: &str) -> Vec<Fala> {
     limpo
 }
 
-fn verbo_lista(n: &str, verbos: &[&str]) -> Option<String> {
+pub(crate) fn verbo_lista(n: &str, verbos: &[&str]) -> Option<String> {
     // "(adiciona|tira) (o|a)? X (na|da lista)?$" — alvo no fim da frase
     let limpo = n.trim_end_matches(['.', ';', '?', '!']).trim();
     for v in verbos {
@@ -364,26 +383,8 @@ fn verbo_lista(n: &str, verbos: &[&str]) -> Option<String> {
     None
 }
 
-const VERBOS_ADD: &[&str] = &["adiciona", "acrescenta", "coloca", "poe"];
-const VERBOS_TIRA: &[&str] = &["tira", "remove", "retira"];
-
-fn replay_itens(hist: &[Fala]) -> Vec<String> {
-    let mut itens: Vec<String> = Vec::new();
-    for fala in hist {
-        // anti-contaminacao: so o Danilo muta a lista
-        if fala.de != "danilo" { continue; }
-        let achados = itens_lista(&fala.texto);
-        if !achados.is_empty() { itens = achados; }
-        let n = norm(&fala.texto);
-        if let Some(novo) = verbo_lista(&n, VERBOS_ADD) {
-            if !itens.contains(&novo) { itens.push(novo); }
-        }
-        if let Some(alvo) = verbo_lista(&n, VERBOS_TIRA) {
-            itens.retain(|i| *i != alvo);
-        }
-    }
-    itens
-}
+pub(crate) const VERBOS_ADD: &[&str] = &["adiciona", "acrescenta", "coloca", "poe"];
+pub(crate) const VERBOS_TIRA: &[&str] = &["tira", "remove", "retira"];
 
 pub struct Resposta {
     pub resposta: String,
@@ -394,105 +395,9 @@ fn resp(r: String, acao: &str) -> Option<Resposta> {
 }
 
 pub fn resposta_lista(texto: &str, contexto: Option<&J>) -> Option<Resposta> {
-    let n = norm(texto);
-    let pede_falta = tem_frase(&n, &["o que falta", "o que esta faltando",
-        "quais faltam", "faltantes", "pendentes", "o que resta"]);
-    let mexe_nela = (tem_frase(&n, VERBOS_ADD) || tem_frase(&n, VERBOS_TIRA))
-        && (n.contains("nela") || n.contains("nisso"));
-    if !n.contains("lista") && !mexe_nela && !pede_falta {
-        return None;
-    }
-    let hist = limpar_historico(&historico(contexto), &n);
-    let mut itens = replay_itens(&hist);
-    let novos = itens_lista(texto);
-    if !novos.is_empty() && tem_frase(&n, &["faz", "cria", "monta", "anota", "lista"]) {
-        itens = novos;
-        if !tem_frase(&n, &["adiciona", "acrescenta", "coloca", "poe", "tira",
-                            "remove", "retira", "de novo", "tinha", "continua",
-                            "me fala", "quais", "falta"]) {
-            return resp(format!("Lista anotada, Danilo: {}.", itens.join(", ")),
-                        "lista_contexto");
-        }
-    }
-    let add_alvo = verbo_lista(&n, VERBOS_ADD)
-        .or_else(|| verbo_lista(&n, &["continua a lista com", "continua com"]));
-    if let Some(alvo) = add_alvo {
-        if tem_frase(&n, &["adiciona", "acrescenta", "coloca", "poe", "continua"]) {
-            for novo in alvo.split(',').flat_map(|p| p.split(" e ")) {
-                let novo = novo.trim().strip_suffix(" na lista")
-                    .or_else(|| novo.trim().strip_suffix(" a lista"))
-                    .unwrap_or(novo.trim()).trim();
-                if !novo.is_empty() && !itens.iter().any(|i| i == novo) {
-                    itens.push(novo.to_string());
-                }
-            }
-            if !itens.is_empty() {
-                return resp(format!("Adicionado, Danilo. Lista agora: {}.",
-                                    itens.join(", ")), "lista_contexto");
-            }
-        }
-    }
-    if let Some(alvo) = verbo_lista(&n, VERBOS_TIRA) {
-        if itens.contains(&alvo) {
-            itens.retain(|i| *i != alvo);
-            let resto = if itens.is_empty() { "vazia".into() } else { itens.join(", ") };
-            return resp(format!("Tirei {}, Danilo. Lista agora: {}.", alvo, resto),
-                        "lista_contexto");
-        }
-        let resto = if itens.is_empty() { "vazia".into() } else { itens.join(", ") };
-        return resp(format!("Nao achei {} na lista desta conversa, Danilo; lista segue: {}.",
-                            alvo, resto), "lista_contexto");
-    }
-    if pede_falta {
-        if itens.is_empty() {
-            return resp("Nao tenho lista nesta conversa ainda, Danilo; me fala os itens que eu anoto sem inventar.".into(),
-                        "lista_contexto");
-        }
-        let mut feitos: Vec<String> = Vec::new();
-        for fonte in std::iter::once(texto.to_string())
-            .chain(hist.iter().map(|h| h.texto.clone())) {
-            for f in feitos_lista(&fonte, &itens) {
-                if !feitos.contains(&f) { feitos.push(f); }
-            }
-        }
-        let pendentes: Vec<&String> = itens.iter().filter(|i| !feitos.contains(i)).collect();
-        let (mut projeto, mut objetivo) = projeto_objetivo(texto);
-        for h in &hist {
-            if h.de != "danilo" { continue; } // projeto/objetivo: fala dele
-            let (p, o) = projeto_objetivo(&h.texto);
-            if projeto.is_empty() { projeto = p; }
-            if objetivo.is_empty() { objetivo = o; }
-            if !projeto.is_empty() && !objetivo.is_empty() { break; }
-        }
-        let mut cabeca = String::new();
-        if !projeto.is_empty() {
-            cabeca = format!("Projeto {}", projeto);
-            if !objetivo.is_empty() {
-                cabeca += &format!(", objetivo {}", objetivo);
-            }
-            cabeca += ". ";
-        }
-        let mut r = cabeca + &if pendentes.is_empty() {
-            "Nao falta nada da lista, Danilo; tudo feito.".to_string()
-        } else {
-            format!("O que falta, Danilo: {}.",
-                    pendentes.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
-        };
-        if !feitos.is_empty() {
-            r += &format!(" Ja feito, fora da pendencia: {}.", feitos.join(", "));
-        }
-        return resp(r, "lista_contexto");
-    }
-    if tem_frase(&n, &["de novo", "tinha", "quais", "o que", "repete",
-                       "me fala", "continua"]) {
-        if !itens.is_empty() {
-            return resp(format!("A lista e: {}, Danilo.", itens.join(", ")),
-                        "lista_contexto");
-        }
-        return resp("Nao tenho lista nesta conversa ainda, Danilo; me fala os itens que eu anoto sem inventar.".into(),
-                    "lista_contexto");
-    }
-    None
+    // Bloco 4: estado estruturado em lista.rs (mesmas strings).
+    crate::lista::responder(texto, contexto)
+        .map(|r| Resposta { resposta: r.resposta, acao: "lista_contexto".into() })
 }
 
 // ---------- correcao como supersessao ----------
@@ -731,40 +636,25 @@ pub fn estado(texto: &str, contexto: Option<&J>) -> Estado {
     if hist.len() < hist_bruto.len() {
         e.eventos.push("DuplicataIgnorada".into());
     }
-    let mut nomes_itens: Vec<String> = Vec::new();
+    // Bloco 4: lista/projeto = fold tipado de lista.rs (pergunta
+    // nao contamina objetivo; eco do Zeus nao muta item).
+    let le = crate::lista::montar(&falas);
+    e.projeto = le.projeto.clone();
+    e.objetivo = le.objetivo.clone();
+    e.itens = le.itens.iter()
+        .map(|i| (i.nome.clone(), i.status.nome().to_string())).collect();
+    e.eventos.extend(le.eventos.iter().cloned());
     for (turno, fala) in falas.iter().enumerate() {
         if fala.de == "zeus" {
-            // anti-contaminacao: Zeus nao muta estado, so ultima_resposta
             e.ultima_resposta = fala.texto.clone();
             continue;
         }
         let n = norm(&fala.texto);
-        let (p, o) = projeto_objetivo(&fala.texto);
-        if !p.is_empty() { e.projeto = p; }
-        if !o.is_empty() { e.objetivo = o; }
-        let achados = itens_lista(&fala.texto);
-        if !achados.is_empty() {
-            nomes_itens = achados;
-            e.eventos.push(format!("ListaCriada(turno {})", turno));
-        }
-        if let Some(novo) = verbo_lista(&n, VERBOS_ADD) {
-            if !nomes_itens.contains(&novo) {
-                nomes_itens.push(novo.clone());
-                e.eventos.push(format!("ItemAdicionado({})", novo));
-            }
-        }
-        if let Some(alvo) = verbo_lista(&n, VERBOS_TIRA) {
-            if nomes_itens.contains(&alvo) {
-                nomes_itens.retain(|i| *i != alvo);
-                e.eventos.push(format!("ItemRemovido({})", alvo));
-            }
-        }
         if let Some(c) = correcao_dia(&fala.texto, &falas[..turno]) {
             e.eventos.push(format!("CorrecaoAplicada({} supersede {})",
                                    c.novo, if c.antigo.is_empty() { "-" } else { &c.antigo }));
-            e.correcao = Some(c); // supersessao: so a ultima vale
+            e.correcao = Some(c);
         }
-        // fila de musica: sequencia preservada, guardada sem aparelho
         let segs = sequencia_segmentos(&fala.texto);
         if segs.len() >= 2 && tem_frase(&n, &["curtidas", "musica", "spotify",
                                               "fila", "toca"]) {
@@ -774,28 +664,11 @@ pub fn estado(texto: &str, contexto: Option<&J>) -> Estado {
         }
         if tem_frase(&n, &["tv nao liga", "tv desligada", "sem luzinha",
                            "televisao nao liga", "tv nao acende"]) {
-            // TV desligada e estado da TV, NUNCA aparelho Spotify
             e.tv_desligada = true;
-            if !e.fila.is_empty() {
-                e.fila_guardada_sem_aparelho = true;
-            }
+            if !e.fila.is_empty() { e.fila_guardada_sem_aparelho = true; }
             e.eventos.push("TvDesligada".into());
         }
     }
-    // feito por segmento, de qualquer fala do Danilo (incl. a atual)
-    let mut feitos: Vec<String> = Vec::new();
-    for fala in &falas {
-        if fala.de != "danilo" { continue; }
-        for f in feitos_lista(&fala.texto, &nomes_itens) {
-            if !feitos.contains(&f) {
-                feitos.push(f.clone());
-                e.eventos.push(format!("ItemFeito({})", f));
-            }
-        }
-    }
-    e.itens = nomes_itens.iter().map(|i| {
-        (i.clone(), if feitos.contains(i) { "feito" } else { "pendente" }.into())
-    }).collect();
     e
 }
 
@@ -862,6 +735,15 @@ pub fn atender(pedido: &J) -> String {
         "resposta_continuacao" => resposta_json(&resposta_continuacao(&texto, contexto)),
         "resposta_memoria_contexto" => resposta_json(&resposta_memoria_caso(&texto, contexto)),
         "resposta_memoria_geral" => resposta_json(&resposta_memoria_geral(&texto, contexto)),
+        "lista" => crate::lista::atender_lista(&texto, contexto),
+        "dono" => {
+            let pend = matches!(pedido.get("pendente"), Some(crate::json::J::Bool(true)));
+            let ptxt = pedido.get("pendente_texto").map(|v| v.texto()).unwrap_or_default();
+            let lista_rust = !matches!(pedido.get("lista_rust"),
+                                       Some(crate::json::J::Bool(false)));
+            crate::dono::dono(&texto, contexto, pend, &ptxt, lista_rust)
+                .unwrap_or_else(|| "null".into())
+        }
         "estado" => "null".into(),
         _ => "null".into(),
     };

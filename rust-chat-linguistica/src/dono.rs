@@ -4,7 +4,7 @@
 // Spotify; Spotify só entra se o pedido é de aparelho/app.
 // Anti-contaminação: pergunta atual nunca é fonte da lista;
 // fila idêntica à guardada é duplicata idempotente, não erro.
-use crate::contexto::{estado, feitos_lista};
+use crate::contexto::estado;
 use crate::json::J;
 use crate::{esc, lista_json, norm, sequencia_segmentos};
 
@@ -28,7 +28,7 @@ fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
 }
 
 pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
-            pendente_texto: &str) -> Option<String> {
+            pendente_texto: &str, lista_rust: bool) -> Option<String> {
     let n = norm(texto);
     let tv = palavra(&n, &["tv", "televisao"]);
     let quebrada = tv && tem(&n, &["sem luzinha", "nem a luzinha",
@@ -114,55 +114,18 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
              toca que executo."));
     }
 
-    // 3) Faltantes: fonte é o histórico, nunca a pergunta atual.
-    if tem(&n, &["o que falta", "o que esta faltando", "quais faltam",
-                 "faltantes", "pendentes", "o que resta", "ainda falta",
-                 "ficou faltando", "falta o que", "quais sao as pendencias",
-                 "itens faltam", "o que ficou"]) {
-        let e = estado("", contexto);
-        if e.itens.is_empty() {
-            // fail-closed so com projeto no contexto: nao devolve a
-            // pergunta nem inventa item; sem projeto, fluxo normal.
-            if e.projeto.is_empty() { return None; }
-            let resp = format!("Projeto {}, Danilo: nao achei os itens                 da lista nesta conversa, entao nao vou inventar                 faltante. Me repete os itens que eu anoto e confiro.",
-                e.projeto);
-            return Some(saida("lista_sem_itens", &resp, "lista_contexto",
-                              false, &[], &resp.clone()));
-        }
-        let nomes: Vec<String> = e.itens.iter().map(|i| i.0.clone()).collect();
-        let mut feitos: Vec<String> = e.itens.iter()
-            .filter(|i| i.1 == "feito").map(|i| i.0.clone()).collect();
-        for f in feitos_lista(texto, &nomes) {
-            if !feitos.contains(&f) { feitos.push(f); }
-        }
-        let pendentes: Vec<String> = nomes.iter()
-            .filter(|i| !feitos.contains(i)).cloned().collect();
-        let mut resp = String::new();
-        if !e.projeto.is_empty() {
-            resp += &format!("Projeto {}", e.projeto);
-            if !e.objetivo.is_empty() {
-                resp += &format!(", objetivo {}", e.objetivo);
+    // 3) Faltantes (bloco 4, lista.rs): fonte e o historico, nunca
+    // a pergunta; resposta SEM emenda de fila Spotify. Rollback
+    // ZEUS_LISTA_RUST=0 chega como lista_rust=false: dono Python.
+    if lista_rust && crate::lista::pede_faltantes(&n) {
+        if let Some(r) = crate::lista::responder(texto, contexto) {
+            // sem projeto e sem itens: fluxo normal, nao fail-closed
+            if r.tipo == "lista_sem_itens" && r.estado.projeto.is_empty() {
+                return None;
             }
-            resp += ". ";
+            return Some(saida(&r.tipo, &r.resposta, "lista_contexto",
+                              false, &[], &r.resposta.clone()));
         }
-        if pendentes.is_empty() {
-            resp += "Nao falta nada da lista, Danilo; tudo feito.";
-        } else {
-            resp += &format!("O que falta, Danilo: {}.",
-                             pendentes.join(", "));
-        }
-        if !feitos.is_empty() {
-            resp += &format!(" Ja feito, fora da pendencia: {}.",
-                             feitos.join(", "));
-        }
-        if tem_fila {
-            resp += "\nFila do Spotify segue guardada nomeada; nenhum \
-                     aparelho ativo agora (TV nao ligada nele). Liga o \
-                     Spotify na TV e me fala 'toca' que executo essa \
-                     mesma ordem.";
-        }
-        return Some(saida("lista_faltantes", &resp, "lista_contexto",
-                          false, &[], &resp.clone()));
     }
 
     // 4) Fila composta: repetida idempotente ou guardar nomeada.
@@ -217,7 +180,7 @@ mod tests {
         let c = ctx(&format!(
             "{{\"ultimas\":[{{\"de\":\"danilo\",\"texto\":\"{}\"}}]}}", FILA));
         let r = dono("a tv nao liga, nem a luzinha acende, o que eu faco?",
-                     Some(&c), true, FILA).unwrap();
+                     Some(&c), true, FILA, true).unwrap();
         assert!(r.contains("\"tipo\":\"tv_quebrada\""), "{}", r);
         assert!(r.contains("tomada") && r.contains("assistencia"));
         assert!(!r.contains("abre o Spotify na TV"));
@@ -225,7 +188,7 @@ mod tests {
     #[test]
     fn tv_spotify_sem_hardware() {
         let r = dono("a tv esta desligada, o spotify nao toca",
-                     None, false, "").unwrap();
+                     None, false, "", true).unwrap();
         assert!(r.contains("\"tipo\":\"tv_spotify\""), "{}", r);
     }
     #[test]
@@ -234,27 +197,27 @@ mod tests {
             farol azul, objetivo organizar a oficina. tarefas: revisar \
             a moto; comprar racao; pagar a conta de luz que ja paguei\"}]}");
         let r = dono("o que falta, qual o nome, o objetivo do projeto?",
-                     Some(&c), false, "").unwrap();
+                     Some(&c), false, "", true).unwrap();
         assert!(r.contains("revisar a moto") && r.contains("comprar racao"), "{}", r);
         assert!(r.contains("fora da pendencia: pagar a conta de luz"), "{}", r);
         assert!(!r.contains("falta, Danilo: qual"), "{}", r);
     }
     #[test]
     fn fila_repetida_idempotente_e_nova_guarda() {
-        let r = dono(FILA, None, true, FILA).unwrap();
+        let r = dono(FILA, None, true, FILA, true).unwrap();
         assert!(r.contains("\"tipo\":\"fila_repetida\"")
                 && r.contains("\"guardar_fila\":false"), "{}", r);
-        let r2 = dono(FILA, None, false, "").unwrap();
+        let r2 = dono(FILA, None, false, "", true).unwrap();
         assert!(r2.contains("\"tipo\":\"fila_guardar\"")
                 && r2.contains("\"guardar_fila\":true"), "{}", r2);
         // "de novo" explícito não é duplicata: guarda/executa de novo
-        let r3 = dono(&format!("{} de novo", FILA), None, true, FILA).unwrap();
+        let r3 = dono(&format!("{} de novo", FILA), None, true, FILA, true).unwrap();
         assert!(r3.contains("\"tipo\":\"fila_guardar\""), "{}", r3);
     }
     #[test]
     fn fora_do_dono_e_none() {
-        assert!(dono("qual o clima em ipatinga?", None, false, "").is_none());
-        assert!(dono("o que falta pra receita de bolo?", None, false, "").is_none());
-        assert!(dono("nao toca nada depois curtidas", None, false, "").is_none());
+        assert!(dono("qual o clima em ipatinga?", None, false, "", true).is_none());
+        assert!(dono("o que falta pra receita de bolo?", None, false, "", true).is_none());
+        assert!(dono("nao toca nada depois curtidas", None, false, "", true).is_none());
     }
 }
