@@ -4971,18 +4971,33 @@ def _codespace_anuncios31(texto, espera_s=None):
     if str(os.getenv("ZEUS_ANUNCIO31_COMPUTADOR","1")).strip()=="0":
         _diag31_chamada("codespace_anuncio31",0,"desligado_env",None); return []
     try:
-        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","28") or 28)
+        espera=float(espera_s if espera_s is not None else os.getenv("ZEUS_ANUNCIO31_COMPUTADOR_ESPERA_S","90") or 90)
     except Exception: espera=28.0
     # correcao9 orcamento: acordar+enfileirar+espera cabe no
     # teto do chat; local nao empilha depois (ver _buscar_rank)
-    espera=max(0.0,min(30.0,espera))
+    espera=max(0.0,min(110.0,espera))  # correcao10: frio cabe no pedido 180s
     try:
         zc=_importar_v108("zeus_codespace")
         if zc is None or not hasattr(zc,"pedir_ferramenta_computador"):
             _diag31_chamada("codespace_anuncio31",0,"modulo_ausente",None); return []
-        acordou=False
-        try: acordou=bool(zc.acordar_codespace()) if hasattr(zc,"acordar_codespace") else False
-        except Exception: acordou=False
+        # correcao10: start negado (escopo codespace) nao enfileira
+        # job morto nem queima a espera; diag so codigos/nomes e a
+        # rota local sequencial continua (erro sem prefixo job_).
+        _diag_start={}
+        try:
+            _diag_start=(zc.acordar_codespace_diag()
+                         if hasattr(zc,"acordar_codespace_diag") else
+                         {"ok":bool(zc.acordar_codespace())})
+        except Exception: _diag_start={"ok":False,"erro":"start_excecao"}
+        acordou=bool(_diag_start.get("ok"))
+        if not acordou:
+            _diag31_chamada("codespace_anuncio31",0,
+                "start_negado_%s_token_%s_nome_%s_estado_%s"%(
+                    _diag_start.get("erro") or "desconhecido",
+                    _diag_start.get("token_env") or "?",
+                    _diag_start.get("nome_fonte") or "?",
+                    _diag_start.get("estado") or "?"),None)
+            return []
         r=zc.pedir_ferramenta_computador(texto,"anuncio31",
             {"texto_anuncio31":texto},origem="app") or {}
         job=str(r.get("job_id") or "")
@@ -4994,7 +5009,7 @@ def _codespace_anuncios31(texto, espera_s=None):
             from zeus_ponte_muse import adaptador_github as _ag31
         except Exception:
             _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
-    fim=time.monotonic()+espera; anuncios=[]; erro="job_espera_%ss_acordou_%s"%(int(espera),acordou)
+    fim=time.monotonic()+espera; anuncios=[]; erro="job_espera_%ss_start%s_estado_%s"%(int(espera),_diag_start.get("start_status") or _diag_start.get("get_status") or 0,_diag_start.get("estado") or "?")
     while True:
         try:
             gh=_ag31()
@@ -5015,7 +5030,7 @@ def _codespace_anuncios31(texto, espera_s=None):
         except Exception as _e:
             erro=_erro_http(_e)
         if time.monotonic()>=fim: break
-        time.sleep(1.0)
+        time.sleep(2.0)
     _diag31_chamada("codespace_anuncio31",len(anuncios),erro,None)
     return anuncios[:6]
 
@@ -8115,7 +8130,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao9_daemon_completo_alias_orcamento", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao10_start_diag_escopo_espera_fria", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),

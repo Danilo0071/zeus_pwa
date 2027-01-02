@@ -1,5 +1,5 @@
 """Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
-Bloco31 correcao9: daemon COMPLETO com ferramenta anuncio31 neste
+Bloco31 correcao10: daemon COMPLETO com ferramenta anuncio31 neste
 arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
 import json, os, re, socket, subprocess, time
 from datetime import datetime, timezone
@@ -154,47 +154,82 @@ def abrir_no_navegador(url):
     return url
 
 
+def _nome_codespace():
+    # correcao10: ZEUS_CODESPACES_NAME ausente no host (diag c9) e a
+    # lista /user/codespaces exige escopo codespace; o nome ja esta
+    # no host do noVNC (<nome>-6080.app.github.dev). So o nome, sem
+    # segredo. Env explicito continua mandando.
+    nome=os.environ.get("ZEUS_CODESPACES_NAME","").strip().strip('"').strip("'")
+    if nome: return nome,"env"
+    m=re.match(r"https://([a-z0-9][a-z0-9-]*)-\d+\.app\.github\.dev",NOVNC_URL or "")
+    return (m.group(1),"novnc") if m else ("","ausente")
+
+def acordar_codespace_diag():
+    """correcao10: start com diagnostico so de codigos/nomes.
+    Oficial GitHub: POST /user/codespaces/{name}/start exige
+    token com escopo codespace (classic/OAuth); token so de repo
+    (ZEUS_GITHUB_TOKEN da ponte) recebe 403/404 e o c9 engolia
+    isso num False, enfileirava job e queimava 28s. Aqui volta
+    {ok,token_env,nome_fonte,estado,get_status,start_status,erro}
+    sem valor de token. 409 = ja iniciando/disponivel."""
+    import urllib.error, urllib.request
+    token_env=token=""
+    for nome_env in ("ZEUS_CODESPACES_TOKEN","ZEUS_GITHUB_TOKEN",
+                     "GITHUB_API_KEY","GITHUB_TOKEN"):
+        bruto=(os.environ.get(nome_env,"") or "").strip().strip('"').strip("'")
+        if bruto.lower().startswith("bearer "): bruto=bruto[7:].strip()
+        if bruto: token_env,token=nome_env,bruto; break
+    nome,nome_fonte=_nome_codespace()
+    diag={"ok":False,"token_env":token_env or "ausente",
+          "nome_fonte":nome_fonte,"estado":"","get_status":0,
+          "start_status":0,"erro":""}
+    if not token: diag["erro"]="sem_token"; return diag
+    headers={"Authorization":"Bearer "+token,
+             "Accept":"application/vnd.github+json",
+             "X-GitHub-Api-Version":"2022-11-28","User-Agent":"zeus"}
+    def _req(metodo,url,corpo=None):
+        req=urllib.request.Request(url,data=corpo,method=metodo,headers=headers)
+        try:
+            with urllib.request.urlopen(req,timeout=6) as resp:
+                bruto=resp.read() or b"{}"
+                try: dados=json.loads(bruto)
+                except Exception: dados={}
+                return resp.status,dados if isinstance(dados,dict) else {}
+        except urllib.error.HTTPError as e:
+            return e.code,{}
+        except Exception:
+            return 0,{}
+    if not nome:
+        st,dados=_req("GET","https://api.github.com/user/codespaces?per_page=20")
+        diag["get_status"]=st
+        lista=dados.get("codespaces") or []
+        alvo=next((c for c in lista if "zeus_pwa" in str(
+            (c.get("repository") or {}).get("full_name") or "")),None)
+        alvo=alvo or (lista[0] if lista else None)
+        if not alvo:
+            diag["erro"]="lista_http%s_sem_codespace"%st; return diag
+        nome=str(alvo.get("name") or ""); nome_fonte="lista"
+        diag["nome_fonte"]=nome_fonte; diag["estado"]=str(alvo.get("state") or "")
+    else:
+        st,dados=_req("GET","https://api.github.com/user/codespaces/%s"%nome)
+        diag["get_status"]=st; diag["estado"]=str(dados.get("state") or "")
+    if diag["estado"]=="Available":
+        diag["ok"]=True; diag["erro"]="ja_disponivel"; return diag
+    if not nome:
+        diag["erro"]="sem_nome"; return diag
+    st,dados=_req("POST","https://api.github.com/user/codespaces/%s/start"%nome,b"{}")
+    diag["start_status"]=st
+    if dados.get("state"): diag["estado"]=str(dados["state"])
+    if st in (200,201,202):
+        diag["ok"]=True; diag["erro"]="start_aceito"; return diag
+    if st==409:
+        diag["ok"]=True; diag["erro"]="start_409_ja_iniciando"; return diag
+    diag["erro"]=("start_http%s_escopo_codespace"%st if st in (401,403,404)
+                  else "start_http%s"%st)
+    return diag
+
 def acordar_codespace():
-    """Acorda o Codespace do Zeus via API GitHub (token so em
-    segredo do servidor, nunca no chat/resposta). Sem token/nome:
-    False honesto, fila ZC continua valendo quando ele ligar."""
-    import urllib.request
-    # correcao9 alias: host tem ZEUS_GITHUB_TOKEN (diag correcao8);
-    # so nome, valor nunca sai daqui. Oficial GitHub Codespaces:
-    # POST /user/codespaces/{name}/start (docs.github.com/en/rest/codespaces)
-    token = (os.environ.get("ZEUS_CODESPACES_TOKEN", "")
-             or os.environ.get("ZEUS_GITHUB_TOKEN", "")
-             or os.environ.get("GITHUB_API_KEY", "")
-             or os.environ.get("GITHUB_TOKEN", "")).strip().strip('"').strip("'")
-    if token.lower().startswith("bearer "):
-        token = token[7:].strip()
-    nome = os.environ.get("ZEUS_CODESPACES_NAME", "").strip()
-    if not token:
-        return False
-    headers = {"Authorization": "Bearer " + token,
-               "Accept": "application/vnd.github+json",
-               "User-Agent": "zeus"}
-    try:
-        if not nome:
-            req = urllib.request.Request(
-                "https://api.github.com/user/codespaces", headers=headers)
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                dados = json.loads(resp.read() or b"{}")
-            lista = dados.get("codespaces") or []
-            if not lista:
-                return False
-            nome = lista[0].get("name") or ""
-            if lista[0].get("state") == "Available":
-                return True
-        if not nome:
-            return False
-        req = urllib.request.Request(
-            "https://api.github.com/user/codespaces/%s/start" % nome,
-            data=b"{}", method="POST", headers=headers)
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            return resp.status in (200, 201, 202)
-    except Exception:
-        return False
+    return bool(acordar_codespace_diag().get("ok"))
 
 
 def pedir_ferramenta_computador(texto, ferramenta, dados_extra=None, origem="app"):
