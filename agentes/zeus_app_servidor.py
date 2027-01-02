@@ -7705,18 +7705,39 @@ def _diag43_update(**kw):
         os.replace(tmp,p)
     except Exception: pass
 def _conceitual_financiamento43(texto,contexto=None):
+    # Correcao bloco43 (falha viva): "O que significa Price e SAC?"
+    # voltou so Price. Dono conceitual unico, antes da ficha/LLM e
+    # com os DOIS sistemas nas primeiras frases. Fontes oficiais:
+    # CAIXA, SAC amortizacao constante/prestacoes decrescentes e
+    # Price prestacoes fixas (https://caixanoticias.caixa.gov.br/Paginas/Not%C3%ADcias/2026/02-FEVEREIRO/SAC-ou-Price-entenda-as-diferen%C3%A7as-entre-os-sistemas-de-amortiza%C3%A7%C3%A3o-e-fa%C3%A7a-a-melhor-escolha.aspx);
+    # BCB Nota Tecnica 56/2025, Price prestacao nominal constante e
+    # SAC prestacoes decrescentes por definicao
+    # (https://www.bcb.gov.br/content/publicacoes/notastecnicas/NT_56_202510.pdf).
     n=_sem_acento(texto or "")
-    if not re.search(r"\b(o que e|o que significa|significado de|diferenca entre|qual a diferenca)\b[^.?!]*\b(tabela price|price|sac|financiamento|prestacao fixa|amortizacao)\b",n):
+    _tema=bool(re.search(r"\b(tabela price|price|sac|sistema de amortizacao constante|amortizacao constante|prestacao fixa)\b",n))
+    _pergunta=bool(re.search(
+      r"\b(o que e|o que significa|significado de|diferenca entre|"
+      r"qual a diferenca|qual e a diferenca|me explica|explica|"
+      r"como funciona|compara|comparacao|price\s*(e|x|ou|versus|vs)\s*sac|"
+      r"sac\s*(e|x|ou|versus|vs)\s*(tabela\s*)?price)\b",n))
+    if not (_tema and _pergunta):
         return None
-    return {"resposta":("Na tabela Price a prestacao e fixa todo mes, "
-      "Danilo: no comeco a maior parte e juros e pouca amortizacao, "
-      "no fim inverte, com juros compostos e capitalizacao mensal "
-      "(metodologia de financiamento com prestacoes fixas da "
-      "Calculadora do Cidadao do Banco Central, 1a prestacao nao no "
-      "ato e valor financiado sem a entrada). No SAC a amortizacao "
-      "e fixa e a prestacao comeca maior e cai mes a mes. O custo "
-      "real ainda tem seguro, tarifas e impostos no CET do contrato."),
-      "acao":"conceitual_financiamento43","fonte":"bcb_calculadora_cidadao","aprendeu":False}
+    _diag43_update(tipo="conceitual_price_sac",
+                   fonte="caixa_bcb_price_sac",
+                   etapas="price_prestacao_fixa_sac_amortizacao_constante_antes_ficha")
+    return {"resposta":(
+      "Price, Danilo: a prestacao e fixa todo mes; no comeco a "
+      "maior parte e juros e pouca amortizacao, e com o tempo os "
+      "juros caem e a amortizacao cresce, sem mudar o valor da "
+      "prestacao. SAC e o Sistema de Amortizacao Constante: a "
+      "amortizacao e fixa todo mes, os juros caem com o saldo "
+      "devedor e a prestacao comeca maior e diminui mes a mes. "
+      "Resumindo: Price fixa a prestacao; SAC fixa a amortizacao. "
+      "Seguro, tarifas, impostos e correcao do contrato podem "
+      "mexer no valor final e entram no CET. Fontes: CAIXA e "
+      "Banco Central."),
+      "acao":"conceitual_financiamento43",
+      "fonte":"caixa_bcb_price_sac","aprendeu":False,"final":True}
 def _financiamento43(texto,contexto=None):
     from decimal import Decimal
     n=_sem_acento(texto or "")
@@ -9877,7 +9898,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_financiamento_prestacoes_fixas_bcb_price", "diag": _fin43_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_correcao_conceitual_price_sac_antes_ficha_caixa_bcb", "diag": _fin43_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -14216,6 +14237,11 @@ def _ficha_antes_pesquisa(texto):
     """Sintoma/parafrase estavel: ficha Neuralese ANTES da captura
     pesquisa/compra. Hit devolve sem LLM/busca; miss = None e o
     fluxo normal (pesquisa inclusa) segue na mesma fala."""
+    # Correcao bloco43: conceitual Price/SAC tem dono deterministico
+    # antes de ficha/memoria/LLM; ficha velha so Price nao vence.
+    _conc43_ficha=_conceitual_financiamento43(texto)
+    if _conc43_ficha is not None:
+        return _conc43_ficha
     _ord="normal"
     try:
         # bloco19: frame distribuido de rede ANTES da ordem/
