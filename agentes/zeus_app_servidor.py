@@ -9480,7 +9480,8 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 and i.strip() not in ("qual", "o nome", "o objetivo")]  # bloco5 anti-eco pergunta-item
             # bloco6: fonte que e so pergunta nao substitui a lista
             # boa (ultima fonte sobrescrevia moto/racao no vivo).
-            _fonte_n = _sem_acento(fonte)
+            # bloco7: criacao+pergunta mesma mensagem nao rejeitada
+            _fonte_n = re.split(r"\.\s*(o que falta|quais|qual)\b|\?\s*(qual|quais|o que)\b", _sem_acento(fonte))[0]
             if achados and (re.search(r"\b(lista|tarefas)\s*[:\-]", _fonte_n)
                             or not re.search(r"\b(o que falta|faltantes|pendencias|qual o nome)\b", _fonte_n)):
                 itens = achados
@@ -9540,7 +9541,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 "Spotify esta ativo agora (a TV nao esta ligada "
                 "nele), entao nao toquei nada. Liga o Spotify na "
                 "TV ou no celular e me fala 'toca' que executo "
-                "essa mesma ordem." % t.strip(" ."))
+                "essa mesma ordem." % re.sub(r"^(toca pra mim|coloca na fila|toca fila|fila|toca|coloca|poe|bota|solta)\s+", "", t.strip(" ."), flags=re.I))  # bloco7 prefixo nao gruda
         return {"resposta": resp,
                 "acao": "spotify_fila_pendente_v162",
                 "fonte": "iris", "aprendeu": False, "falar": True,
