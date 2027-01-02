@@ -471,3 +471,17 @@ def gate_compra_rust(texto, resposta):
                  tipo="completo" if isinstance(res, dict)
                  and res.get("completo") else "parcial")
     return res if isinstance(res, dict) and "completo" in res else None
+
+
+# --- bloco 20: plano de execucao da fila Spotify no Rust ---
+def fila_plano_rust(aparelho):
+    """Estrategias ordenadas p/ executor vivo; None = plano Python
+    equivalente no servidor. Rollback: ZEUS_FILA_RUST=0."""
+    if not _ligado() or os.getenv("ZEUS_FILA_RUST", "1").strip() == "0":
+        return None
+    d = _ctx("fila_plano", "", extra={"aparelho": aparelho or {}})
+    res = (d or {}).get("resultado")
+    _DIAG.update(op="fila_plano", chamadas=_DIAG["chamadas"] + 1,
+                 tipo=(res or {}).get("motivo") if isinstance(res, dict)
+                 else None)
+    return res if isinstance(res, dict) and "estrategias" in res else None
