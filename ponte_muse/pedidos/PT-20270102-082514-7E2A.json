@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-082514-7E2A",
+  "criado_em": "2027-01-02T08:25:14-03:00",
+  "criado_ts": 1798889114.3594751,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HYPEUSDT #1 1798889114",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HYPEUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: HYPEUSDT,HEMIUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.0634 zona 0.064371-0.064629 dist +1.53% | SELL 1000CHEEMSUSDT",
+  "dados": {
+    "preco": null,
+    "simbolo": "HYPEUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: HYPEUSDT,HEMIUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.0634 zona 0.064371-0.064629 dist +1.53% | SELL 1000CHEEMSUSDT preco_demo 0.0002542 zona 0.0002994-0.0003006 dist +17.78%",
+    "job_id": "PLANO-HYPEUSDT-1798889099",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798889114,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:HYPEUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
