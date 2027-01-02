@@ -6951,7 +6951,17 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             "texto_hash": _chave_conversa(texto)[0]})
     # Atalho local tratava "nao inventa/nao altera" (restricao do
     # pedido longo) como negacao e recusava pesquisar (1,6,8,17,18).
+    # bloco12: ficha do sintoma antes do atalho/cache do prazo
+    # (captura anterior invisivel: atalho e pedido completo
+    # devolviam noticia/comparacao sem consultar a ficha).
+    if not _pular_atalhos:
+        _ficha_prazo = _ficha_antes_pesquisa(texto)
+        if _ficha_prazo:
+            _ficha_prazo = dict(_ficha_prazo); _ficha_prazo["final"] = True
+            return _com_marcador(_ficha_prazo)
     atalho = None if (_pesq_longo or _pular_atalhos) else _atalho_v104(texto, contexto, spotify_comando)
+    if atalho is not None:
+        _trace_rota("atalho_prazo", atalho.get("acao"), texto)
     if atalho is not None:
         atalho["final"] = True
         return atalho
@@ -7392,6 +7402,15 @@ def _diag_linguistica_rust():
         return {"erro": type(e).__name__}
 
 
+_ROTA_TRACE=[]
+def _trace_rota(etapa, decisao, texto=""):
+    # bloco12: trace de decisao (ordem real das rotas) sem texto
+    # cru: etapa+decisao+chars, ultimas 24, exposto no /prova.
+    try:
+        _ROTA_TRACE.append({"etapa":etapa,"decisao":str(decisao)[:60],
+                            "chars":len(str(texto or ""))})
+        del _ROTA_TRACE[:-24]
+    except Exception: pass
 def prova_servidor_v154():
     return {"versao_servidor": VERSAO_SERVIDOR_V154,
              "arquivo_sha256_16": _ARQUIVO_SERVIDOR_SHA,
@@ -7438,6 +7457,7 @@ def prova_servidor_v154():
                  "zeus_linguistica_rust.py": _sha16_modulo(
                      "zeus_linguistica_rust")},
              "linguistica_rust_diag": _diag_linguistica_rust(),
+             "rota_trace": list(_ROTA_TRACE),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -9973,6 +9993,13 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
     if existente is not None:
         pid_ex, estado_ex, res_ex = existente
         if estado_ex == "completo" and res_ex:
+            # bloco12: cache completo nao fura ficha do sintoma
+            _ficha_cache = _ficha_antes_pesquisa(texto)
+            if _ficha_cache:
+                _trace_rota("cache_direta","ficha_venceu_cache",texto)
+                r = dict(_ficha_cache); r["final"] = True
+                return _com_marcador(r)
+            _trace_rota("cache_direta","completo_reusado",texto)
             r = dict(res_ex); r["final"] = True; r["pedido"] = pid_ex
             return r
         return _com_marcador({"resposta": FRASE_ACK, "acao": "aguardando",
@@ -10478,7 +10505,7 @@ def _ordem_rota10(texto):
     """Bloco10: ordem Rust memoria x pesquisa/compra. Falha/None =
     ordem antiga. Fila/lista/TV/Spotify tem dono proprio: normal."""
     try:
-        if re.search(r"\b(toca|tocar|spotify|curtidas|lista|tv)\b",
+        if re.search(r"\b(toca|tocar|spotify|curtidas|lista)\b",
                      _sem_acento(texto or "")):
             return "normal"
         try:
@@ -10495,10 +10522,13 @@ def _ficha_antes_pesquisa(texto):
     pesquisa/compra. Hit devolve sem LLM/busca; miss = None e o
     fluxo normal (pesquisa inclusa) segue na mesma fala."""
     try:
-        if _ordem_rota10(texto) != "memoria_primeiro":
+        _ord=_ordem_rota10(texto)
+        _trace_rota("ficha_antes_pesquisa", _ord, texto)
+        if _ord != "memoria_primeiro":
             return None
         cache = _proc_buscar(texto)
         if cache:
+            _trace_rota("ficha_hit","memoria",texto)
             print("bloco10 ficha antes pesquisa: tempo_ms=%s metricas=%s"
                   % (cache.get("tempo_ms"), cache.get("metricas")),
                   flush=True)
