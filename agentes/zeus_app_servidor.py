@@ -4361,7 +4361,8 @@ def _diag31_texto():
                 "roteador e depois manda /prova de novo.\n"
                 "- local37: categoria=- cidade=- fonte=- n=0 "
                 "executor=%s erros={} etapas=sem_registro_neste_host\n" % _executor31()
-                + (globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host"))
+                + (globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
+                + "\n" + (globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host"))
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4393,6 +4394,7 @@ def _diag31_texto():
             _loc.get("categoria"),_loc.get("cidade"),_loc.get("fonte"),
             _loc.get("n"),_loc.get("executor"),_loc.get("erros") or {},_loc.get("etapas") or ""))
     linhas.append(globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
+    linhas.append(globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -7135,6 +7137,132 @@ def _noticia38(texto,contexto=None,com_rede=True,payload_fn=None,agora=None):
       "acao":"noticia38_sem_fonte","fonte":"google_news_rss","aprendeu":False,
       "dados":{"tema":tema,"erros":erros}}
 
+# bloco39 conversao de unidades: fatores exatos NIST SP 811
+# Appendix B (https://www.nist.gov/pml/special-publication-811):
+# milha=1609.344m, polegada=25.4mm, libra=0.45359237kg,
+# galao US=3.785411784L. Decimal, nunca float binario.
+_CONV39_DIAG={}
+def _conv39_estado_path():
+    return os.getenv("ZEUS_CONVERSAO39_ESTADO","/tmp/zeus_conversao39_estado.json")
+def _conv39_estado_ler():
+    try:
+        with open(_conv39_estado_path(),encoding="utf-8") as _f: d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception: return {}
+def _conv39_diag_linha():
+    mem=dict(globals().get("_CONV39_DIAG") or {})
+    arq=dict(_conv39_estado_ler().get("diag") or {})
+    d=arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+    return "- conversao39: de=%s para=%s fonte=%s etapas=%s" % (
+        d.get("de"),d.get("para"),d.get("fonte"),
+        d.get("etapas") or "sem_registro_neste_host")
+def _diag39_update(**kw):
+    try:
+        kw["ts"]=time.time(); _CONV39_DIAG.clear(); _CONV39_DIAG.update(kw)
+        d=_conv39_estado_ler(); d["diag"]=dict(_CONV39_DIAG)
+        p=_conv39_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception: pass
+# unidade -> (grandeza, fator Decimal p/ base, rotulo)
+_CONV39_UNIDADES={
+ "mm":("comprimento","0.001","mm"),"milimetro":("comprimento","0.001","mm"),
+ "milimetros":("comprimento","0.001","mm"),
+ "cm":("comprimento","0.01","cm"),"centimetro":("comprimento","0.01","cm"),
+ "centimetros":("comprimento","0.01","cm"),
+ "m":("comprimento","1","m"),"metro":("comprimento","1","m"),
+ "metros":("comprimento","1","m"),
+ "km":("comprimento","1000","km"),"quilometro":("comprimento","1000","km"),
+ "quilometros":("comprimento","1000","km"),
+ "polegada":("comprimento","0.0254","polegadas"),
+ "polegadas":("comprimento","0.0254","polegadas"),
+ "pe":("comprimento","0.3048","pes"),"pes":("comprimento","0.3048","pes"),
+ "jarda":("comprimento","0.9144","jardas"),
+ "jardas":("comprimento","0.9144","jardas"),
+ "milha":("comprimento","1609.344","milhas"),
+ "milhas":("comprimento","1609.344","milhas"),
+ "g":("massa","0.001","g"),"grama":("massa","0.001","g"),
+ "gramas":("massa","0.001","g"),
+ "kg":("massa","1","kg"),"quilo":("massa","1","kg"),
+ "quilos":("massa","1","kg"),"quilograma":("massa","1","kg"),
+ "quilogramas":("massa","1","kg"),
+ "libra":("massa","0.45359237","libras"),
+ "libras":("massa","0.45359237","libras"),"lb":("massa","0.45359237","libras"),
+ "onca":("massa","0.028349523125","oncas"),
+ "oncas":("massa","0.028349523125","oncas"),"oz":("massa","0.028349523125","oncas"),
+ "ml":("volume","0.001","ml"),"mililitro":("volume","0.001","ml"),
+ "mililitros":("volume","0.001","ml"),
+ "l":("volume","1","litros"),"litro":("volume","1","litros"),
+ "litros":("volume","1","litros"),
+ "galao":("volume","3.785411784","galoes"),
+ "galoes":("volume","3.785411784","galoes"),
+ "celsius":("temperatura",None,"graus Celsius"),
+ "fahrenheit":("temperatura",None,"graus Fahrenheit"),
+ "kelvin":("temperatura",None,"kelvin"),
+ "kmh":("velocidade","1","km/h"),"mph":("velocidade","1.609344","mph"),
+}
+def _conceitual_conversao39(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    m=re.search(r"\b(o que e|o que significa|significado de|para que serve)\b[^.?!]*\b(milha|polegada|libra|galao|fahrenheit)\b",n)
+    if not m: return None
+    u=m.group(2)
+    expl={"milha":"Milha e unidade de distancia: 1 milha = 1,609344 km exato (NIST SP 811). Nao e milha aerea nem maritima.",
+      "polegada":"Polegada e unidade de comprimento: 1 polegada = 2,54 cm exato (NIST SP 811), muito usada em tela e rosca.",
+      "libra":"Libra tem dois sentidos, Danilo: unidade de massa (1 libra = 0,45359237 kg exato, NIST SP 811) e moeda do Reino Unido. Sem contexto eu nao chuto qual voce quer.",
+      "galao":"Galao americano e unidade de volume: 1 galao = 3,785411784 litros exato (NIST SP 811).",
+      "fahrenheit":"Fahrenheit e escala de temperatura: para Celsius, (F - 32) x 5/9. Agua congela a 32 F e ferve a 212 F."}[u]
+    return {"resposta":expl,"acao":"conceitual_conversao39","fonte":"interna","aprendeu":False}
+def _fmt39(v):
+    from decimal import Decimal as _D39,ROUND_HALF_UP as _RH39
+    q=v.quantize(_D39("0.000001"),rounding=_RH39) if abs(v)<100000 else v.quantize(_D39("0.01"),rounding=_RH39)
+    t=format(q.normalize(),"f") if q==q.to_integral() or abs(q)>=1 else format(q,"f").rstrip("0").rstrip(".")
+    return t.replace(".",",")
+def _conversao39(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva)\b",n): return None
+    if _conceitual_conversao39(texto,contexto): return None
+    n2=n.replace("km/h","kmh").replace("km por hora","kmh").replace("milhas por hora","mph")
+    toks=re.findall(r"[a-z]+|\d+(?:[.,]\d+)?",n2)
+    unidades=[(i,t) for i,t in enumerate(toks) if t in _CONV39_UNIDADES]
+    if len(unidades)<2: return None
+    # origem = unidade logo apos o numero; destino = outra unidade
+    num=None; origem=None
+    for i,t in enumerate(toks):
+        if re.fullmatch(r"\d+(?:[.,]\d+)?",t) and i+1<len(toks) and toks[i+1] in _CONV39_UNIDADES:
+            num=t; origem=(i+1,toks[i+1]); break
+    if num is None and unidades:
+        for i,t in enumerate(toks):
+            if t in ("um","uma") and i+1<len(toks) and toks[i+1] in _CONV39_UNIDADES:
+                num="1"; origem=(i+1,toks[i+1]); break
+    if num is None: return None
+    destino=None
+    for i,t in unidades:
+        if i!=origem[0]: destino=(i,t); break
+    if destino is None: return None
+    # ordem invertida "quantos km sao 10 milhas": destino vem antes
+    go,fo,ro=_CONV39_UNIDADES[origem[1]]; gd,fd,rd=_CONV39_UNIDADES[destino[1]]
+    if go!=gd:
+        _diag39_update(de=ro,para=rd,fonte="nist_sp811",etapas="grandeza_incompativel")
+        return {"resposta":("Nao da pra converter %s para %s, Danilo: sao grandezas "
+          "diferentes (%s contra %s). Me diz a unidade certa que eu converto na hora."
+          %(ro,rd,go,gd)),"acao":"conversao39_incompativel","fonte":"nist_sp811",
+          "aprendeu":False,"dados":{"de":ro,"para":rd}}
+    from decimal import Decimal as _D39
+    valor=_D39(num.replace(",","."))
+    if go=="temperatura":
+        c=valor if ro.endswith("Celsius") else ((valor-_D39(32))*_D39(5)/_D39(9) if ro.endswith("Fahrenheit") else valor-_D39("273.15"))
+        res=c if rd.endswith("Celsius") else (c*_D39(9)/_D39(5)+_D39(32) if rd.endswith("Fahrenheit") else c+_D39("273.15"))
+        formula="(F - 32) x 5/9" if ro.endswith("Fahrenheit") else "formula exata da escala"
+    else:
+        res=valor*_D39(fo)/_D39(fd)
+        formula="fator exato NIST SP 811"
+    _diag39_update(de=ro,para=rd,fonte="nist_sp811",etapas="decimal_fator_exato")
+    return {"resposta":("%s %s = %s %s, Danilo (%s; fonte NIST SP 811, "
+      "Appendix B)."%(_fmt39(valor),ro,_fmt39(res),rd,formula)),
+      "acao":"conversao39","fonte":"nist_sp811","aprendeu":False,
+      "dados":{"de":ro,"para":rd,"valor":str(valor),"resultado":str(res)}}
+
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -7199,6 +7327,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _not38=_noticia38(t, contexto, com_rede=com_rede)  # bloco38 noticia antes externo
     if _not38 is not None:
         _not38=dict(_not38); _not38["interpretacao"]={"intencao":"noticia","fonte_entendimento":"noticia38_antes_externo"}; return _not38
+    _conc39v=_conceitual_conversao39(t, contexto)  # bloco39 conceitual antes conversao
+    if _conc39v is not None:
+        return _conc39v
+    _conv39=_conversao39(t, contexto)  # bloco39 conversao unidades antes externo
+    if _conv39 is not None:
+        _conv39=dict(_conv39); _conv39["interpretacao"]={"intencao":"conversao","fonte_entendimento":"conversao39_antes_externo"}; return _conv39
     if not com_rede:
         return None
     n = _sem_acento(t)
@@ -9217,7 +9351,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido", "diag": _not38_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal", "diag": _not38_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12575,6 +12709,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _not38v=_noticia38(t, contexto)  # bloco38 noticia manchete data fonte link
     if _not38v is not None:
         return _not38v
+    _conc39=_conceitual_conversao39(t, contexto)  # bloco39 conceitual antes conversao
+    if _conc39 is not None:
+        return _conc39
+    _conv39v=_conversao39(t, contexto)  # bloco39 conversao unidades NIST rota viva
+    if _conv39v is not None:
+        return _conv39v
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
