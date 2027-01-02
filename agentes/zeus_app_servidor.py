@@ -7493,6 +7493,7 @@ def prova_servidor_v154():
              "rota_trace": list(_ROTA_TRACE),
              "fila_diag20": dict(_FILA_DIAG20),
              "fila_linhagem27": list(_FILA_LINHAGEM27),
+             "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -8810,8 +8811,8 @@ def _fila25_canonica(pend):
     pend["nomes_completos"] = bool(faixas) and all(f["nome"] for f in faixas)
     val["faixas"] = faixas; val["uris"] = pend["uris"]
     val["nomes"] = pend["nomes"]; pend["validacao"] = val
-    pend["schema"] = 27; pend["dono_estado"] = "fila_spotify"
-    pend["versao"] = max(int(pend.get("versao") or 0), 27)
+    pend["schema"] = 28; pend["dono_estado"] = "fila_spotify"
+    pend["versao"] = max(int(pend.get("versao") or 0), 28)
     return pend
 
 def _fila25_resposta_nomes(resp, pend):
@@ -8848,32 +8849,81 @@ def _fila27_linhagem(etapa, pend):
         pass
     return pend
 
+def _fila28_entidades(pend=None, gravar=False):
+    # bloco28 melhoria (internet): cache normalizado por entidade
+    # (URI = id estavel, nome guardado uma vez) separado do indice
+    # da fila (lista de URIs na ordem); reidratar preenche do cache
+    # e so busca no Spotify o que falta, gravando de volta
+    # (zyvop.com/server-state-is-a-cache-normalization-duplicates-
+    # and-invalidation-you-can-trust-duhtc; cursa.app entity cache
+    # x query index). Nome conhecido uma vez nao some no restart
+    # nem depende do endpoint de faixas responder de novo.
+    try:
+        sessao = _sessao24_ler() or {}
+        cache = dict(sessao.get("nomes_por_uri") or {})
+    except Exception:
+        cache = {}
+    if pend:
+        for f in pend.get("faixas") or []:
+            if isinstance(f, dict) and f.get("uri") and f.get("nome"):
+                cache[f["uri"]] = {"nome": f["nome"],
+                                   "artista": f.get("artista") or ""}
+    if gravar and cache:
+        try:
+            _sessao24_salvar(nomes_por_uri=cache)
+        except Exception:
+            pass
+    return cache
+
+
 def _fila27_reidratar(pend, spotify_comando, chave=None):
-    # bloco27 melhoria (internet): nome nao e estado critico se
-    # a URI vive: Get Several Tracks reidrata nome/artista em
-    # lote pelas URIs (developer.spotify.com/personal/
-    # documentation/web-api/reference/get-several-tracks).
+    # bloco27: Get Several Tracks em lote pelas URIs.
+    # bloco28: antes do Spotify, cache de entidades por URI;
+    # erro do comando vira etapa nomeada na linhagem e tenta
+    # 1 retry curto (antes: erro sumia e nome nunca voltava).
     pend = _fila25_canonica(pend or {})
     _fila27_linhagem("reidratar_antes", pend)
-    if spotify_comando is None or not pend.get("uris") or \
-            pend.get("nomes_completos"):
+    if not pend.get("uris"):
         return pend
-    try:
-        bruto = spotify_comando("nomes_faixas_v158", json.dumps(
-            {"uris": pend["uris"]}, ensure_ascii=False))
-        dados = json.loads(bruto) if isinstance(bruto, str) else bruto
-    except Exception:
-        dados = None
+    cache = _fila28_entidades(pend)
+    do_cache = [{"uri": u, "nome": (cache.get(u) or {}).get("nome") or "",
+                 "artista": (cache.get(u) or {}).get("artista") or ""}
+                for u in pend["uris"] if (cache.get(u) or {}).get("nome")]
+    if do_cache and not pend.get("nomes_completos"):
+        pend = _fila25_canonica({**pend, "faixas":
+            (pend.get("faixas") or []) + do_cache})
+        _fila27_linhagem("reidratar_cache_entidades", pend)
+    if spotify_comando is None or pend.get("nomes_completos"):
+        if chave and pend.get("nomes_completos"):
+            _pendente_v162_guardar(chave, pend)
+        return pend
+    faltam = [f["uri"] for f in pend["faixas"] if not f["nome"]]
+    dados = None
+    for _tent28 in range(2):
+        try:
+            bruto = spotify_comando("nomes_faixas_v158", json.dumps(
+                {"uris": faltam}, ensure_ascii=False))
+            dados = json.loads(bruto) if isinstance(bruto, str) else bruto
+        except Exception as _e28:
+            dados = {"erro": type(_e28).__name__}
+        if isinstance(dados, dict) and dados.get("faixas"):
+            break
+        _fila27_linhagem("reidratar_erro_" + str(
+            (dados or {}).get("erro") or "sem_faixas")[:40], pend)
+        if _tent28 == 0:
+            time.sleep(0.6)
     if isinstance(dados, dict) and dados.get("faixas"):
         pend = _fila25_canonica({**pend, "faixas":
             (pend.get("faixas") or []) + list(dados["faixas"])})
         _fila27_linhagem("reidratar_depois", pend)
-        if chave and pend.get("nomes_completos"):
-            _pendente_v162_guardar(chave, pend)
+    _fila28_entidades(pend, gravar=True)
+    if chave and pend.get("nomes_completos"):
+        _pendente_v162_guardar(chave, pend)
     return pend
 
+
 def _fila24_guardar_executada(chave, validacao, texto, plano=None,
-                              resolucao=None):
+                              resolucao=None, faixas=None):
     # bloco24: fila que TOCOU tambem persiste (antes: sucesso
     # nunca guardava e "toca" apagava a pendente -> restart/
     # sessao fresca sem pendente, sem historico p/ reconstruir).
@@ -8881,6 +8931,9 @@ def _fila24_guardar_executada(chave, validacao, texto, plano=None,
             "uris": (validacao or {}).get("uris") or [],
             "texto": texto, "plano": plano or {},
             "resolucao": resolucao if isinstance(resolucao, dict) else {},
+            # bloco28: executada nao reconstrói so da validacao
+            # (perdia faixas/nomes reidratados no restart)
+            "faixas": faixas or (validacao or {}).get("faixas") or [],
             "tocou": True, "atualizado_em": time.time()})
     _pendente_v162_guardar(chave, pend)
     _sessao24_salvar(fila=pend)
@@ -9159,6 +9212,11 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
     n = _sem_acento(t)
     if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
         pendente = _pendente_v162_obter(sessao)
+        if pendente:
+            # bloco28: reidrata nomes ANTES de executar/responder;
+            # antes so dono_resposta reidratava e o "toca" vivo
+            # respondia honesto sem nomes mesmo com URI viva.
+            pendente = _fila27_reidratar(pendente, spotify_comando, sessao)
         if not pendente:
             _hist23 = _fila_texto_historico23(contexto)
             if _hist23 and spotify_comando is not None:
@@ -9190,7 +9248,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                 sessao, pendente.get("validacao") or
                 {"uris": pendente.get("uris") or []},
                 pendente.get("texto") or t, pendente.get("plano"),
-                pendente.get("resolucao"))
+                pendente.get("resolucao"), pendente.get("faixas"))
         resp = _fila25_resposta_nomes(iris160.resposta_execucao_v162(
             _fila25_canonica(pendente)["validacao"],
             bool((execucao or {}).get("tocou")),
@@ -9911,7 +9969,13 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     # bloco24: sessao fresca (sem historico) restaura fila E
     # lista salvas como falas separadas do Danilo; sem isso
     # "e a fila?"/"e a lista?" trocavam de dono no fluxo normal.
-    _musicas26 = bool(re.search(r"lista de (musicas|faixas)|quais (musicas|faixas)|minhas musicas", n))
+    # bloco28: vivo "lista as musicas da fila" nao casava com
+    # "lista de musicas" e caia nas tarefas; dono explicito
+    # musical cobre lista as/musicas da fila/nome das faixas.
+    _musicas26 = bool(re.search(
+        r"lista (de|as|das) (musicas|faixas)|(musicas|faixas) da fila|"
+        r"quais (sao )?(as )?(musicas|faixas)|minhas musicas|"
+        r"nome(s)? das (musicas|faixas)|mostra(r)? as (musicas|faixas)", n))
     if re.search(
             r"\b(fila|lista|toca|falta|faltantes|pendencias|tarefas|musicas|faixas)\b", n):
         _s24 = _sessao24_ler() or {}
@@ -9947,6 +10011,40 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     # (lista.rs; faltantes so pendentes, sem emenda de fila).
     # None/falha = dono Python abaixo.
     # Rollback: ZEUS_DONO_RUST=0; ZEUS_LISTA_RUST=0 so a lista.
+    # bloco28: dono explicito resolvido no servidor com estado
+    # reidratado (cache entidades + Spotify), sem depender da
+    # frase casar no Rust nem executar "toca" p/ listar nomes.
+    if _musicas26:
+        _pend28 = _pendente_v162_obter(dono) or (_s24.get("fila") or {})
+        _pend28 = _fila27_reidratar(_pend28, spotify_comando, dono)
+        _nomes28 = [f["nome"] for f in _pend28.get("faixas") or []
+                    if f.get("nome")]
+        if _nomes28:
+            _resp28 = ("Sua fila guardada nessa ordem, Danilo: "
+                       + " -> ".join(_nomes28)
+                       + ". Me fala 'toca' que executo essa mesma ordem.")
+        else:
+            _resp28 = ("Sua fila segue guardada, Danilo, mas os nomes "
+                       "das faixas nao voltaram do restart; nao vou "
+                       "inventar a lista. Me fala 'toca' que executo "
+                       "a ordem guardada.")
+        return {"resposta": _resp28, "acao": "spotify_fila_pendente_v162",
+                "fonte": "iris", "aprendeu": False, "falar": True,
+                "stream_frases": True, "falar_texto": _resp28,
+                "tipo": "fila_estado"}
+    if re.search(r"\b(e a lista|minha lista|como ta a lista|"
+                 r"como esta a lista|lista guardada)\b", n) \
+            and not re.search(r"\b(e a fila|minha fila)\b", n):
+        _lista28 = ((_sessao24_ler() or {}).get("lista_estado") or {}
+                    ).get("texto") or (_sessao24_ler() or {}).get("lista_texto")
+        if _lista28 and not any(
+                _lista28 in str(_i.get("texto") or "")
+                for _i in (ctx.get("ultimas") or [])
+                if isinstance(_i, dict)):
+            ctx = dict(ctx)
+            ctx["ultimas"] = ([{"de": "danilo", "texto": _lista28}]
+                              + list(ctx.get("ultimas") or []))
+            contexto = ctx
     _zl3 = _linguistica()
     _dono_rust = getattr(_zl3, "dono_rust", None) if _zl3 else None
     if _dono_rust is not None:
