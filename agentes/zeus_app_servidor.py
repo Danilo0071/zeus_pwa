@@ -6582,6 +6582,9 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
         _rel34_v108["interpretacao"]={"intencao":"relogio",
             "fonte_entendimento":"relogio34_antes_externo"}
         return _rel34_v108
+    _conc35v=_conceitual_chuva35(t, contexto)  # correcao35 antes clima/calculadora
+    if _conc35v is not None:
+        return _conc35v
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
         return _conc
@@ -8606,7 +8609,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_calculadora_ast_decimal_dono_unico"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8680,11 +8683,24 @@ def _v156_import(modulo):
 # https://open-meteo.com/en/docs
 _CIDADES33=("ipatinga","timoteo","coronel fabriciano","santana do paraiso",
  "belo horizonte","sao paulo","rio de janeiro","ouro preto","governador valadares")
+# correcao bloco35: conceitual chance de chuva ANTES clima/calculadora.
+# NWS oficial: PoP = probabilidade de precipitacao mensuravel num
+# ponto, no periodo da previsao; nao e fracao do dia nem intensidade.
+# https://www.weather.gov/lmk/pops
+def _conceitual_chuva35(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    m=re.search(r"(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?(?:chance|probabilidade)?\s*(?:de\s+)?(?:chuva|chover)",n)
+    if not m: return None
+    if not re.search(r"\b(significa|quer dizer|o que e|o que significa|como funciona|do dia|dia todo|duracao|tempo todo)\b",n): return None
+    pct=m.group(1).replace(".",",")
+    return {"resposta":("%s%% de chance de chuva, Danilo, e a probabilidade de chover de forma mensuravel num ponto da area, dentro do periodo da previsao. Nao significa chover %s%% do dia, nem diz a forca da chuva: pode ser uma pancada curta, chover perto e nao em voce, ou nem chover. Fonte: National Weather Service."%(pct,pct)),"acao":"conceitual_chuva35","fonte":"conceitual_chuva35","aprendeu":False,"final":True}
+
 def _clima33(texto,contexto=None,payload_fn=None,agora=None):
     # Correcao bloco33 (falha viva): "depois de amanha" follow-up
     # caia no fallback sem data/formato decimal. Dono unico tambem
     # nas variantes curtas e com a ultima resposta guardada como
     # contexto, sempre mesmo formato rotulo (dia, dd/mm) + fonte.
+    if _conceitual_chuva35(texto,contexto): return None  # correcao35 conceitual nao e previsao
     n=_sem_acento(texto or "").strip()
     n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
     ctx=contexto if isinstance(contexto,dict) else {}
@@ -11927,6 +11943,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _rel34=_relogio34(t, contexto)  # bloco34 relogio/data fuso certo
     if _rel34 is not None:
         return _rel34
+    _conc35=_conceitual_chuva35(t, contexto)  # correcao35 antes clima/calculadora
+    if _conc35 is not None:
+        return _conc35
     _cl33=_clima33(t, contexto)  # bloco33 clima data certa
     if _cl33 is not None:
         return _cl33
