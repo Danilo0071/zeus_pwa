@@ -7495,6 +7495,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
+             "fila_linhagem30": list(_FILA_LINHAGEM27),
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
@@ -8726,21 +8727,45 @@ def _sessao24_salvar(**campos):
         # read-your-writes; onenoughtone write-through).
         fn = globals().get("_memoria_salvar")
         ok = False; dados = {}
+        # bloco30: snapshot antes da leitura fresca sobrescrever
+        # o cache local com copia velha sem nomes_por_uri.
+        _snap30 = dict((_SESSAO24_CACHE.get("dados") or {})
+                       .get("nomes_por_uri") or {})
         for _tent29 in range(2):
             dados = dict(_sessao24_ler(forcar=True) or {})
+            # bloco30: leitura fresca pode vir velha (R2 eventual):
+            # nomes_por_uri funde fresco+cache local+campos e fila
+            # pobre nao apaga nome rico da mesma URI; escrita unica
+            # do documento inteiro (fila+nomes juntos) em vez de
+            # duas gravacoes que se sobrescreviam (lost update;
+            # bussolaformongo.app update sem sobrescrever outro;
+            # riztechacademy single-document atomicity).
+            _cache30 = (_SESSAO24_CACHE.get("dados") or {})
+            _nomes30 = dict(_snap30)
+            _nomes30.update(_cache30.get("nomes_por_uri") or {})
+            _nomes30.update(dados.get("nomes_por_uri") or {})
+            if isinstance(campos.get("nomes_por_uri"), dict):
+                _nomes30.update(campos["nomes_por_uri"])
+            if _nomes30: dados["nomes_por_uri"] = _nomes30
             for k, v in campos.items():
-                if not v: continue
-                if k == "nomes_por_uri" and isinstance(v, dict):
-                    fundido = dict(dados.get(k) or {}); fundido.update(v)
-                    dados[k] = fundido
-                else:
-                    dados[k] = v
+                if not v or k == "nomes_por_uri": continue
+                if k == "fila" and isinstance(v, dict):
+                    _f30 = globals().get("_fila25_canonica")
+                    _velha30 = dados.get("fila") if isinstance(
+                        dados.get("fila"), dict) else {}
+                    if _f30: v = _f30({**_velha30, **v,
+                        "faixas": (_velha30.get("faixas") or []) +
+                                  (v.get("faixas") or [])})
+                dados[k] = v
             dados["atualizado_em"] = time.time()
             ok = bool(fn(_SESSAO24_CHAVE, dados)) if fn else False
             if not ok: break
             relido = _sessao24_ler(forcar=True) or {}
-            if all(relido.get(k) == dados.get(k) for k in campos
-                   if campos[k]):
+            if all((set((campos[k] or {}).keys()) <=
+                    set((relido.get(k) or {}).keys()))
+                   if k == "nomes_por_uri" and isinstance(campos[k], dict)
+                   else relido.get(k) == dados.get(k)
+                   for k in campos if campos[k]):
                 dados = relido; break
             ok = False
         if ok:
@@ -8831,8 +8856,8 @@ def _fila25_canonica(pend):
             resp29 = str((fonte or {}).get("resposta") or "")
             m29 = re.search(r"Fila guardada[^:]*:\s*([^.\n]+)", resp29)
             if m29 and (";" in m29.group(1) or " - " in m29.group(1)):
-                nomes_resp = [x.strip() for x in
-                              m29.group(1).split(";") if x.strip()]
+                nomes_resp = [x.strip() for x in re.split(
+                    r";|\s+depois\s+", m29.group(1)) if x.strip()]
                 break
     for fonte in fontes_nome:
         if isinstance(fonte, dict):
@@ -8842,6 +8867,41 @@ def _fila25_canonica(pend):
                     nomes.append(f.strip())
     if len(nomes_resp) > len([x for x in nomes if x]):
         nomes = nomes_resp
+    # bloco30: texto do pedido sobrevive na fila mesmo quando
+    # nome/entidade nao voltam do restart; segmentos do texto
+    # (ordem: A; B; C / A depois B) menos faltantes nomeados
+    # realinham com as URIs sem inventar nem depender do
+    # Spotify responder de novo.
+    _uris30 = list(pend.get("uris") or val.get("uris") or
+                   (res.get("uris") if isinstance(res, dict) else []) or [])
+    if _uris30 and len([x for x in nomes if x]) < len(_uris30):
+        _txt30 = str(pend.get("texto") or "")
+        _seg30 = _txt30.split(":", 1)[1] if ":" in _txt30 else _txt30
+        _segs30 = [re.sub(r"^(?:zeus[, ]+)?(?:toca|coloca|poe|bota|"
+                          r"solta|monta|faz|cria|organiza)(?:\s+"
+                          r"(?:pra mim|no spotify|uma fila|a fila|fila))?"
+                          r"\s+", "", x.strip(" ."), flags=re.I)
+                   for x in re.split(r";|\s+depois\s+", _seg30)
+                   if x.strip(" .")]
+        _falt30 = []
+        for _f30 in (pend.get("faltantes") or val.get("faltantes") or []):
+            _falt30.append(str(_f30.get("rotulo") or _f30.get("termo")
+                               or _f30.get("nome") or "") if
+                           isinstance(_f30, dict) else str(_f30))
+        _resp30 = str(val.get("resposta") or "")
+        _falt30 += re.findall(r"(?:faltou|nao achei|não achei)\s+"
+                              r"([^.;\n]+)", _resp30, re.I)
+        def _norm30(x):
+            return re.sub(r"[^a-z0-9]+", " ", str(x).lower()).strip()
+        def _faltou30(x):
+            _art30 = _norm30(x.rsplit(" - ", 1)[-1])
+            return any(_norm30(f) and (_norm30(f) in _norm30(x) or
+                       _norm30(x) in _norm30(f) or
+                       (_art30 and _art30 in _norm30(f)))
+                       for f in _falt30)
+        _segs30 = [x for x in _segs30 if not _faltou30(x)]
+        if len(_segs30) == len(_uris30):
+            nomes = _segs30
     uris_ordem = list(pend.get("uris") or val.get("uris") or
                       (res.get("uris") if isinstance(res, dict) else []) or [])
     for i, uri in enumerate(uris_ordem):
@@ -8855,8 +8915,8 @@ def _fila25_canonica(pend):
     pend["nomes_completos"] = bool(faixas) and all(f["nome"] for f in faixas)
     val["faixas"] = faixas; val["uris"] = pend["uris"]
     val["nomes"] = pend["nomes"]; pend["validacao"] = val
-    pend["schema"] = 29; pend["dono_estado"] = "fila_spotify"
-    pend["versao"] = max(int(pend.get("versao") or 0), 29)
+    pend["schema"] = 30; pend["dono_estado"] = "fila_spotify"
+    pend["versao"] = max(int(pend.get("versao") or 0), 30)
     return pend
 
 def _fila25_resposta_nomes(resp, pend):
@@ -8867,7 +8927,7 @@ def _fila25_resposta_nomes(resp, pend):
     if all(n in (resp or "") for n in nomes): return resp
     return ((resp or "").rstrip() + "\nFaixas na ordem:\n" + linhas).strip()
 
-def _fila27_linhagem(etapa, pend):
+def _fila27_linhagem(etapa, pend, **extra30):
     # bloco27 melhoria (internet): state tracing com versao/
     # contagens observadas em cada leitura e commit, p/ a perda
     # de nome aparecer como etapa, nao sumir entre spans verdes
@@ -8887,7 +8947,7 @@ def _fila27_linhagem(etapa, pend):
                 r"^\d+\) ", str(val.get("resposta") or ""), re.M)),
             "resolucao_trechos": len(res.get("trechos") or [])
                 if isinstance(res, dict) else 0,
-            "schema": pend.get("schema"), "versao": pend.get("versao")})
+            "schema": pend.get("schema"), "versao": pend.get("versao"), **extra30})
         del _FILA_LINHAGEM27[:-24]
     except Exception:
         pass
@@ -8897,7 +8957,7 @@ def _fila29_entidade_chave(uri):
     return ("memoria/entidades_spotify/" +
             hashlib.sha256(str(uri).encode()).hexdigest()[:32] + ".json")
 
-def _fila28_entidades(pend=None, gravar=False):
+def _fila28_entidades(pend=None, gravar=False, salvar_sessao=True):
     # bloco28 melhoria (internet): cache normalizado por entidade
     # (URI = id estavel, nome guardado uma vez) separado do indice
     # da fila (lista de URIs na ordem); reidratar preenche do cache
@@ -8938,17 +8998,36 @@ def _fila28_entidades(pend=None, gravar=False):
                 cache[f["uri"]] = novas29[f["uri"]]
     if gravar and novas29:
         salvar29 = globals().get("_memoria_salvar")
+        _ok30 = _erro30 = 0
         for uri, ent in novas29.items():
+            # bloco30: entidade gravava sem conferir retorno/
+            # leitura de volta; falha sumia e restart perdia o
+            # nome sem etapa nomeada. Write-through confirmado
+            # (read-your-writes) + linhagem com contagem.
+            _gravou30 = False
+            for _t30 in range(2):
+                try:
+                    _gravou30 = bool(salvar29 and salvar29(
+                        _fila29_entidade_chave(uri),
+                        {"uri": uri, **ent, "schema": 30}))
+                except Exception:
+                    _gravou30 = False
+                if _gravou30 and ler29 is not None:
+                    try:
+                        _lido30 = ler29(_fila29_entidade_chave(uri))
+                    except Exception:
+                        _lido30 = None
+                    _gravou30 = bool(isinstance(_lido30, dict)
+                                     and _lido30.get("nome"))
+                if _gravou30: break
+            _ok30 += _gravou30; _erro30 += not _gravou30
+        _fila27_linhagem("entidade_gravar30", pend or {},
+                         entidades_ok=_ok30, entidades_erro=_erro30)
+        if salvar_sessao:
             try:
-                if salvar29:
-                    salvar29(_fila29_entidade_chave(uri),
-                             {"uri": uri, **ent, "schema": 29})
+                _sessao24_salvar(nomes_por_uri=cache)
             except Exception:
                 pass
-        try:
-            _sessao24_salvar(nomes_por_uri=cache)
-        except Exception:
-            pass
     return cache
 
 
@@ -9163,10 +9242,15 @@ def _pendente_v162_guardar(chave, pendente):
                      _SPOTIFY_FILA_PENDENTE_V162.get(chave) or {})
     _vencedora = _SPOTIFY_FILA_PENDENTE_V162.get(chave) or pendente
     _ent29 = globals().get("_fila28_entidades")
-    if _ent29: _ent29(_vencedora, gravar=True)  # bloco29
+    _cache30 = _ent29(_vencedora, gravar=True, salvar_sessao=False) \
+        if _ent29 else {}
     if _vencedora.get("texto") or _vencedora.get("uris"):
         _fn24 = globals().get("_sessao24_salvar")
-        if _fn24: _fn24(fila=_vencedora)  # bloco24 write-through
+        # bloco30: fila+nomes numa escrita so do documento;
+        # antes entidades gravavam nomes_por_uri e a gravacao
+        # da fila, lendo copia velha, apagava os nomes.
+        if _fn24: _fn24(fila=_vencedora,
+                        nomes_por_uri=_cache30 or {})
     return ok
 
 
