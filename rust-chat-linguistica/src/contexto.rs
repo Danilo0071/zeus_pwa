@@ -1012,6 +1012,34 @@ pub fn conversao39_fator_exato(unidade: &str) -> Option<&'static str> {
       "libra" => Some("0.45359237"), "galao" => Some("3.785411784"), _ => None }
 }
 
+pub fn conceitual_datas40(texto: &str) -> bool {
+    let n = crate::norm(texto);
+    (n.contains("o que e") || n.contains("o que significa") || n.contains("por que"))
+        && n.contains("bissexto")
+}
+pub fn datas40(texto: &str) -> Option<&'static str> {
+    let n = crate::norm(texto);
+    if conceitual_datas40(texto) { return None; }
+    if ["fotossintese","cotacao","dolar","saldo","trade","vai chover","vencimento","boleto"]
+        .iter().any(|w| n.contains(w)) { return None; }
+    let tem_data = (n.chars().filter(|c| *c == '/').count() >= 1
+        && n.chars().any(|c| c.is_ascii_digit()))
+        || ["janeiro","fevereiro","marco","abril","maio","junho","julho",
+            "agosto","setembro","outubro","novembro","dezembro"]
+           .iter().any(|m| n.contains(m));
+    if !tem_data { return None; }
+    if n.contains("quantos anos") || n.contains("nasceu") { return Some("idade"); }
+    if n.contains("quantos dias faltam") || n.contains("quantos dias falta") {
+        return Some("faltam"); }
+    if n.contains("dias depois") || n.contains("dias antes") { return Some("somar_dias"); }
+    if n.contains("que dia cai") || n.contains("dia da semana") { return Some("dia_semana"); }
+    if n.contains("quantos dias") { return Some("diferenca"); }
+    None
+}
+pub fn datas40_bissexto(ano: i32) -> bool {
+    (ano % 4 == 0 && ano % 100 != 0) || ano % 400 == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1215,5 +1243,17 @@ mod tests {
         assert!(conversao39_antes_clima39("100 graus fahrenheit sao quantos graus celsius?"));
         assert!(conversao39_antes_clima39("quantos km sao 10 milhas?"));
         assert!(!conversao39_antes_clima39("hoje faz 100 fahrenheit, ontem 37 celsius"));
+    }
+    #[test]
+    fn datas40_calculo_datas() {
+        assert_eq!(datas40("quantos dias faltam para 12/06/2027?"), Some("faltam"));
+        assert_eq!(datas40("que dia cai 25/12/2027?"), Some("dia_semana"));
+        assert_eq!(datas40("quantos anos tem quem nasceu em 10/05/1990?"), Some("idade"));
+        assert_eq!(datas40("o que significa ano bissexto?"), None);
+        assert!(conceitual_datas40("o que significa ano bissexto?"));
+        assert_eq!(datas40("que dia e hoje?"), None);
+        assert_eq!(datas40("me explica fotossintese"), None);
+        assert!(datas40_bissexto(2028)); assert!(!datas40_bissexto(2100));
+        assert!(datas40_bissexto(2000));
     }
 }
