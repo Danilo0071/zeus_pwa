@@ -2229,7 +2229,8 @@
     var _ehCont32=/\b(nao entendi|me explica|explica melhor|explica de novo|como assim|me fala de novo|fala de novo|diz de novo|releia|leia de novo|o que voce falou|resume isso)\b/.test(nRoteia); /* bloco32: continuacao repetida vai ao servidor, nunca dedup cliente */
     var _ehRelogio34=!/\bque horas (abre|fecha|comeca|termina)\b/.test(nRoteia)&&/\b(que horas|hora agora|horas agora|qual a hora|que dia|qual a data|data de (hoje|amanha|depois de amanha)|dia da semana|amanha e que dia|depois de amanha.*que dia|daqui a [0-9]+ dias?)\b/.test(nRoteia); /* bloco34: repetir relogio/data vai ao servidor, nunca dedup cliente */
     var _ehCalc35=typeof ehContaExplicita==='function'&&ehContaExplicita(texto); /* bloco35 repetir conta vai ao servidor, nunca dedup/bravo cliente */
-    var _ehComandoRep=_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
+    var _ehCot36=/\b(cotacao|preco|quanto|vale)\b[^.?!]*\b(dolar|ouro)\b|\b(dolar|ouro)\b[^.?!]*\b(cotacao|preco|quanto|vale|grama)\b/.test(nRoteia); /* bloco36 repetir cotacao vai ao servidor, nunca dedup cliente */
+    var _ehComandoRep=_ehCot36||_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
     var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(!ehCod141&&repetida&&calc===null){
@@ -3273,7 +3274,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=188; /* bloco34 correcao: quebra cache cliente velho (barra v=188 bloco35 correcao calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
+  var ZEUS_FIX_VERSAO=189; /* bloco34 correcao: quebra cache cliente velho (barra v=188 bloco35 correcao calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
