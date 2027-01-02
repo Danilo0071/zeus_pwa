@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-212252-14E7",
+  "criado_em": "2027-01-01T21:22:52-03:00",
+  "criado_ts": 1798849372.4757323,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega DASHUSDT #12 1798849372",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, DASHUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "DASHUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.573655,
+    "trava_stop_usdt": 1.987078,
+    "pnl_marcado_liquido_posicao_usdt": 2.059089423904223,
+    "buffer_entrega_usdt": 0.086659,
+    "devolucao_pico_usdt": 1.514566,
+    "divergencia_trava_usdt": 0.072011,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798849372,
+    "seq": 12
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
