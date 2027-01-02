@@ -7852,8 +7852,8 @@ def _combustivel44(texto,contexto=None):
     me=re.search(r"\b(?:etanol|alcool)\b[^.?!]*?(?:r\$\s*)?"+NUM,n)
     mg=re.search(r"\bgasolina\b[^.?!]*?(?:r\$\s*)?"+NUM,n)
     # consumo opcional: faz A km/l no etanol e B na gasolina
-    ce=re.search(NUM+r"\s*km\s*(?:/|por)\s*litro\s+(?:no|na|com|de)?\s*(?:etanol|alcool)\b",n) or re.search(r"\b(?:etanol|alcool)\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*litro",n)
-    cg=re.search(NUM+r"\s*km\s*(?:/|por)\s*litro\s+(?:no|na|com|de)?\s*gasolina\b",n) or re.search(r"\bgasolina\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*litro",n)
+    ce=re.search(NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)\s+(?:no|na|com|de)?\s*(?:etanol|alcool)\b",n) or re.search(r"\b(?:etanol|alcool)\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)",n)
+    cg=re.search(NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)\s+(?:no|na|com|de)?\s*gasolina\b",n) or re.search(r"\bgasolina\b[^.?!0-9]*?"+NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)",n)
     if me and mg:
         pe=_num42(me.group(1)); pg=_num42(mg.group(1))
         if pe<=0 or pg<=0: return None
@@ -7877,7 +7877,7 @@ def _combustivel44(texto,contexto=None):
           _fmt42(pe),_fmt42(pg),_fmt42(rel,1),_fmt42(pe),_fmt42(pg),vence,fonte),
           "regra70_precos")
     # custo de viagem: X km, carro faz Y km/l, litro Z
-    mv=re.search(NUM+r"\s*km\b[^.?!]*?"+NUM+r"\s*km\s*(?:/|por)\s*litro[^.?!]*?(?:r\$\s*)?"+NUM,n)
+    mv=re.search(NUM+r"\s*km\b[^.?!]*?"+NUM+r"\s*km\s*(?:/|por)\s*(?:litro|l\b)[^.?!]*?(?:r\$\s*)?"+NUM,n)
     if mv and re.search(r"\b(viagem|gastar|custa|custo|litros?)\b",n):
         dist=_num42(mv.group(1)); kml=_num42(mv.group(2)); preco=_num42(mv.group(3))
         if dist>0 and kml>0 and preco>0:
@@ -10007,7 +10007,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_correcao_conceitual_price_sac_antes_ficha_caixa_bcb", "diag": _fin43_estado_ler().get("diag") or {}}, "combustivel44": {"correcao": "bloco44_combustivel_etanol_gasolina_regra70_semil_anp", "diag": _comb44_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_correcao_conceitual_price_sac_antes_ficha_caixa_bcb", "diag": _fin43_estado_ler().get("diag") or {}}, "combustivel44": {"correcao": "bloco44_correcao_consumo_kml_custo100_semil_anp", "diag": _comb44_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
