@@ -4208,7 +4208,7 @@ def _consultas_intencao(texto):
     n=_sem_acento(texto or "")
     regras=[
      (r"encostando.*(celular|maquininha)|maquininha.*(pix|aproximacao)|pagar por aproximacao",["site:bcb.gov.br pix por aproximacao limite seguranca celular roubado","bcb.gov.br pix aproximacao nfc limite roubo celular bloquear banco"]), 
-     (r"roteador|wi-?fi 6",["roteador wifi 6 comprar preco kabum magazine luiza amazon brasil","roteador wifi 6 ax3000 especificacoes alcance cobertura portas gigabit mu-mimo fabricante","roteador wifi 6 ax1800 preco alcance m2 portas gigabit mu-mimo comprar brasil"]),
+     (r"roteador|wi-?fi 6",["roteador wifi 6 ax3000 comprar preco kabum magazine luiza amazon brasil","roteador wifi 6 ax1800 preco alcance cobertura portas gigabit mu-mimo comprar brasil"]),
      (r"\bpix\b",["site:bcb.gov.br pix por aproximacao limite seguranca","pix por aproximacao banco central limite celular roubado o que fazer","bcb.gov.br pix aproximacao nfc limite por transacao"]),
      (r"agua com limao",["agua com limao em jejum emagrece evidencia medica","agua limao desintoxica mito fonte medica"]),
      (r"plano de internet|500 mega|300 mega",["plano internet fibra 500 mega ipatinga preco mensal claro vivo algar","internet fibra 300 mega ipatinga preco fidelidade taxa instalacao provedor"]),
@@ -4230,11 +4230,10 @@ def _consultas_intencao(texto):
         # generica trazia BH/busca sem preco. Bairro+cidade+portal.
         bairros=[b for b in ("bethania","vagalume") if b in n or (b=="bethania" and "betania" in n)]
         cidade="ipatinga" if "ipatinga" in n or bairros else ""
-        qs=[]
-        for b in (bairros or [""]):
-            qs.append(("aluguel %s %s anuncio preco chavesnamao vivareal zapimoveis"%(b,cidade)).strip())
-            qs.append(("imovel alugar %s %s ate 1500 preco"%(b,cidade)).strip())
-        return qs[:4]
+        bs=bairros or [""]
+        qs=[("aluguel %s %s anuncio preco chavesnamao vivareal zapimoveis"%(b,cidade)).strip() for b in bs]
+        qs+=[("imovel alugar %s %s ate 1500 preco"%(b,cidade)).strip() for b in bs]
+        return qs[:2]  # bloco31 rota viva: 1 consulta/bairro, 8 chamadas estouravam timeout
     for pat,qs in regras:
         if re.search(pat,n): return qs
     base=_consulta_curta(texto)
@@ -4282,6 +4281,13 @@ def _rank_resultados(texto,resultados):
 # link direto do anuncio (nunca noticia/busca/listagem) e preco
 # completo do trecho OU do slug do anuncio (chavesnamao/vivareal
 # -RS600/); preco truncado "R$ 2..." nunca entra.
+_ANUNCIO31_DIAG={}
+_ANUNCIO31_CHAMADAS=[]
+def _diag31_chamada(provedor,n,erro=None,dominios=None):
+    try: _ANUNCIO31_CHAMADAS.append({"provedor":provedor,"n":int(n or 0),
+        "erro":str(erro)[:60] if erro else None,
+        "dominios":len(dominios or [])})
+    except Exception: pass
 _DOM_NOTICIA31=["news.google.com","google.com","g1.globo.com",
  "uol.com.br","terra.com.br","r7.com","cnnbrasil.com.br"]
 _DOM_ALUGUEL31=["chavesnamao.com.br","vivareal.com.br",
@@ -4368,7 +4374,8 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, exclui
     e pagina nao abre: debug vivo 1/2/6/14 trecho=titulo+veiculo,
     enriquecer 0 chars). Sem chave/falha = []."""
     chave=os.getenv("TAVILY_API_KEY","").strip()
-    if not chave: return []
+    if not chave:
+        _diag31_chamada("tavily",0,"sem_chave",dominios); return []
     try:
         corpo={"api_key":chave,"query":consulta,"max_results":maximo,
                "topic":"general",  # bloco31 anuncio nunca topic news
@@ -4382,7 +4389,7 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, exclui
             corpo["chunks_per_source"]=3
         if dominios: corpo["include_domains"]=dominios
         if excluir: corpo["exclude_domains"]=excluir
-        d=_http_json("https://api.tavily.com/search",corpo,{},timeout=6)  # v154 casa com onda 6s
+        d=_http_json("https://api.tavily.com/search",corpo,{},timeout=8)  # bloco31 advanced+raw nao cabe em 6s vivo
         out=[]
         for r in (d.get("results") or [])[:maximo]:
             if r.get("url"):
@@ -4391,8 +4398,10 @@ def _tavily_resultados(consulta, maximo=5, dominios=None, profundo=False, exclui
                             "trecho_pagina":str(r.get("raw_content") or "")[:4000],  # bloco31
                             "data":str(r.get("published_date") or ""),  # v159 Iris: data da fonte
                             "fonte":re.sub(r"^https?://(www\.)?","",r["url"]).split("/")[0],"_provedor":"tavily"})
+        _diag31_chamada("tavily",len(out),None,dominios)
         return out
     except Exception as e:
+        _diag31_chamada("tavily",0,_erro_http(e),dominios)
         print("pesquisa tavily falhou:",_erro_http(e),flush=True); return []
 
 def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=None):
@@ -4400,20 +4409,21 @@ def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=Non
     EXA_API_KEY (Secrets/cofre), nunca chat/GitHub. Sem chave=[] e
     Tavily confirma sozinho. Teto 4s na onda paralela."""
     chave=os.getenv("EXA_API_KEY","").strip().strip('"')
-    if not chave: return []
+    if not chave:
+        _diag31_chamada("exa",0,"sem_chave",dominios); return []
     try:
         _cont={"highlights":{"numSentences":5,"highlightsPerUrl":2},
                "text":{"maxCharacters":2500}}
         if fresco:
             # bloco31 oficial Exa Contents: preco/disponibilidade
             # pede maxAgeHours=0 (conteudo ao vivo) + teto livecrawl.
-            _cont["maxAgeHours"]=0; _cont["livecrawlTimeout"]=10000
+            _cont["maxAgeHours"]=0; _cont["livecrawlTimeout"]=4500  # bloco31 oficial: baixar livecrawl quando latencia importa; 10000 > http 6s = timeout vivo
         corpo={"query":consulta,"numResults":maximo,"type":"auto",
                "contents":_cont}  # v155 preco/specs fora do topo
         if dominios: corpo["includeDomains"]=dominios
         if excluir: corpo["excludeDomains"]=excluir
         d=_http_json("https://api.exa.ai/search",corpo,
-                     {"x-api-key":chave},timeout=6)  # v155 onda 8s
+                     {"x-api-key":chave},timeout=8)  # bloco31 > livecrawl 4,5s
         out=[]
         for r in (d.get("results") or [])[:maximo]:
             url=str(r.get("url") or "")
@@ -4425,8 +4435,10 @@ def _exa_resultados(consulta, maximo=5, dominios=None, fresco=False, excluir=Non
                         "data":str(r.get("publishedDate") or ""),  # v159 Iris
                         "fonte":re.sub(r"^https?://(www\.)?","",url).split("/")[0],
                         "_provedor":"exa"})
+        _diag31_chamada("exa",len(out),None,dominios)
         return out
     except Exception as e:
+        _diag31_chamada("exa",0,_erro_http(e),dominios)
         print("pesquisa exa falhou:",_erro_http(e),flush=True); return []
 
 def _bing_resultados(consulta, maximo=5):
@@ -4670,6 +4682,7 @@ def _buscar_rank(texto):
         return cache
     todos = []
     provedores = []
+    _ANUNCIO31_CHAMADAS.clear()
     def _onda(funcoes, prazo):
         if not funcoes:
             return []
@@ -4691,11 +4704,11 @@ def _buscar_rank(texto):
         # 1a onda so portal/loja, noticia excluida; sem anuncio com
         # preco direto, 2a onda aberta (specs/fabricante) sem noticia
         todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom_anuncio, fresco=True, excluir=_DOM_NOTICIA31) for q in qs]
-                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom_anuncio, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 8)
+                       + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom_anuncio, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 9)
         _com_preco=sum(1 for _r in todos if _link_direto31(_r.get("url")) and (_preco_completo31(str(_r.get("trecho") or "")+" "+str(_r.get("trecho_pagina") or ""))[0] or _preco_url31(_r.get("url"))))
         if _com_preco<2:
             todos += _onda([lambda q=q: _exa_resultados(q, 5, fresco=True, excluir=_DOM_NOTICIA31) for q in qs]
-                           + [lambda q=q: _tavily_resultados(q, 5, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 8)
+                           + [lambda q=q: _tavily_resultados(q, 5, profundo=True, excluir=_DOM_NOTICIA31) for q in qs], 9)
     else:
         todos += _onda([lambda q=q: _exa_resultados(q, 5, dominios=_dom, fresco=_prof) for q in qs]
                        + [lambda q=q: _tavily_resultados(q, 5, dominios=_dom, profundo=_prof) for q in qs], 8)  # v155 margem sobre timeout 6
@@ -4716,6 +4729,14 @@ def _buscar_rank(texto):
             _atual["titulo"]=_r.get("titulo")
     todos=_dedup
     r = _rank_resultados(texto, todos)
+    if _dom_anuncio:
+        # bloco31 rota viva: anuncio direto com preco nao pode cair
+        # fora do top6 do rank generico (listagem pontua mais)
+        _urls_r={str(x.get("url") or "") for x in r}
+        _diretos=[x for x in todos if str(x.get("url") or "") not in _urls_r
+                  and _link_direto31(x.get("url"))
+                  and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(x.get("url")))]
+        r=_diretos[:3]+r
     # 2a onda so se evidencia fraca: Google News (sem DDG/Bing)
     if len(r) < 3 and not _dom_anuncio and not re.search(r"roteador|preco|comprar|produto", n):
         # v155 Google News so titulo: em produto custa +6s e nao traz campo
@@ -4740,10 +4761,15 @@ def _buscar_rank(texto):
     if not (_dom_anuncio
             and not any(_preco_completo31(str(x.get("trecho") or ""))[0] or _preco_url31(x.get("url")) for x in r)):
         _cache_evidencia_put(chave, r)  # v155 evidencia sem preco nao congela 300s
+    _diag31={"consultas":qs,"dominios_anuncio":_dom_anuncio or [],
+        "chamadas":list(_ANUNCIO31_CHAMADAS),"n_brutos":len(todos),
+        "n_direto_preco":sum(1 for x in todos if _link_direto31(x.get("url")) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(x.get("url")))),
+        "n_rank":len(r)}
+    _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(_diag31)
     _PESQUISA_TELEMETRIA_ULTIMA.clear()
     _PESQUISA_TELEMETRIA_ULTIMA.update(
         cache_evidencia="miss", busca_ms=int((time.monotonic()-t0)*1000),
-        provedores=provedores, n_resultados=len(r))
+        provedores=provedores, n_resultados=len(r), anuncio31=_diag31)
     print("pesquisa v140 cache=miss provedores=%s ms=%s n=%s" % (
         ",".join(provedores), _PESQUISA_TELEMETRIA_ULTIMA["busca_ms"], len(r)), flush=True)
     return r
@@ -5444,7 +5470,7 @@ def _gate_compra_resposta(texto, r):
             g = None  # bloco31: chamador ausente = espelho Python
         if g is None:
             n = _sem_acento(texto or ""); resp = str(r.get("resposta") or "")
-            compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta|aluguel|anuncio)\b|quanto custa|onde compro", n))
+            compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta|aluguel|anuncio|roteador|imovel|betania|bethania|vagalume)\b|quanto custa|onde compro", n))
             _linhas31=resp.splitlines()
             _junto31=any(_preco_completo31(_linhas31[i])[0] and
                           any(_link_direto31(_u) for _u in re.findall(r"https?://\S+", "\n".join(_linhas31[i:i+2])))
@@ -5453,6 +5479,8 @@ def _gate_compra_resposta(texto, r):
                    (["fonte"] if compra and "http" not in resp else []) + \
                    (["anuncio_preco_link"] if compra and not _junto31 else [])
             g = {"compra": compra, "completo": not falt, "faltando": falt}
+        _ANUNCIO31_DIAG["gate"]={"compra":bool(g.get("compra")),
+            "completo":bool(g.get("completo")),"faltando":list(g.get("faltando") or [])}
         if not g.get("compra"):
             return r
         r = dict(r); r["completo"] = bool(g.get("completo"))
@@ -5495,7 +5523,8 @@ def _pesquisa_agente(texto):
     if re.search(r"roteador|wi-?fi 6",n) and resultados:
         _comp=_comparativo_roteador(resultados)
         _nprecos=len(re.findall(r"preco R\$",_comp))
-        if _nprecos>=1:
+        _an31_pre=_anuncios_linhas31(resultados)
+        if _nprecos>=1 or _an31_pre:
             # v155 deterministico com preco real nao espera LLM 16s nem
             # vira lista de titulos; parcial honesto ja vem no comparativo.
             _an31=_anuncios_linhas31(resultados); _resp=_comp+(("\n\nAnuncios com preco e link, Danilo:\n"+_an31) if _an31 else "")+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
@@ -5572,7 +5601,7 @@ def _pesquisa_agente(texto):
     if not fontes and resultados:
         fontes=_fontes_linhas(resultados)
     _an31=_anuncios_linhas31(resultados)
-    if _an31 and re.search(r"preco|comprar|aluguel|anuncio|quanto custa|onde compro",n):
+    if _an31 and _dominios_anuncio31(t):  # bloco31: roteador/aluguel sem "preco" tambem anexa anuncio
         resp=resp+"\n\nAnuncios com preco e link, Danilo:\n"+_an31
     if fontes:
         resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
@@ -7652,7 +7681,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "dominio_anuncio_link_direto_preco_slug_sem_noticia_truncado"},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "dominio_anuncio_link_direto_preco_slug_sem_noticia_truncado", "ultima_busca": dict(_ANUNCIO31_DIAG)},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
