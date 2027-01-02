@@ -915,6 +915,15 @@ pub fn cotacao36_fonte_ouro(goldbrl: bool, xaubrl: bool, xau_usd: bool, bcb: boo
     None
 }
 
+pub fn conceitual_local37(texto: &str) -> Option<&'static str> {
+    // correcao37 paridade: conceitual antes local
+    let n = crate::norm(texto);
+    if !["o que e","o que significa","significado de","para que serve"].iter().any(|w| n.contains(w)) { return None; }
+    if n.contains("chaveiro") { return Some("chaveiro"); }
+    if n.contains("guincho") || n.contains("reboque") { return Some("guincho"); }
+    None
+}
+
 pub fn local37(texto: &str) -> Option<&'static str> {
     // bloco37 paridade: servico local chaveiro/guincho, conceitual fora
     let n = crate::norm(texto);
@@ -1093,6 +1102,8 @@ mod tests {
         assert_eq!(local37("chaveiro 24 horas perto de mim"), Some("chaveiro"));
         assert_eq!(local37("guincho em Ipatinga agora"), Some("guincho"));
         assert_eq!(local37("o que significa chaveiro?"), None);
+        assert_eq!(conceitual_local37("o que significa chaveiro?"), Some("chaveiro"));
+        assert_eq!(conceitual_local37("chaveiro 24 horas em Ipatinga"), None);
         assert_eq!(local37("me explica fotossintese"), None);
     }
 }
