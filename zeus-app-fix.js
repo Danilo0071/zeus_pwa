@@ -2233,9 +2233,10 @@
     var _ehLocal37=/\b(chaveiro|guincho|reboque)\b/.test(nRoteia); /* bloco37 repetir servico local vai ao servidor, nunca dedup cliente */
     var _ehNoticia38=/\b(noticia|noticias|manchete|manchetes|novidade|novidades)\b/.test(nRoteia)||/\b(o que rolou|o que aconteceu|me atualiza)\b/.test(nRoteia); /* bloco38 repetir noticia vai ao servidor/cache, nunca dedup cliente */
     var _ehConversao39=/\b(converte|converter|conversao|quantos|quantas)\b[^.?!]*\b(milha|milhas|polegada|polegadas|libra|libras|galao|galoes|fahrenheit|celsius|kelvin|km|mph)\b/.test(nRoteia); /* bloco39 repetir conversao vai ao servidor, nunca dedup cliente */
+    var _ehPorcentagem42=/\b(desconto|aumento|juros|por cento)\b|%/.test(nRoteia); /* bloco42 repetir porcentagem/juros vai ao servidor, nunca dedup cliente */
     var _ehFeriados41=/\b(feriado|feriados|ponto facultativo|carnaval|corpus christi|sexta-feira santa|paixao de cristo|tiradentes|finados|consciencia negra)\b/.test(nRoteia); /* bloco41 repetir feriados vai ao servidor, nunca dedup cliente */
     var _ehDatas40=/\b(quantos dias (faltam|falta)|que dia (da semana )?(cai|e)|cai (em )?que dia|quantos anos|ano bissexto)\b/.test(nRoteia)||/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/.test(nRoteia); /* bloco40 repetir datas vai ao servidor, nunca dedup cliente */
-    var _ehComandoRep=_ehFeriados41||_ehDatas40||_ehConversao39||_ehNoticia38||_ehLocal37||_ehCot36||_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
+    var _ehComandoRep=_ehPorcentagem42||_ehFeriados41||_ehDatas40||_ehConversao39||_ehNoticia38||_ehLocal37||_ehCot36||_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
     var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(!ehCod141&&repetida&&calc===null){
@@ -3279,7 +3280,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=201; /* bloco34 correcao: quebra cache cliente velho (barra v=188 bloco35 correcao calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
+  var ZEUS_FIX_VERSAO=202; /* bloco34 correcao: quebra cache cliente velho (barra v=188 bloco35 correcao calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
