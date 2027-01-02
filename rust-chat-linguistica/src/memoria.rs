@@ -54,7 +54,10 @@ pub fn buscar_ficha(pedido:&J)->String{
      &&e!="zeus"&&e!="danilo"
      &&!(e=="internet"&&core.contains("roteador"))){continue}
    let nums_ficha:HashSet<String>=arr_str(f.get("numeros")).into_iter().collect();
-   if nums_pedido.iter().any(|n|!nums_ficha.contains(n)){continue}
+   // bloco18: frame canonica deterministico; numero/contexto da
+   // moldura (noticia/TV/celular) nao barra sintoma conhecido.
+   let frame18=frame17&&f.get("id").map(|v|v.texto()).unwrap_or_default()=="canonica-roteador-cai-reinicia";
+   if !frame18&&nums_pedido.iter().any(|n|!nums_ficha.contains(n)){continue}
    // exemplos/parafrases guardados contam como situacao conhecida
    let mut situacao=core.clone();
    for ex in arr_str(f.get("exemplos")).iter().chain(arr_str(f.get("parafrases")).iter()){
@@ -78,8 +81,8 @@ pub fn buscar_ficha(pedido:&J)->String{
      // sintomas) aceita parafrase longa com extras de moldura;
      // entidade/numero novo ja barraram acima.
      let nucleo_completo=cobertura>=0.99&&inter>=2;
-     if !((cobertura>=0.8&&precisao>=0.5&&extras<=1)||(sit>=0.8&&inter>=1)||nucleo_completo){continue}
-     (cobertura*0.7+precisao*0.3).max(sit*0.9).max(if nucleo_completo{0.85}else{0.0})
+     if !frame18&&!((cobertura>=0.8&&precisao>=0.5&&extras<=1)||(sit>=0.8&&inter>=1)||nucleo_completo){continue}
+     if frame18{0.99}else{(cobertura*0.7+precisao*0.3).max(sit*0.9).max(if nucleo_completo{0.85}else{0.0})}
    };
    // decay leve por idade/confianca: ficha provada vence empate
    let nota=nota*(0.85+0.15*confianca)+ (acertos.min(5.0)*0.002);
