@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270102-105303-2EEC",
+  "criado_em": "2027-01-02T10:53:03-03:00",
+  "criado_ts": 1798897983.2599595,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada_entrega STRKUSDT #2 1798897983",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada_entrega, STRKUSDT): escada entrega pico/trava/entregue",
+  "dados": {
+    "simbolo": "STRKUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "pico_pnl": 3.588372,
+    "trava_stop_usdt": 1.998156,
+    "pnl_marcado_liquido_posicao_usdt": 1.3713033715519998,
+    "buffer_entrega_usdt": 0.082446,
+    "devolucao_pico_usdt": 2.217069,
+    "divergencia_trava_usdt": -0.626853,
+    "degrau": 0,
+    "motivo": "escada entrega pico/trava/entregue",
+    "evento": "escada_entrega",
+    "ts": 1798897983,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
