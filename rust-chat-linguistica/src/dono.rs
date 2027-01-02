@@ -140,7 +140,11 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
     // dono (dataflow refer/revise); "lista de musicas" e fila,
     // "pendencias" solta com fila+lista desambigua sem mutar
     // (lacuna.tiptreesystems.com/work/task-oriented-dialogue-as-dataflow-synthesis).
-    if tem_fila && tem(&n, &["lista de musicas", "lista de faixas",
+    // bloco26: dono explicito nao depende de estado presente;
+    // sem pendente apos restart, "lista de musicas" caia em
+    // tarefas. Isolamento de contexto por tarefa/dono
+    // (weiyuai.cn/docs/blog/local-05-multi-intent-state).
+    if tem(&n, &["lista de musicas", "lista de faixas",
             "minhas musicas", "quais faixas", "quais musicas"]) {
         let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
                    else { sequencia_segmentos(pendente_texto) };
@@ -148,7 +152,7 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         return Some(saida("fila_estado", &resp,
             "spotify_fila_pendente_v162", false, &segs, &resp));
     }
-    if tem_fila && tem_lista && tem(&n, &["pendencias", "pendentes"])
+    if tem(&n, &["pendencias", "pendentes"])
         && n.contains("fila") && n.contains("lista") {
         return Some(saida("desambiguar",
             "Pendencias de qual, Danilo: da lista de tarefas ou da fila do Spotify? Me diz o dono que eu respondo sem trocar.",
@@ -166,7 +170,8 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         && !tem(&n, &["e a fila", "minha fila"]);
     if lista_rust && (pede_lista24
         || (crate::lista::pede_faltantes(&n)
-            && !(n.contains("fila") && !n.contains("lista")))) {
+            && !(n.contains("fila") && !n.contains("lista"))
+            && !tem(&n, &["lista de musicas", "lista de faixas"]))) {
         if let Some(r) = crate::lista::responder(texto, contexto) {
             // sem projeto e sem itens: fluxo normal, nao fail-closed
             if r.tipo == "lista_sem_itens" && r.estado.projeto.is_empty() {
@@ -333,6 +338,15 @@ mod tests {
         let r3 = dono("quais as pendencias da lista de tarefas?", Some(&c), true,
             "toca raca negra antiga depois curtidas", true).unwrap();
         assert!(r3.contains("lista_") && r3.contains("revisar a moto"), "{}", r3);
+    }
+    #[test]
+    fn bloco26_lista_musicas_sem_pendente_nao_vira_tarefas() {
+        let c = ctx(r#"{"ultimas":[
+          {"de":"danilo","texto":"projeto farol azul, objetivo organizar a oficina, lista de tarefas: revisar a moto; comprar racao"}]}"#);
+        let r = dono("qual a lista de musicas?", Some(&c), false, "", true).unwrap();
+        assert!(r.contains("\"tipo\":\"fila_estado\"") && !r.contains("moto"), "{}", r);
+        let r2 = dono("quais as pendencias da fila ou da lista?", Some(&c), false, "", true).unwrap();
+        assert!(r2.contains("desambiguar"), "{}", r2);
     }
     #[test]
     fn toca_sozinho_com_fila_guardada_e_executavel() {
