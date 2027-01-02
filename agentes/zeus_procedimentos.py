@@ -605,10 +605,31 @@ def _adaptar(ficha, texto):
     estrutura = ficha.get("estrutura") or {}
     # bloco16: estrutura com item repetido duplicava frase na
     # resposta (TV/sintoma vivo); dedupe preservando ordem.
-    causas = list(dict.fromkeys(
-        str(c).strip(" .") for c in estrutura.get("causas") or [] if str(c).strip()))
-    testes = list(dict.fromkeys(
-        str(t).strip(" .") for t in estrutura.get("testes") or [] if str(t).strip()))
+    # bloco17: estrutura extraida da resposta formatada trazia os
+    # proprios wrappers ("Confira primeiro...", "Se nao resolver
+    # siga nesta ordem: ...", "As causas... sao: ...") e _adaptar
+    # embrulhava de novo = frase duplicada no vivo. Limpa wrapper
+    # e dedupe por contencao normalizada (frame de slots limpos).
+    def _limpo(x):
+        x = str(x).strip(" .")
+        x = re.sub(r"^(confira primeiro isto,? danilo:?\s*)", "", x, flags=re.I)
+        x = re.sub(r"^(se nao resolver,? siga nesta ordem:?\s*)", "", x, flags=re.I)
+        x = re.sub(r"^(as causas mais provaveis( [^:]*)? sao:?\s*)", "", x, flags=re.I)
+        return x.strip(" .")
+    def _slots(itens):
+        out, vistos = [], []
+        for i in itens or []:
+            i = _limpo(i)
+            if not i:
+                continue
+            for parte in [q.strip(" .") for q in i.split(";") if q.strip()]:
+                chave = _sem_acento(parte)
+                if any(chave in v or v in chave for v in vistos):
+                    continue
+                vistos.append(chave); out.append(parte)
+        return out
+    causas = _slots(estrutura.get("causas"))
+    testes = _slots(estrutura.get("testes"))
     conclusao = str(estrutura.get("conclusao") or "").strip(" .")
     n = _sem_acento(texto)
     periodo = "de madrugada" if "madrugada" in n else (
@@ -704,8 +725,24 @@ def _semear_canonicas():
         for _f in _FICHAS:
             if _f.get("id") == _CANONICA_ID:
                 _ex = list(_f.get("exemplos") or [])
+                _mudou = False
                 if _extra_ex not in _ex:
-                    _f["exemplos"] = (_ex + [_extra_ex])[-5:]
+                    _f["exemplos"] = (_ex + [_extra_ex])[-5:]; _mudou = True
+                # bloco17: canonica viva com estrutura extraida da
+                # resposta duplicava wrappers; slots limpos vencem.
+                _slots17 = {
+                    "fatos_chave": ["roteador cai e reinicia sozinho"],
+                    "testes": ["a fonte e o cabo de energia do roteador, firmes e sem esquentar",
+                               "testar outra tomada sem filtro de linha",
+                               "deixar o roteador ventilado, longe de calor",
+                               "conferir se o firmware esta atualizado",
+                               "olhar o log do roteador na hora da queda para ver se ele reiniciou ou so perdeu o sinal"],
+                    "causas": ["fonte fraca", "superaquecimento",
+                               "microcorte de energia", "firmware com defeito"],
+                    "conclusao": "so troque se ele reiniciar em outra tomada, ventilado e com firmware atual"}
+                if _f.get("estrutura") != _slots17:
+                    _f["estrutura"] = _slots17; _mudou = True
+                if _mudou:
                     _salvar()
                 break
         _PERSIST["canonica"] = True
@@ -738,6 +775,16 @@ def _semear_canonicas():
         "o que eu confiro primeiro antes de trocar o aparelho"]
     ficha["parafrases"] = [
         "internet cai e o roteador reinicia sozinho, como resolvo"]
+    ficha["estrutura"] = {
+        "fatos_chave": ["roteador cai e reinicia sozinho"],
+        "testes": ["a fonte e o cabo de energia do roteador, firmes e sem esquentar",
+                   "testar outra tomada sem filtro de linha",
+                   "deixar o roteador ventilado, longe de calor",
+                   "conferir se o firmware esta atualizado",
+                   "olhar o log do roteador na hora da queda para ver se ele reiniciou ou so perdeu o sinal"],
+        "causas": ["fonte fraca", "superaquecimento",
+                   "microcorte de energia", "firmware com defeito"],
+        "conclusao": "so troque se ele reiniciar em outra tomada, ventilado e com firmware atual"}
     ficha["criterio_sucesso"] = (
         "pre-condicao roteador+cai/reinicia; passos sem trocar "
         "aparelho primeiro")
@@ -833,7 +880,12 @@ def buscar(texto, limiar=0.75):
                 continue
             # Entidade nova no pedido (Terra-Marte x ficha Terra-Lua)
             # muda a resposta: nao reaproveita.
-            if _nota_rust is None and ent_pedido - obrigatorias - core - {"internet"}:  # bloco14 internet=contexto do roteador
+            # bloco17 frame intencao+slots: roteador+cai/reinicia
+            # e o slot que decide; aparelho citado no contexto
+            # (celular/TV/computador/noticia) nao e entidade nova
+            # para a canonica. Preco/link ja barraram na rota.
+            _frame17 = (ficha.get("id") == _CANONICA_ID and _sintoma)
+            if _nota_rust is None and not _frame17 and ent_pedido - obrigatorias - core - {"internet"}:
                 continue
             numeros_ficha = set(re.findall(
                 r"\d+(?:[.,]\d+)?",

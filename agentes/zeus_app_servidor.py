@@ -8809,6 +8809,28 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
         # executar no escuro fingia tocando sem aparelho.
         _sem_aparelho = not (isinstance(resolucao, dict)
                              and resolucao.get("aparelho_ativo") is True)
+        # bloco17: disponivel != ativo (Spotify devices: is_active
+        # e so o atual; caixa vol70 aparecia ativa no cartao e o
+        # resolver dizia sem aparelho). Com URIs validas, tenta
+        # executar: o executor revalida devices na hora e so
+        # tocou=true confirma; falhou = pendente honesta abaixo.
+        # Melhoria: available devices + device_id/transfer
+        # (developer.spotify.com/documentation/web-api/reference/
+        # get-a-users-available-devices).
+        if _sem_aparelho and validacao.get("uris") and spotify_comando is not None:
+            try:
+                _br17 = spotify_comando(
+                    "executar_fila_v158",
+                    json.dumps({"uris": validacao["uris"]}, ensure_ascii=False))
+                _ex17 = json.loads(_br17) if isinstance(_br17, str) else _br17
+            except Exception:
+                _ex17 = {}
+            if (_ex17 or {}).get("tocou"):
+                _resp17 = iris160.resposta_execucao_v162(
+                    validacao, True, (_ex17 or {}).get("artista"))
+                return {"resposta": _resp17, "acao": "spotify_fila_v162",
+                        "fonte": "iris", "aprendeu": False, "falar": True,
+                        "stream_frases": True, "falar_texto": _resp17}
         if _sem_aparelho:
             # Danilo 01/01: Spotify nao ligado na TV = detectar sem
             # aparelho ativo, GUARDAR a fila pendente e dizer isso;
@@ -9422,14 +9444,19 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                              pendente_texto=str(_pend3.get("texto") or ""))
         except Exception:
             _r3 = None
-        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida") \
+        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida", "fila_estado") \
                 and spotify_comando is not None:
             # bloco16: repetida idempotente nao e no-op eterno;
             # revalida aparelho ativo na hora de executar (caixa
             # ativa vol70 no vivo e fila nao tocou). Melhoria:
             # checar device ativo antes do comando de fila
             # (skillmd.com/skills/framerslab/spotify-player).
-            _exec3 = _rota_iris_v162(t, contexto, spotify_comando)
+            # bloco17: "e a fila?" tambem revalida aparelho (caixa
+            # ativa vol70 e resposta dizia nenhum aparelho); estado
+            # executa a pendente pelo "toca", repetida re-resolve.
+            _exec3 = _rota_iris_v162(
+                "toca" if _r3.get("tipo") == "fila_estado" and _pend3 else t,
+                contexto, spotify_comando)
             if _exec3 and _exec3.get("acao") != "spotify_fila_pendente_v162" \
                     and "Abra o Spotify e" not in str(
                     _exec3.get("resposta") or ""):
@@ -10547,6 +10574,15 @@ def _ficha_antes_pesquisa(texto):
             _core=re.split(r"\b(vi uma noticia|noticia comparando|qual o melhor|compara|comparando)\b",_sem_acento(texto))[0].strip(" ,")
             cache = _proc_buscar(_core) if len(_core)>=12 and _core!=_sem_acento(texto).strip() else None
             _trace_rota("ficha_reformulada","hit" if cache else "miss",texto)
+            if not cache:
+                # bloco17 frame intencao+slots (melhoria: semantic
+                # frame, nao palavra solta): sintoma roteador+
+                # cai/reinicia sem preco/link recupera a canonica
+                # pela consulta do frame; miss segue pesquisa.
+                _n17=_sem_acento(texto)
+                if "roteador" in _n17 and any(k in _n17 for k in ("cai","caindo","reinicia","reiniciando","desliga")) and not any(k in _n17 for k in ("preco","link","quanto custa","onde comprar")):
+                    cache=_proc_buscar("roteador wifi caindo reiniciando o que confiro primeiro")
+                    _trace_rota("ficha_frame","hit" if cache else "miss",texto)
         if cache and str(cache.get("resposta") or "").strip():
             _trace_rota("ficha_hit","memoria:"+str(cache.get("ficha_id") or "?"),texto)
             print("bloco10 ficha antes pesquisa: tempo_ms=%s metricas=%s"
