@@ -895,6 +895,17 @@ pub fn calculadora35(texto: &str) -> bool {
         .iter().any(|x| t.contains(x))
 }
 
+
+pub fn cotacao36(texto: &str) -> Option<&'static str> {
+    let n = crate::norm(texto);
+    if ["significa","ouro preto","joalheria","alianca","comprar","loja","saldo","trade"].iter().any(|w| n.contains(w)) { return None; }
+    let pedido = ["cotacao","preco","quanto","vale","grama","hoje","agora"].iter().any(|w| n.contains(w));
+    if !pedido { return None; }
+    if n.contains("ouro") { return Some("ouro"); }
+    if n.contains("dolar") || n.contains("usd") { return Some("dolar"); }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1045,5 +1056,13 @@ mod tests {
         assert_eq!(clima_offset33("vai chover amanha em Ipatinga?"), Some(1));
         assert!(!calculadora35("que horas abre a farmacia?"));
         assert!(!calculadora35("me explica fotossintese"));
+    }
+
+    #[test]
+    fn cotacao36_dolar_ouro() {
+        assert_eq!(cotacao36("qual a cotacao do dolar hoje?"), Some("dolar"));
+        assert_eq!(cotacao36("quanto vale a grama do ouro?"), Some("ouro"));
+        assert_eq!(cotacao36("roteiro para Ouro Preto"), None);
+        assert_eq!(cotacao36("me explica fotossintese"), None);
     }
 }
