@@ -3618,11 +3618,17 @@ def _custo_total_taxas_pct(lado=None, funding_pct=None, entrada_limit=None):
     return entrada + saida + funding
 
 
-def _planejar_stop_alvo(atr_pct, lado=None, funding_pct=None):
-    """Stop adaptativo à volatilidade e alvo = stop x RR (RR >= 1:1,8). Só vale entrar se o alvo cobre N x o custo total."""
+def _planejar_stop_alvo(atr_pct, lado=None, funding_pct=None, metrica_comum=False):
+    """Stop adaptativo à volatilidade e alvo = stop x RR (RR >= 1:1,8). Só vale entrar se o alvo cobre N x o custo total.
+    metrica_comum: tp padrao sobe ate o RRliq do nivel de rigor vigente
+    (2,20 no nivel 0) — sem isso o automatico nunca passaria no filtro;
+    plano/veredito c/ tp proprio nao e alargado aqui nem no gate final."""
     sl = min(STOP_MAX_PCT, max(STOP_MIN_PCT, ATR_STOP_MULT * atr_pct))
     tp = sl * ALVO_RR
     custo_total = _custo_total_taxas_pct(lado, funding_pct)
+    if metrica_comum:
+        tp = max(tp, _metrica_tp_minimo_pct(sl, custo_total,
+                                            _metrica_nivel_atual()))
     ok = tp >= FATOR_TAXA_MIN * custo_total and tp >= sl * RR_MINIMO - 1e-9
     return sl, tp, custo_total, ok
 
@@ -3746,6 +3752,293 @@ def _resolver_stop_tp(stop_padrao, tp_padrao, veredito, gatilho_ok=False, custo_
     return stop, tp, "veredito"
 
 
+
+# ================= METRICA R (Hermes 2e65c534 + Demeter 160473f5) ==========
+# Autorizado por Danilo 02/01/2027 10:13-10:14: vagas COMUNS com
+# R=US$3,50, filtro rigoroso SEM zerar fluxo (relaxamento escalonado so
+# por vaga ociosa, nunca abaixo do baseline 22/12), saida que deixa o
+# vencedor correr e corta invalido, carimbos sinal->entrada c/ p50/p95.
+# Grande A+ (margem>=20/balcao grande) e pinga: INALTERADAS. Posicao ja
+# aberta antes do patch (sem flag entrada_metrica_r): saida antiga.
+# Travas demo/kill-switch/teto 0,40% intactas. Espelho Rust puro em
+# rust-metrica/src/lib.rs (paridade testada; binario NAO ligado ainda:
+# Python e a rota viva ate prova viva do bloco Rust).
+METRICA_R_USDT = 3.50
+METRICA_CORTE_FRACAO_R = 0.60          # corte invalido em -US$2,10
+METRICA_CORTE_MINUTOS = 20
+METRICA_BE_FRACAO_R = 0.50             # +US$1,75 -> stop no zero
+METRICA_PARCIAL_FRACAO_R = 1.00        # +US$3,50 -> parcial 50%
+METRICA_TRAILING_RESTO_USDT = 1.75     # resto: 1,75 atras do pico
+METRICA_VARREDURA_SEG = 60
+METRICA_DECISAO_META_SEG = 90          # meta onde o codigo controla
+METRICA_GRAVACAO_META_SEG = 60
+METRICA_SINAL_ARMAR_META_SEG = 180     # sinal->leque/plano armado
+METRICA_SINAL_ARMAR_TETO_SEG = 240     # teto 3-4 min (estouro no painel)
+METRICA_CANDIDATO_EXPIRA_SEG = 300     # candidato >5 min expira/revalida
+# Niveis de rigor: 0=desenho exato; 1/2 relaxam SO por ociosidade
+# (45/90 min sem entrada comum com vaga livre) ate o baseline 22/12.
+# Calibragem: vol_ratio tem mediana ~1,0 por construcao (vol>=1,00
+# barra ~metade sozinho) e plano padrao tp=2xstop da RRliq ~1,77-1,86
+# (<2,20): AND rigido permanente zeraria o plano e travaria a vaga.
+METRICA_NIVEIS = (
+    {"score_min": 3, "vol_min": 1.00, "rr_liq_min": 2.20,
+     "spread_max_pct": 0.10, "funding_adv_max_pct": 0.02},
+    {"score_min": 3, "vol_min": 0.90, "rr_liq_min": 2.00,
+     "spread_max_pct": 0.12, "funding_adv_max_pct": 0.03},
+    {"score_min": 2, "vol_min": 0.85, "rr_liq_min": 1.80,
+     "spread_max_pct": 0.15, "funding_adv_max_pct": 0.05},
+)
+_METRICA_LOCK = threading.Lock()
+# Boot conta como 45 min ociosa: restart nao zera fluxo (nivel 1) nem
+# afrouxa tudo (nivel 2 so apos +45 min sem entrada comum).
+_METRICA_ULTIMA_ENTRADA_COMUM_TS = [time.time() - 45 * 60]
+_METRICA_CADEIAS = {}        # (par,lado) -> {etapa: ts, origem, job_id}
+_METRICA_CADEIAS_FECHADAS = []  # ultimas 200 cadeias c/ entrada
+_METRICA_CANDLES_CACHE = {}  # simbolo -> (ts, candles 5m fechados)
+METRICA_ETAPAS = ("sinal", "candidato", "veredito", "aceitar_plano",
+                  "leque", "entrada")
+
+
+def _metrica_eh_comum(margem_max_pct=None, balcao=None):
+    """Vaga comum = nem grande A+ (balcao grande ou margem>=20) nem
+    pinga (balcao legado c/ geometria propria)."""
+    if str(balcao or "").strip().lower() in ("grande", "pinga"):
+        return False
+    try:
+        return not (margem_max_pct is not None
+                    and float(margem_max_pct) >= 20.0)
+    except (TypeError, ValueError):
+        return True
+
+
+def _metrica_nivel_rigor(minutos_ociosa):
+    if minutos_ociosa is None or minutos_ociosa < 45:
+        return 0
+    return 1 if minutos_ociosa < 90 else 2
+
+
+def _metrica_ociosa_min(agora=None):
+    agora = time.time() if agora is None else agora
+    return max(0.0, (agora - _METRICA_ULTIMA_ENTRADA_COMUM_TS[0]) / 60.0)
+
+
+def _metrica_nivel_atual(agora=None):
+    return _metrica_nivel_rigor(_metrica_ociosa_min(agora))
+
+
+def _metrica_tp_minimo_pct(stop_pct, custo_pct, nivel=0):
+    """tp%% minimo p/ RRliq do nivel: (tp-custo)/(stop+custo) >= rr."""
+    rr = METRICA_NIVEIS[int(nivel)]["rr_liq_min"]
+    return rr * (float(stop_pct) + float(custo_pct)) + float(custo_pct)
+
+
+def _metrica_filtro(lado, score, ema15m, ema1h, vol_ratio, funding_pct,
+                    stop_pct, tp_pct, custo_pct, spread_pct=None,
+                    nivel=0, exigir_spread=True):
+    """Filtro rigoroso da vaga comum (puro, espelho Rust). Devolve
+    (ok, motivo, valores); motivo comeca com metrica_r:<codigo> e traz
+    o valor real (WAIT com motivo real, vaga segue buscando).
+    Dado ausente = fail-closed no item (nunca forcar entrada)."""
+    lim = METRICA_NIVEIS[int(nivel)]
+    dirn = 1 if lado == "BUY" else -1
+    rr_liq = _rr_liquido(stop_pct, tp_pct, custo_pct)
+    funding_adv = None
+    if funding_pct is not None:
+        funding_adv = float(funding_pct) if lado == "BUY" else -float(funding_pct)
+    valores = {"nivel_rigor": int(nivel), "score": score,
+               "ema15m": ema15m, "ema1h": ema1h, "vol_ratio": vol_ratio,
+               "funding_adverso_pct": funding_adv, "rr_liq": rr_liq,
+               "spread_pct": spread_pct, "limites": dict(lim)}
+    def _nao(codigo, detalhe):
+        return False, "metrica_r:%s nivel%d %s" % (codigo, nivel, detalhe), valores
+    if score is None or int(score) * dirn < lim["score_min"]:
+        return _nao("score", "score %s nao atinge %s%d p/ %s"
+                    % (score, "+" if dirn > 0 else "-", lim["score_min"], lado))
+    if ema15m != dirn or ema1h != dirn:
+        return _nao("ema", "EMA15m/1h (%s/%s) nao alinhadas c/ %s"
+                    % (ema15m, ema1h, lado))
+    if vol_ratio is None or float(vol_ratio) < lim["vol_min"]:
+        return _nao("vol", "vol %s < %.2f" % (vol_ratio, lim["vol_min"]))
+    if funding_adv is None or funding_adv > lim["funding_adv_max_pct"]:
+        return _nao("funding", "funding adverso %s%% > %.2f%%/8h"
+                    % (funding_adv, lim["funding_adv_max_pct"]))
+    if rr_liq is None or rr_liq < lim["rr_liq_min"] - 1e-9:
+        return _nao("rr_liq", "RRliq %s < %.2f (stop %s%% tp %s%% custo %s%%)"
+                    % (round(rr_liq, 3) if rr_liq is not None else None,
+                       lim["rr_liq_min"], stop_pct, tp_pct, custo_pct))
+    if exigir_spread and (spread_pct is None
+                          or float(spread_pct) > lim["spread_max_pct"]):
+        return _nao("spread", "spread %s%% > %.2f%%"
+                    % (spread_pct, lim["spread_max_pct"]))
+    return True, "metrica_r:ok nivel%d" % nivel, valores
+
+
+def _metrica_filtro_sinal(lado, sinal, stop_pct, tp_pct, custo_pct,
+                          spread_pct=None, nivel=None,
+                          exigir_spread=True, score_override=None):
+    sinal = sinal if isinstance(sinal, dict) else {}
+    comp = sinal.get("componentes") or {}
+    return _metrica_filtro(
+        lado,
+        score_override if score_override is not None else sinal.get("score"),
+        comp.get("ema15m", sinal.get("tend_15m")),
+        comp.get("ema1h", sinal.get("tend_1h")),
+        sinal.get("vol_ratio"), sinal.get("funding_pct"),
+        stop_pct, tp_pct, custo_pct, spread_pct,
+        _metrica_nivel_atual() if nivel is None else nivel, exigir_spread)
+
+
+def _metrica_candles_invalida(lado, candles):
+    """(candles_contra, nova_extrema) dos candles 5m FECHADOS
+    [(open,high,low,close),...]: 2 ultimos contra a posicao E ultimo
+    c/ nova extrema adversa vs 5 anteriores. Puro, espelho Rust."""
+    cs = [c for c in (candles or []) if c and len(c) >= 4]
+    if len(cs) < 3:
+        return 0, False
+    ult, pen = cs[-1], cs[-2]
+    if lado in ("BUY", "LONG"):
+        contra = int(ult[3] < ult[0]) + int(pen[3] < pen[0])
+        nova = ult[2] < min(c[2] for c in cs[-6:-1])
+    else:
+        contra = int(ult[3] > ult[0]) + int(pen[3] > pen[0])
+        nova = ult[1] > max(c[1] for c in cs[-6:-1])
+    return contra, bool(nova)
+
+
+def _metrica_saida(pnl, pico, pico_resto, parcial_feita, minutos,
+                   candles_contra, nova_extrema, stop_atual,
+                   buffer_entrega=0.0):
+    """Saida R da vaga comum (pura, espelho Rust). Devolve
+    (codigo, stop_novo, ult): MANTER/PARCIAL_50/STOP_LOSS/
+    CORTE_INVALIDACAO/TRAILING_RESTO/BREAKEVEN_STOP. Sem trava de
+    lucro abaixo de +1,75; stop nunca recua."""
+    if parcial_feita:
+        base_pico = pico_resto if pico_resto is not None else pnl
+        stop_base = max(0.0, float(base_pico) - METRICA_TRAILING_RESTO_USDT)
+    else:
+        stop_base = -METRICA_R_USDT
+        if pico is not None and float(pico) >= METRICA_BE_FRACAO_R * METRICA_R_USDT:
+            stop_base = max(stop_base, 0.0)  # 0,5R -> stop no zero
+    stop_novo = stop_base if stop_atual is None else max(float(stop_atual), stop_base)
+    ult = 1 if (parcial_feita or stop_novo >= 0) else 0
+    if not parcial_feita and pnl <= -METRICA_R_USDT:
+        return "STOP_LOSS", stop_novo, ult
+    if (not parcial_feita
+            and pnl <= -METRICA_CORTE_FRACAO_R * METRICA_R_USDT
+            and minutos is not None and minutos >= METRICA_CORTE_MINUTOS
+            and (candles_contra or 0) >= 2 and nova_extrema):
+        return "CORTE_INVALIDACAO", stop_novo, ult
+    if (not parcial_feita
+            and pnl >= METRICA_PARCIAL_FRACAO_R * METRICA_R_USDT
+            and pnl > stop_novo):
+        return "PARCIAL_50", stop_novo, ult
+    if stop_novo >= 0 and pnl <= stop_novo + (buffer_entrega or 0.0):
+        return ("TRAILING_RESTO" if parcial_feita else "BREAKEVEN_STOP"), stop_novo, ult
+    return "MANTER", stop_novo, ult
+
+
+def _metrica_percentil(valores, p):
+    """Percentil nearest-rank (puro, espelho Rust); None sem amostra."""
+    vs = sorted(float(v) for v in (valores or []) if v is not None)
+    if not vs:
+        return None
+    k = max(1, math.ceil(p / 100.0 * len(vs)))
+    return vs[min(k, len(vs)) - 1]
+
+
+def _metrica_payoff(liquidos, n=20):
+    """Payoff realizado dos ultimos n fechamentos (puro, espelho Rust):
+    ganho/perda medios, payoff, acerto, liquido. Medido, nao prometido."""
+    s = [float(x) for x in (liquidos or [])][-int(n):]
+    wins = [x for x in s if x > 0]
+    losses = [x for x in s if x < 0]
+    gw = sum(wins) / len(wins) if wins else None
+    gl = sum(losses) / len(losses) if losses else None
+    return {"n": len(s), "liquido": round(sum(s), 4) if s else None,
+            "ganhos_n": len(wins), "perdas_n": len(losses),
+            "ganho_medio": round(gw, 4) if gw is not None else None,
+            "perda_media": round(gl, 4) if gl is not None else None,
+            "payoff": (round(gw / abs(gl), 4)
+                       if gw is not None and gl else None),
+            "acerto_pct": (round(100.0 * len(wins) / len(s), 1)
+                           if s else None)}
+
+
+def _metrica_latencia_resumo(cadeias):
+    """p50/p95 por transicao sinal->...->entrada (puro, espelho Rust).
+    Cadeia = dict etapa->ts. Estouro = sinal->leque > teto 240s."""
+    trans = [("sinal", "candidato"), ("candidato", "veredito"),
+             ("veredito", "aceitar_plano"), ("aceitar_plano", "leque"),
+             ("leque", "entrada"), ("sinal", "leque"),
+             ("sinal", "entrada")]
+    out = {}
+    for a, b in trans:
+        ds = [float(c[b]) - float(c[a]) for c in (cadeias or [])
+              if isinstance(c, dict) and c.get(a) is not None
+              and c.get(b) is not None and float(c[b]) >= float(c[a])]
+        out["%s_%s" % (a, b)] = {
+            "n": len(ds),
+            "p50_seg": (round(_metrica_percentil(ds, 50), 1) if ds else None),
+            "p95_seg": (round(_metrica_percentil(ds, 95), 1) if ds else None)}
+    out["estouros_sinal_leque_240s"] = sum(
+        1 for c in (cadeias or []) if isinstance(c, dict)
+        and c.get("sinal") is not None and c.get("leque") is not None
+        and float(c["leque"]) - float(c["sinal"]) > METRICA_SINAL_ARMAR_TETO_SEG)
+    out["cadeias_n"] = len(cadeias or [])
+    return out
+
+
+def _metrica_carimbar(etapa, par, lado, job_id=None, origem=None, ts=None):
+    """Carimbo de etapa da cadeia sinal->entrada (1o vence por etapa;
+    cadeia nova apos entrada ou >10 min). Nunca levanta; devolve ts."""
+    try:
+        if etapa not in METRICA_ETAPAS or not par:
+            return None
+        ts = time.time() if ts is None else float(ts)
+        chave = (str(par).upper(), str(lado or "").upper())
+        with _METRICA_LOCK:
+            cad = _METRICA_CADEIAS.get(chave)
+            if (cad is None or cad.get("entrada") is not None
+                    or ts - float(cad.get("sinal") or ts) > 600):
+                if cad is not None and cad.get("entrada") is not None:
+                    _METRICA_CADEIAS_FECHADAS.append(dict(cad))
+                    del _METRICA_CADEIAS_FECHADAS[:-200]
+                cad = {"par": chave[0], "lado": chave[1]}
+                _METRICA_CADEIAS[chave] = cad
+            if etapa not in cad:
+                cad[etapa] = ts
+            if job_id and not cad.get("job_id"):
+                cad["job_id"] = job_id
+            if origem and not cad.get("origem"):
+                cad["origem"] = origem
+            return cad[etapa]
+    except Exception:
+        return None
+
+
+def _metrica_snapshot_extra(historico=None):
+    """Bloco metrica_r do painel/snapshot: payoff realizado, latencia
+    p50/p95, nivel de rigor vigente e metas. Nunca levanta."""
+    try:
+        with _METRICA_LOCK:
+            cadeias = [dict(c) for c in _METRICA_CADEIAS_FECHADAS]
+            cadeias += [dict(c) for c in _METRICA_CADEIAS.values()]
+        liquidos = [x.get("liquido") for x in (historico or [])
+                    if isinstance(x, dict) and x.get("liquido") is not None]
+        return {"r_usdt": METRICA_R_USDT,
+                "nivel_rigor": _metrica_nivel_atual(),
+                "ociosa_min": round(_metrica_ociosa_min(), 1),
+                "payoff_ult20": _metrica_payoff(liquidos, 20),
+                "latencia": _metrica_latencia_resumo(cadeias),
+                "metas_seg": {"varredura": METRICA_VARREDURA_SEG,
+                              "decisao": METRICA_DECISAO_META_SEG,
+                              "gravacao": METRICA_GRAVACAO_META_SEG,
+                              "sinal_armar": METRICA_SINAL_ARMAR_META_SEG,
+                              "sinal_armar_teto": METRICA_SINAL_ARMAR_TETO_SEG}}
+    except Exception:
+        return {"r_usdt": METRICA_R_USDT, "erro": "snapshot_extra_falhou"}
+
+
 # ================= POSIÇÃO / ORDENS =================
 # ---- Multi-ativo: chaves de estado por símbolo, listas de símbolos e filtros por símbolo ----
 def _k(chave, simbolo=None):
@@ -3770,11 +4063,12 @@ _leque_cache = {"ts": 0.0, "pares": None, "dados": None, "b2_ok": False}  # "dad
 # bot trouxer (job vigia_sugestao). _VIGIA_VARREDURA_MEMORIA vive SO
 # em memoria (ultimo score por par, p/ detectar mudanca brusca) —
 # nada de varredura e salvo.
-VIGIA_VARREDURA_INTERVALO_SEG = 300  # vaga livre nao espera 20min: varre 562 demo a cada 5min
+VIGIA_VARREDURA_INTERVALO_SEG = 60  # metrica R 02/01: varredura universo a cada 60s (era 300s); vaga livre nao espera
 _VIGIA_VARREDURA_MEMORIA = {}
 VIGIA_VARREDURA_MIN_INTERVALO_SEG = 60  # janela minima entre varreduras (anti-spam: fechamento colado numa varredura nao varre 2x seguidas)
 _VIGIA_ACORDAR_EVENTO = threading.Event()  # set() = trade fechou -> varredura imediata (ordem do Danilo 10/12: nunca esperar o proximo ciclo)
 _VIGIA_ULTIMA_VARREDURA_TS = 0.0  # ts da ultima varredura concluida (p/ a janela minima)
+_VIGIA_ULTIMO_HEARTBEAT_TS = [0.0]  # heartbeat vigia no max 1/5min (varredura e 60s)
 
 
 def _leque_pares_cache():
@@ -4067,7 +4361,7 @@ def _vigia_varredura_20min():
         # heartbeat nunca era escolhido (havia candidato). 15/12:
         # EUL 18:16 -> silencio ate 18:46. Bucket = job novo por
         # rodada, dedup so dentro da mesma rodada.
-        _bucket = int(time.time()) // 300
+        _bucket = int(time.time()) // 60  # metrica R: bucket acompanha varredura 60s
         if candidatos:
             prim = candidatos[0]
             chave = "vigia_sugestao:%s:%s:%d" % (prim["par"], prim["lado"], _bucket)
@@ -4102,8 +4396,34 @@ def _vigia_varredura_20min():
                  "vagas_livres": resumo.get("vagas_livres"),
                  "acoes_auto": resumo.get("acoes_auto") or [],
                  "planos_armados": [x.get("par") for x in (resumo.get("planos_finais_auto") or [])]}
+        for _cand in candidatos:
+            if isinstance(_cand, dict) and _cand.get("par"):
+                _seguro(_metrica_carimbar, "sinal", _cand["par"],
+                        _cand.get("lado"), origem="vigia_varredura")
+        dados["sinal_ts"] = time.time()
+        # Varredura 60s nao pode inundar a ponte: heartbeat so a cada
+        # 5 min e candidato c/ job vigia pendente nao reposta (decisao
+        # <=90s e da CEO; fila cheia travaria a cadeia sinal->plano).
+        _pend_vigia = [j for j in _seguro(_ponte_trade_pendentes) or []
+                       if j.get("tipo") == "vigia_sugestao"]
+        _pars_pend = {str((c or {}).get("par") or "").upper()
+                      for j in _pend_vigia
+                      for c in ((j.get("dados") or {}).get("candidatos") or [])}
+        if candidatos and str(candidatos[0].get("par") or "").upper() in _pars_pend:
+            log("[Vigia20] candidato %s ja tem job pendente; nao reposta (varredura 60s)."
+                % candidatos[0].get("par"))
+            return
+        if (not candidatos and not mudancas and not resumo.get("mira")
+                and time.time() - _VIGIA_ULTIMO_HEARTBEAT_TS[0] < 300):
+            return
+        if not candidatos and not mudancas and not resumo.get("mira"):
+            _VIGIA_ULTIMO_HEARTBEAT_TS[0] = time.time()
         esc = _seguro(_ponte_trade_escrever, "vigia_sugestao", pedido,
                       chave, _vigia_sugestao_prompt(resumo, info), dados)
+        if esc and esc.get("ok") and candidatos:
+            _seguro(_metrica_carimbar, "candidato", candidatos[0].get("par"),
+                    candidatos[0].get("lado"), esc.get("job_id"),
+                    origem="vigia_varredura")
         if esc and esc.get("ok") and not esc.get("duplicado"):
             log("[Vigia20] job %s postado (%s)." % (esc.get("job_id"), pedido))
         else:
@@ -4241,7 +4561,7 @@ def _spread_pct(simbolo):
         return None
 
 
-def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0):
+def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, margem_max_pct=None, plano_manual=False, fator_tamanho=1.0, metrica_r=False):
     """Tamanho por ORCAMENTO DE RISCO R (escada §3.1): notional = R / stop_pct, margem = notional / LEVERAGE.
     R normal = 0,08% do saldo (3,747 USDT a 4.684,79); chamada grande (veredito com margem_max_pct >= 40,
     so com alta conviccao da ponte) = 0,30% do saldo (14,05). Teto DURO de margem por trade: 5%
@@ -4277,6 +4597,11 @@ def _calcular_quantidade_demo(saldo_usdt, preco, stop_pct=None, simbolo=None, ma
         # do saldo; stop largo reduz pelo teto R manual normal 0,16%.
         risco_piso_margem = saldo_usdt * MARGEM_MANUAL_NORMAL_PCT * alav * (stop_pct / 100.0)
         risco_usdt = min(max(risco_usdt, risco_piso_margem), saldo_usdt * RISCO_MANUAL_NORMAL_MAX_PCT)
+    if metrica_r:
+        # Metrica R vaga comum: risco fixo US$3,50 (sem risk-off/piso de
+        # margem mudando o R); teto 0,40% e teto de margem seguem valendo.
+        risco_usdt = METRICA_R_USDT
+        fator_risco = 1.0
     risco_usdt = min(risco_usdt, saldo_usdt * 0.004)  # teto 0,40%: limita, nao rejeita
     # Danilo 18/12: volume <0,85 com catalisador entra com metade do
     # tamanho (fator 0,5 sobre risco E teto de margem).
@@ -4919,7 +5244,8 @@ def _fechamento_urgente(motivo):
     depois, saida 16:55). Urgente = mercado direto. QUICK_TP mantem maker."""
     return str(motivo or "").startswith(
         ("Stop loss", "Stop móvel", "Reversão", "STOP_LOSS",
-         "STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"))
+         "STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP",
+         "CORTE_INVALIDACAO", "TRAILING_RESTO"))
 
 
 def _parcial_devida(pnl_liquido, stop_liquido, r_usdt, parcial_feita):
@@ -5248,11 +5574,14 @@ def _garantir_estado_degraus(pos, simbolo):
     qtd = abs(pos["qtd"])
     notional = qtd * pos["entrada"]
     sl = float(est.get(_k("sl_pct", simbolo)) or STOP_MIN_PCT * 2)
-    r_esperado = _risco_r_posicao(est, simbolo, pos) or (notional * sl / 100.0)
+    _metrica_pos = bool(est.get(_k("entrada_metrica_r", simbolo)))
+    r_esperado = (METRICA_R_USDT if _metrica_pos else
+                  _risco_r_posicao(est, simbolo, pos) or (notional * sl / 100.0))
 
     if stop_atual is not None and chave_atual and chave_stop and chave_stop != chave_atual:
         # Entrada comprovadamente nova com estado de outro trade.
-        stop_novo = -round(notional * sl / 100.0, 6)
+        stop_novo = (-METRICA_R_USDT if _metrica_pos
+                     else -round(notional * sl / 100.0, 6))
         _registrar_stop_estado("STOP_STATE_RECONCILED", simbolo, {
             "trade_key_antiga": chave_stop, "trade_key_nova": chave_atual,
             "r_esperado_usdt": round(r_esperado, 6),
@@ -5303,7 +5632,7 @@ def _garantir_estado_degraus(pos, simbolo):
         # Escada §3: o stop E 2xATR15m (sl_pct) e vale por inteiro — stop_liq = -R. O min() antigo
         # truncava SEMPRE pelo teto (0,80% do notional < sl): o stop por ATR nunca valia. O teto de
         # perda por trade continua valendo em USDT (= R) na vigilia e no kill-switch.
-        stop_liq = -(notional * sl / 100.0)
+        stop_liq = -METRICA_R_USDT if _metrica_pos else -(notional * sl / 100.0)
     entrada_ts = float(est.get(_k("entrada_ts", simbolo)) or 0) or time.time()
     _salvar_pos(
         simbolo,
@@ -5588,9 +5917,38 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _pico_prev = est.get(_k("pico_pnl", simbolo))
         _pnl_pico = max(pnl, float(_pico_prev) if _pico_prev is not None else pnl)
         _pinga = est.get(_k("entrada_balcao", simbolo)) == "pinga"
+        _metrica = bool(est.get(_k("entrada_metrica_r", simbolo))) and not _pinga
+        _metrica_codigo = None
+        _pico_resto = est.get(_k("metrica_pico_resto", simbolo))
+        _pico_resto = float(_pico_resto) if _pico_resto is not None else None
         _stop_inicial = est.get(_k("stop_liquido_inicial", simbolo))
         _stop_inicial = float(_stop_inicial) if _stop_inicial is not None else min(stop, 0.0)
-        if _pinga:
+        if _metrica:
+            # Saida R comum: sem degrau/BE cedo/protecao 1r (cortavam o
+            # vencedor em +0,79-1,72); regra pura _metrica_saida.
+            _parcial_feita_m = bool(est.get(_k("parcial_50_feita", simbolo)))
+            if _parcial_feita_m:
+                _pico_resto = max(pnl, _pico_resto if _pico_resto is not None else pnl)
+            _ent_ts_m = float(est.get(_k("entrada_ts", simbolo)) or 0)
+            _minutos_m = ((time.time() - _ent_ts_m) / 60.0) if _ent_ts_m else None
+            _contra_m, _nova_m = 0, False
+            if (not _parcial_feita_m and pnl <= -0.60 * METRICA_R_USDT
+                    and _minutos_m is not None and _minutos_m >= METRICA_CORTE_MINUTOS):
+                _cache_c = _METRICA_CANDLES_CACHE.get(simbolo)
+                if _cache_c and time.time() - _cache_c[0] < 60:
+                    _candles_m = _cache_c[1]
+                else:
+                    _candles_m = _seguro(buscar_klines, "5m", 8, simbolo) or []
+                    _METRICA_CANDLES_CACHE[simbolo] = (time.time(), _candles_m)
+                _contra_m, _nova_m = _metrica_candles_invalida(
+                    "LONG" if pos["qtd"] > 0 else "SHORT", _candles_m)
+            _metrica_codigo, stop_novo, ult_novo = _metrica_saida(
+                pnl, _pnl_pico, _pico_resto, _parcial_feita_m, _minutos_m,
+                _contra_m, _nova_m, stop, _buffer_entrega_escada(pos))
+            _prior_m, _cap_m, _teto_m = _limite_perda_efetivo(est, pos, simbolo)
+            if _teto_m and stop_novo < -_teto_m:
+                stop_novo = -_teto_m  # teto 0,40% vence o R
+        elif _pinga:
             stop_novo, ult_novo = _stop_inicial, 0
         else:
             stop_novo, ult_novo = avaliar_degraus(_pnl_pico, stop, ult, passo, folga)  # arma pelo pico, nao devolve entre ticks
@@ -5623,7 +5981,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         _r_be = r_usdt if r_usdt else None  # BE em R cheio: grande nao trava cedo
         be_gatilho = 0.60 * _r_be if _r_be else BE_GATILHO_USDT  # Danilo 22/12: BE nao corta vencedor cedo
         be_stop = 0.25 * _r_be if _r_be else BE_STOP_USDT
-        if (not _pinga and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
+        if (not _pinga and not _metrica and BE_GATILHO_USDT and ult_novo == 0 and _pnl_pico >= be_gatilho and stop_novo < be_stop - 1e-6):  # tolerancia: stop salvo round(...,6) pode ficar 5e-7 abaixo do be_stop e rearmar todo tick (spam ponte seq18+)
             stop_novo, titulo = be_stop, "trava de empate armada"
             _be_armado = True  # P0.4: o relato vai fora do lock
             _be_dados = {"simbolo": simbolo, "lado": lado, "pnl_usdt": None,
@@ -5636,8 +5994,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         # falhar (ou restart apos degrau salvo), tenta de novo enquanto
         # pnl >= 1,10R e a parcial nao constar feita. Antes: ult salvo >=1
         # matava a parcial para sempre.
-        if not _pinga and _parcial_devida(pnl, stop_novo, r_usdt,
-                           est.get(_k("parcial_50_feita", simbolo))):
+        if ((_metrica and _metrica_codigo == "PARCIAL_50")
+                or (not _pinga and not _metrica and _parcial_devida(pnl, stop_novo, r_usdt,
+                           est.get(_k("parcial_50_feita", simbolo))))):
             if _seguro(_fechar_parcial_50, pos, simbolo, pnl):
                 pos = _posicao_detalhe(simbolo) or pos
                 est = carregar_estado()
@@ -5645,14 +6004,21 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 stop = float(est.get(_k("stop_liquido_atual", simbolo)) or 0.0)
                 ult = int(est.get(_k("ultimo_degrau_armado", simbolo)) or 0)
                 passo, folga = _escala_degraus(est, simbolo, pos)
-                stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
-                _stop_prot = _stop_protecao_1r(
-                    pnl, stop_novo, r_usdt,
-                    float(est.get(_k("parcial_fator", simbolo)) or 1.0))
-                if _stop_prot > stop_novo:
-                    stop_novo = _stop_prot
+                if _metrica:
+                    _pico_resto = pnl
+                    _metrica_codigo, stop_novo, ult_novo = _metrica_saida(
+                        pnl, _pnl_pico, _pico_resto, True, None, 0, False,
+                        stop, _buffer_entrega_escada(pos))
+                    _salvar_pos(simbolo, metrica_pico_resto=round(pnl, 6))
+                else:
+                    stop_novo, ult_novo = avaliar_degraus(pnl, stop, ult, passo, folga)
+                    _stop_prot = _stop_protecao_1r(
+                        pnl, stop_novo, r_usdt,
+                        float(est.get(_k("parcial_fator", simbolo)) or 1.0))
+                    if _stop_prot > stop_novo:
+                        stop_novo = _stop_prot
                 pass  # sem cerca pos-parcial (stop estrutural)
-        _faixa_esc = None if _pinga else _escada_evento_devido(
+        _faixa_esc = None if (_pinga or _metrica) else _escada_evento_devido(
             stop_novo, r_usdt, est.get(_k("escada_faixa_reportada", simbolo)))
         if _faixa_esc is not None:
             _escada_dados = {"simbolo": simbolo, "lado": lado,
@@ -5671,7 +6037,9 @@ def vigiar_posicao_rapida(pos, simbolo=None):
         pico_pnl = max(_pico_ant, _pico_info, pnl)
         if ult_novo != ult or stop_novo != stop or pico_pnl > _pico_ant:
             _salvar_pos(simbolo, stop_liquido_atual=round(stop_novo, 6),
-                        ultimo_degrau_armado=ult_novo, pico_pnl=round(pico_pnl, 6))
+                        ultimo_degrau_armado=ult_novo, pico_pnl=round(pico_pnl, 6),
+                        **({"metrica_pico_resto": round(_pico_resto, 6)}
+                           if _metrica and _pico_resto is not None else {}))
             if ult_novo != ult or stop_novo != stop:  # pico novo sozinho nao loga (spam)
                 msg = (f"🪜 Zeus {lado} {simbolo}: {titulo} — pnl líquido {pnl:+.2f} USDT, "
                        f"stop líquido em {stop_novo:+.2f} USDT")
@@ -5696,7 +6064,11 @@ def vigiar_posicao_rapida(pos, simbolo=None):
 
         _buffer_entrega = _buffer_entrega_escada(pos)
         _alvo_pinga = est.get(_k("alvo_liquido_usd", simbolo))
-        if _pinga:
+        if _metrica:
+            codigo = (_metrica_codigo if _metrica_codigo in
+                      ("STOP_LOSS", "CORTE_INVALIDACAO", "TRAILING_RESTO",
+                       "BREAKEVEN_STOP") else None)
+        elif _pinga:
             # So alvo +US$2,50 liquido (pnl ja desconta taxa entrada +
             # saida estimada + funding) ou stop inicial -US$1,50
             # (teto de perda ja aplicado em stop_novo). Nada no meio.
@@ -5726,6 +6098,13 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 motivo = (f"FUNDING_SAIDA — funding contra {lado} a {_fi.get('hora_pct', 0.0):.3f}%/h "
                           f"(~{_fi.get('hora_usdt', 0.0):.2f} USDT/h = {_fi.get('hora_r', 0.0):.2f} R/h); "
                           f"saindo cedo antes do prejuízo (pnl líquido {pnl:+.4f})")
+            elif codigo == "CORTE_INVALIDACAO":
+                motivo = (f"CORTE_INVALIDACAO — pnl líquido {pnl:+.4f} <= -0,60R "
+                          f"(-US$2,10) apos 20min c/ 2 candles 5m contra e nova extrema adversa; "
+                          f"stop duro era -US$3,50, pico {pico_pnl:+.4f}")
+            elif codigo == "TRAILING_RESTO":
+                motivo = (f"TRAILING_RESTO — resto pos-parcial recuou US$1,75 do pico "
+                          f"(pnl líquido {pnl:+.4f}, stop {stop_novo:+.2f}, pico {pico_pnl:+.4f})")
             elif codigo == "PINGA_TP":
                 motivo = (f"PINGA_TP — alvo liquido US${float(_alvo_pinga):.2f} atingido "
                           f"(pnl líquido {pnl:+.4f}); fecha e busca a proxima")
@@ -5736,7 +6115,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
             saida_ctx = {"codigo": codigo, "motivo": motivo, "pnl": pnl, "stop": stop_novo,
                          "degrau": ult_novo, "ent_ts": ent_ts, "lado": lado, "comp": comp,
                          "pico_pnl": pico_pnl, "buffer_entrega": _buffer_entrega,
-                         "pinga": _pinga}
+                         "pinga": _pinga, "metrica_r": _metrica}
         else:
             stop_pct_alvo = _pct_stop_liquido(pos, stop_novo, comp)
             if _SAIDA_MOD is not None:
@@ -5770,7 +6149,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
                 pnl_marcado_liquido_posicao_usdt=_be_dados.get("pnl_marcado_liquido_posicao_usdt"),
                 extras={"stop_usdt": _be_dados.get("stop_usdt"),
                         "r_usdt": _be_dados.get("r_usdt")})
-    if saida_ctx is not None and saida_ctx["codigo"] in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "STOP_LOSS"):
+    if saida_ctx is not None and saida_ctx["codigo"] in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "STOP_LOSS", "CORTE_INVALIDACAO", "TRAILING_RESTO"):
         # Prova pico/trava/entregue(marcado): divergencia trava e devolucao
         # do pico visiveis por trade, sem somar parcial/evento como lucro.
         _seguro(_ponte_trade_evento, "escada_entrega", {
@@ -5794,7 +6173,7 @@ def vigiar_posicao_rapida(pos, simbolo=None):
     lado = saida_ctx["lado"]
     # Stop da escada/breakeven tocado: sai JA, sem consulta ao analista/
     # ponte (espera devolve lucro; XMR 15/12). Consulta segue p/ TIMEOUT/QUICK_TP.
-    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP"):
+    if _SAIDA_MOD is not None and not saida_ctx.get("pinga") and codigo not in ("STEP_TRAILING_TP", "BREAKEVEN_STOP", "PINGA_TP", "CORTE_INVALIDACAO", "TRAILING_RESTO"):
         dec_saida = _seguro(_saida_consultar_analista, pos, simbolo, saida_ctx)
         if isinstance(dec_saida, dict) and dec_saida.get("acao") == "AGUARDANDO":
             return None  # ponte de trade: veredito da Muse a caminho; o poll aplica (ou o timeout sai como planejado)
@@ -5876,8 +6255,9 @@ def _processar_pos_fechamento(simbolo, decisao=None):
            "saida_segurar_ate": None, "saida_segurar_codigo": None, "saida_segurar_degrau": None,
            "saida_segurar_alvo_usdt": None, "saida_segurar_stop_usdt": None,
            "saida_segurar_motivo": None, "saida_segurar_ts": None,
-           "saida_ultima_consulta_ts": None, "saida_consulta_ts": None}  # L2: limpa os flags da parcial + o cache de SEGURAR da saída analisada
-    if str(motivo).startswith("STOP_LOSS"):
+           "saida_ultima_consulta_ts": None, "saida_consulta_ts": None,
+           "entrada_metrica_r": None, "metrica_pico_resto": None}  # L2 + metrica R: limpa flags da posicao
+    if str(motivo).startswith(("STOP_LOSS", "CORTE_INVALIDACAO")):
         mud["cooldown_ate"] = time.time() + COOLDOWN_APOS_STOP_SEG
         try:
             _tz = ZoneInfo("America/Sao_Paulo") if ZoneInfo else timezone.utc
@@ -8387,7 +8767,7 @@ def _checar_dimensionamento(saldo_usdt, preco, stop_pct, simbolo, abertas, saldo
     """Multi-ativo: antes de gastar uma chamada de LLM, confere se a ordem cabe nos limites (notional mínimo do par
     e margem total). Retorna o motivo do bloqueio ou None. margem_max_pct: teto autorizado para esta decisão
     (só veredito da Muse; None = padrão do grupo, 20%)."""
-    qtd = _calcular_quantidade_demo(saldo_usdt, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct)
+    qtd = _calcular_quantidade_demo(saldo_usdt, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, metrica_r=_metrica_eh_comum(margem_max_pct))
     if qtd <= 0:
         return f"Saldo insuficiente para o notional mínimo dentro dos limites de margem/alavancagem ({LEVERAGE}x)."
     # tamanho pelo capital DISPONÍVEL; teto de margem somada pelo saldo TOTAL (20% = 2 x 10%)
@@ -8432,7 +8812,7 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
         None,
     )
     veto = _vetos_sinal(lado_local, sinal) if forca else None
-    sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"))
+    sl_pct, tp_alvo, custo_rt, alvo_ok = _planejar_stop_alvo(sinal["atr_pct"], lado_local, sinal.get("funding_pct"), metrica_comum=True)
     r.update({"forca": forca, "lado_local": lado_local, "score_ajustado": score_av,
               "bonus_boato": int(bonus_boato or 0),
               "stats": stats, "lado_ruim": lado_ruim, "exigido": exigido,
@@ -8444,6 +8824,10 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
               "limiar_fallback": lim["fallback"]})
     mov_esp = float(sinal["atr_pct"]) * ATR_HORIZ_MULT  # quanto o mercado costuma andar em ~1h
     r["mov_esp"] = mov_esp
+    _m_ok, _m_motivo, _m_val = _metrica_filtro_sinal(
+        lado_local, sinal, sl_pct, tp_alvo, custo_rt,
+        exigir_spread=False, score_override=score_av)
+    r["metrica"] = _m_val
 
     if forca < exigido:
         if forca < lim["limiar"]:
@@ -8471,6 +8855,9 @@ def _avaliar_candidato(simbolo, sinal, saldo_usdt, res_detalhado, bonus_boato=0)
             f"Movimento esperado {mov_esp:.2f}% (ATR {sinal['atr_pct']}% x {ATR_HORIZ_MULT:g}) não paga {FATOR_MOV_CUSTO:g}x o custo "
             f"de ida e volta ({custo_rt:.2f}%)."
         )
+    elif not _m_ok:
+        r["motivo"] = ("WAIT metrica R vaga comum: %s; vaga segue buscando "
+                       "melhor moeda (sem forcar entrada)." % _m_motivo)
     elif ultimo_neg and (time.time() - int(ultimo_neg.get("ts", 0))) < REPETIR_APOS_PERDA_SEG:
         r["motivo"] = (
             f"Evitando repetir {lado_local} após prejuízo recente "
@@ -8570,7 +8957,10 @@ def _trade_executar_entrada_aprovada(ctx):
         if _fator_tam is None:
             _cat = (sinal or {}).get("catalisador") is True or bool(ctx.get("catalisador"))
             _fator_tam = 0.5 if (_vr is not None and float(_vr) < VOL_RATIO_MIN and _cat) else 1.0
-        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam)
+        _comum = _metrica_eh_comum(margem_max_pct, ctx.get("balcao"))
+        if _comum:
+            _fator_tam = 1.0  # R fixo: metade por vol nao se aplica (vol>=limite no filtro)
+        qtd_final = _calcular_quantidade_demo(capital_disp, preco, stop_pct, simbolo, margem_max_pct=margem_max_pct, plano_manual=bool(ctx.get("plano_manual")), fator_tamanho=_fator_tam, metrica_r=_comum)
         # Danilo 21/12 geometria pinga: risco liquido max US$1,50 ->
         # notional teto = risco/(stop+custo)%; margem dimensionada pelo
         # risco, nunca maior. Grande sem teto novo.
@@ -8598,6 +8988,31 @@ def _trade_executar_entrada_aprovada(ctx):
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
 
+    # Metrica R vaga comum: filtro rigoroso FINAL c/ spread medido
+    # (grande A+/pinga inalteradas). tp padrao nosso alarga ate o RRliq
+    # do nivel; tp de plano/veredito NAO alarga — barra c/ motivo real
+    # e a vaga segue buscando (nivel relaxa so por ociosidade).
+    _comum = _metrica_eh_comum(margem_max_pct, ctx.get("balcao"))
+    sp = None
+    if not fechando and _comum:
+        _custo_m = _custo_total_taxas_pct(acao, sinal.get("funding_pct") if sinal else None)
+        if stop_tp_origem == "padrao_atr" and stop_pct:
+            tp_pct = max(float(tp_pct or 0.0),
+                         _metrica_tp_minimo_pct(stop_pct, _custo_m,
+                                                _metrica_nivel_atual()))
+        if not TESTE_AUTO_DEMO:
+            sp = _spread_pct(simbolo)
+        _m_ok, _m_motivo, _m_val = _metrica_filtro_sinal(
+            acao, sinal, stop_pct, tp_pct, _custo_m, spread_pct=sp,
+            exigir_spread=not TESTE_AUTO_DEMO)
+        log_acao["metrica"] = _m_val
+        if not _m_ok:
+            decisao.update({"acao": "WAIT", "tamanho": 0,
+                            "motivo": "WAIT metrica R vaga comum: %s; vaga segue buscando." % _m_motivo})
+            _seguro(_registrar_nao_execucao, (ponte_info or {}).get("job_id"), simbolo, acao, "metrica_r", decisao["motivo"], {"margem_max_pct": margem_max_pct, "stop_pct": stop_pct, "tp_pct": tp_pct, "preco": preco, "metrica": _m_val})
+            _anotar_decisao(decisao, av)
+            _registrar_wait(log_acao, decisao["motivo"], preco)
+            return decisao
     # Trava final anti-taxa / risco-retorno, imediatamente antes de abrir qualquer posição nova.
     # Piso R:R: RR_MINIMO (1,8) para TODOS os scores e origens, sem
     # exceção (a exceção 1,0x p/ veredito |score|==4 foi removida após
@@ -8623,9 +9038,9 @@ def _trade_executar_entrada_aprovada(ctx):
             _registrar_wait(log_acao, decisao["motivo"], preco)
             return decisao
 
-    sp = None  # spread medido na entrada (L3: registrado por trade; None se não medido)
+    # spread medido na entrada (L3); comum ja mediu no gate metrica R
     if not fechando and not TESTE_AUTO_DEMO:
-        sp = _spread_pct(simbolo)
+        sp = sp if sp is not None else _spread_pct(simbolo)
         if sp is not None and sp > MAX_SPREAD_PCT:
             decisao.update({"acao": "WAIT", "tamanho": 0,
                             "motivo": f"Spread de {simbolo} em {sp:.3f}% (> {MAX_SPREAD_PCT:.3f}%): entrada adiada."})
@@ -8737,6 +9152,8 @@ def _trade_executar_entrada_aprovada(ctx):
                 _k("stop_tp_origem", simbolo): stop_tp_origem,
                 _k("entrada_plano_manual", simbolo): bool(ctx.get("plano_manual")),  # auditoria: veredito x padrao_atr
                 _k("entrada_balcao", simbolo): ctx.get("balcao"),  # Danilo 21/12: pinga fecha +US$2,50 liq; grande corre
+                _k("entrada_metrica_r", simbolo): bool(_comum),  # saida R US$3,50 so vaga comum nova
+                _k("metrica_pico_resto", simbolo): None,
                 _k("alvo_liquido_usd", simbolo): ctx.get("alvo_liquido_usd"),
                 _k("risco_r_usdt", simbolo): round(abs(qtd_final) * preco * stop_pct / 100.0, 6) if stop_pct else None,  # escada §3: R efetivo da posicao (orcamento de risco em USDT)
                 _k("tp_pct", simbolo): tp_pct,
@@ -8762,6 +9179,12 @@ def _trade_executar_entrada_aprovada(ctx):
             novo[_k("ultimo_motivo_saida", simbolo)] = "TESTE_AUTO_DEMO"
         salvar_estado(**novo)
         if not fechando:
+            if _comum:
+                _METRICA_ULTIMA_ENTRADA_COMUM_TS[0] = time.time()
+            _seguro(_metrica_carimbar, "leque", simbolo, acao,
+                    (ponte_info or {}).get("job_id"))
+            _seguro(_metrica_carimbar, "entrada", simbolo, acao,
+                    (ponte_info or {}).get("job_id"))
             _seguro(armar_protecoes_exchange, None, stop_pct, tp_pct, None, simbolo)  # stop + alvo reais na Binance
         alav_int = LEVERAGE
         log(f"[Trade] Ordem {acao} ({qtd_final} {simbolo} @ {alav_int}x) enviada na Demo em {preco}.")
@@ -9384,6 +9807,12 @@ def _plano_exec_ciclo(saldo_usdt, capital_disp, abertas, res_detalhado,
                 motivo = _mot2 + " (vaga trocada de %s)" % _sai
             log("[PlanoExec] %s %s EXECUTANDO pre-aprovado: %s"
                 % (lado, par, motivo))
+            _carimbar = globals().get("_metrica_carimbar")
+            if _carimbar is not None:
+                for _etapa in ("sinal", "candidato", "veredito",
+                               "aceitar_plano", "leque"):
+                    _seguro(_carimbar, _etapa, par, lado,
+                            origem="plano_armado")
             decisao = {"acao": lado, "tamanho": 0, "simbolo": par,
                        "motivo": "Plano armado pre-aprovado: " + motivo}
             sel = {"simbolo": par, "sinal": sinal, "lado_local": lado,
@@ -9658,6 +10087,9 @@ def analisar_e_operar():
         _contar_bloqueios(avaliacoes)
         _seguro(_grupo_registrar_nao_entradas_de_avaliacoes, avaliacoes)
         elegiveis = [a for a in avaliacoes if a["eligivel"]]
+        for _a in elegiveis:
+            _seguro(_metrica_carimbar, "sinal", _a["simbolo"],
+                    _a.get("lado_local"), origem="varredura_local")
         def _nota(a):  # margem acima do limiar dinâmico > |score| > relação alvo/custo > volume (LD2/P3)
             sg = a["sinal"] or {}
             razao = ((a.get("mov_esp") or a["tp_alvo"]) / a["custo_rt"]) if (a.get("mov_esp") or a.get("tp_alvo")) and a.get("custo_rt") else 0.0
@@ -9825,6 +10257,9 @@ Responda APENAS um JSON válido com: {{"acao": "{lado_local}"|"WAIT", "motivo": 
                         dados_mercado)
                     _chave_entrada = "entrada:%s:%s:score%+d:limiar%s" % (
                         simbolo, lado_local, sinal["score"], sel.get("limiar"))
+                    _dados_entrada["sinal_ts"] = _seguro(
+                        _metrica_carimbar, "candidato", simbolo, lado_local,
+                        origem="varredura_local") or time.time()
                     _esc = _seguro(_ponte_trade_escrever, "entrada",
                                    "entrada %s %s score%+d limiar%s" % (
                                        simbolo, lado_local, sinal["score"],
@@ -15996,6 +16431,9 @@ def _painel_snapshot_publicar(motivo="ciclo"):
                   "ciclo": _PAINEL_SNAP_CICLO,
                   "posicoes": (len(abertas) if isinstance(abertas, list)
                                else None)})
+        if isinstance(snap, dict):
+            snap["metrica_r"] = _metrica_snapshot_extra(
+                list(_seguro(_hist_carregar) or []))
         corpo = json.dumps(snap, ensure_ascii=False).encode("utf-8")
         cliente.gravar_snapshot_painel(corpo)
         _PAINEL_SNAP_ULTIMO_TS = time.time()
@@ -18243,7 +18681,7 @@ def _ponte_trade_fail_safe(entrega_ou_job):
             return True
         if tipo == "vigia_sugestao":
             # Fail-safe: a sugestao expira (nada muda no leque); a
-            # proxima varredura (20 min) reavalia o candidato.
+            # proxima varredura (60s) reavalia o candidato.
             log("[PonteTrade] vigia_sugestao %s: sem veredito (job %s); "
                 "sugestao expira (reavaliada na proxima varredura)."
                 % (job_id, job_id))
@@ -18351,6 +18789,11 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         log("[Vigia20] veredito vigia_sugestao invalido: %s" % erro)
         return True
     _cands = (entrega.get("dados") or {}).get("candidatos") or []
+    _seguro(_metrica_carimbar, "veredito",
+            ((norm.get("vaga") or {}).get("par")
+             or ((_cands[0] or {}).get("par") if _cands else None)),
+            ((_cands[0] or {}).get("lado") if _cands else None),
+            entrega.get("job_id"), origem="vigia_sugestao")
     if norm.get("acao") != "ACEITAR":
         # IGNORAR bloqueia plano automatico do par/direcao (19/12).
         for _c in _cands:
@@ -18375,6 +18818,9 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         return True
     par = vaga["par"]
     motivo = vaga.get("motivo") or ""
+    _seguro(_metrica_carimbar, "aceitar_plano", par,
+            ((_cands[0] or {}).get("lado") if _cands else None),
+            entrega.get("job_id"), origem="vigia_sugestao")
     # TradFi sem acordo na demo (-4411, MU 16/12): ACEITAR nao ocupa
     # vaga com par nao executavel, mesmo se a ponte mandar.
     _eh_tradfi = getattr(_VIGIA_MOD, "eh_tradfi_sem_acordo", None)
@@ -18414,6 +18860,9 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         # levanta; em duvida, cai no log de falha no B2.
         if _seguro(_leque_par_no_leque, par):
             log("[Vigia20] %s ja esta no leque; nada muda." % par)
+            _seguro(_metrica_carimbar, "leque", par,
+                    ((_cands[0] or {}).get("lado") if _cands else None),
+                    entrega.get("job_id"), origem="vigia_sugestao")
             return True
         # FALLBACK CACHE (leque 11/12): o caminho estrito
         # (definir_vaga_b2) falhou na carga/salvamento fresco, mas o
@@ -18478,6 +18927,9 @@ def _ponte_trade_aplicar_vigia_sugestao(entrega):
         return True
     _leque_cache.update(ts=0.0, pares=None)
     log("[Vigia20] vaga definida: %s (%s)." % (par, motivo))
+    _seguro(_metrica_carimbar, "leque", par,
+            ((_cands[0] or {}).get("lado") if _cands else None),
+            entrega.get("job_id"), origem="vigia_sugestao")
     # Prova viva da troca (12/12, best-effort): reler fresco e
     # logar se o par entrou de fato — o .entregue so prova
     # consumo do veredito, nao persistencia da vaga.
@@ -18507,6 +18959,8 @@ def _ponte_trade_aplicar_entrada(entrega):
     ponte_info = {"job_id": job_id, "origem": "muse_ponte",
                   "veredito": acao_v, "latencia_seg": latencia,
                   "revalidado": False, "margem_max_pct": margem_max_pct}
+    _seguro(_metrica_carimbar, "veredito", simbolo, lado, job_id,
+            origem="ponte_entrada")
     if acao_v != lado:
         # WAIT ou lado oposto: nao entra. O lado oposto e veto (o
         # prompt diz "Nao proponha o lado oposto"); o veredito da
@@ -18531,6 +18985,11 @@ def _ponte_trade_aplicar_entrada(entrega):
                     if saldo_info else saldo_usdt)
     res_detalhado = _seguro(_resultados_cache) or {}
     sel = {}
+    if (motivo_rej is None and _metrica_eh_comum(margem_max_pct)
+            and dados.get("sinal_ts")
+            and time.time() - float(dados["sinal_ts"]) > METRICA_CANDIDATO_EXPIRA_SEG):
+        motivo_rej = ("candidato expirado (>%ds sinal->veredito); "
+                      "revalidar na proxima varredura" % METRICA_CANDIDATO_EXPIRA_SEG)
     if motivo_rej is None:
         sel = _seguro(_avaliar_candidato, simbolo, sinal, saldo_usdt,
                       res_detalhado) or {}
@@ -18626,6 +19085,9 @@ def _ponte_trade_aplicar_entrada(entrega):
             if _s_pend is not None:
                 stop_efetivo, tp_efetivo = _s_pend, _t_pend
                 stop_tp_origem = "veredito_boato"
+    if (not _metrica_eh_comum(margem_max_pct)
+            and stop_tp_origem == "padrao_atr" and stop_efetivo):
+        tp_efetivo = round(stop_efetivo * ALVO_RR, 4)  # grande A+ inalterada
     if stop_tp_origem != "padrao_atr":
         # Consistencia: gerente de risco/dimensionamento leem sel.sl_pct —
         # sem isto eles avaliariam o stop padrao com a quantidade ja
@@ -18634,6 +19096,8 @@ def _ponte_trade_aplicar_entrada(entrega):
         sel = dict(sel)
         sel["sl_pct"] = stop_efetivo
         sel["tp_alvo"] = tp_efetivo
+    _seguro(_metrica_carimbar, "aceitar_plano", simbolo, lado, job_id,
+            origem="ponte_entrada")
     ponte_info["stop_pct"] = stop_efetivo
     ponte_info["tp_pct"] = tp_efetivo
     ponte_info["stop_tp_origem"] = stop_tp_origem
