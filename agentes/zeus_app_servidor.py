@@ -8753,15 +8753,45 @@ def _fila25_canonica(pend):
             if isinstance(f, dict):
                 add(f.get("uri"), f.get("nome") or f.get("titulo"),
                     f.get("artista") or f.get("artistas"))
-    nomes = list(pend.get("nomes") or val.get("nomes") or [])
-    for i, uri in enumerate(list(pend.get("uris") or val.get("uris") or [])):
+    # bloco26: nomes viviam em chaves paralelas do resolver
+    # (titulos/faixas_nomes/tracks/nome_por_uri/resolucao aninhada)
+    # e canonica so lia nomes: restart executava URI sem nome.
+    # Melhoria internet: merge por campo + versao monotona, campo
+    # rico nunca perde p/ registro pobre mais novo
+    # (dhruvaldhameliya.com/blog/designing-an-offline-first-sync-engine-for-mobile-apps).
+    fontes_nome = [pend, val]
+    if isinstance(res, dict):
+        fontes_nome += [res, res.get("validacao") or {}]
+    for fonte in fontes_nome:
+        if not isinstance(fonte, dict): continue
+        por_uri = fonte.get("nome_por_uri") or fonte.get("nomes_por_uri") or {}
+        if isinstance(por_uri, dict):
+            for uri, nome in por_uri.items(): add(uri, nome)
+        for chave in ("tracks", "items", "musicas", "faixas_nomeadas"):
+            for f in fonte.get(chave) or []:
+                if isinstance(f, dict):
+                    add(f.get("uri") or f.get("id"), f.get("nome") or f.get("name") or f.get("titulo") or f.get("title"), f.get("artista") or f.get("artist"))
+    nomes = []
+    for fonte in fontes_nome:
+        if isinstance(fonte, dict):
+            for chave in ("nomes", "titulos", "faixas_nomes", "nomes_faixas"):
+                if fonte.get(chave): nomes = list(fonte[chave]); break
+        if nomes: break
+    uris_ordem = list(pend.get("uris") or val.get("uris") or
+                      (res.get("uris") if isinstance(res, dict) else []) or [])
+    for i, uri in enumerate(uris_ordem):
         add(uri, nomes[i] if i < len(nomes) else "")
+    if uris_ordem:  # ordem executavel manda, faixas seguem ela
+        pos = {u: i for i, u in enumerate(uris_ordem)}
+        faixas.sort(key=lambda f: pos.get(f["uri"], len(pos)))
     pend["faixas"] = faixas
     pend["uris"] = [f["uri"] for f in faixas]
-    pend["nomes"] = [f["nome"] or f["uri"] for f in faixas]
+    pend["nomes"] = [f["nome"] for f in faixas]
+    pend["nomes_completos"] = bool(faixas) and all(f["nome"] for f in faixas)
     val["faixas"] = faixas; val["uris"] = pend["uris"]
     val["nomes"] = pend["nomes"]; pend["validacao"] = val
-    pend["schema"] = 25; pend["dono_estado"] = "fila_spotify"
+    pend["schema"] = 26; pend["dono_estado"] = "fila_spotify"
+    pend["versao"] = max(int(pend.get("versao") or 0), 26)
     return pend
 
 def _fila25_resposta_nomes(resp, pend):
@@ -8833,6 +8863,15 @@ def _pendente_merge23(destino, fonte):
                 {**atual, **pend,
                  "faixas": (atual.get("faixas") or []) +
                            (pend.get("faixas") or [])})
+        elif uris_novas and uris_atuais:
+            # bloco26: mesmo conjunto, registro velho rico em
+            # nomes nao perde p/ pobre novo (merge por campo)
+            destino[chave] = _fila25_canonica(
+                {**pend, **atual,
+                 "faixas": (pend.get("faixas") or []) +
+                           (atual.get("faixas") or []),
+                 "atualizado_em": max(float(pend.get("atualizado_em") or 0),
+                                      float(atual.get("atualizado_em") or 0))})
         elif not uris_atuais and pend.get("texto") and \
                 not atual.get("texto"):
             destino[chave] = {**atual, **pend}
@@ -9797,8 +9836,9 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     # bloco24: sessao fresca (sem historico) restaura fila E
     # lista salvas como falas separadas do Danilo; sem isso
     # "e a fila?"/"e a lista?" trocavam de dono no fluxo normal.
-    if not (ctx.get("ultimas") or ctx.get("historico")) and re.search(
-            r"\b(fila|lista|toca|falta|faltantes|pendencias|tarefas)\b", n):
+    _musicas26 = bool(re.search(r"lista de (musicas|faixas)|quais (musicas|faixas)|minhas musicas", n))
+    if (not (ctx.get("ultimas") or ctx.get("historico")) or _musicas26) and re.search(
+            r"\b(fila|lista|toca|falta|faltantes|pendencias|tarefas|musicas|faixas)\b", n):
         _s24 = _sessao24_ler() or {}
         _falas24 = []
         # bloco25: dono explicito injeta so o estado dele;
@@ -9806,8 +9846,10 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
         _quer_fila25 = bool(re.search(r"\b(fila|toca|musicas|faixas|spotify)\b", n))
         _quer_lista25 = bool(re.search(r"\b(lista|tarefas|falta|faltantes)\b", n)) and not _quer_fila25
         if _quer_fila25 and (_s24.get("fila") or {}).get("texto"):
-            _falas24.append({"de": "danilo",
-                             "texto": _s24["fila"]["texto"]})
+            _fila26 = _fila25_canonica(_s24["fila"])
+            _nomes26 = [x for x in _fila26.get("nomes") or [] if x]
+            _falas24.append({"de": "danilo", "texto":
+                _s24["fila"]["texto"] + ((" Faixas: " + " depois ".join(_nomes26)) if _nomes26 else "")})
         _lista25 = (_s24.get("lista_estado") or {}).get("texto") or _s24.get("lista_texto")
         if _quer_lista25 and _lista25:
             _falas24.append({"de": "danilo", "texto": _lista25})
@@ -9943,7 +9985,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                 "stream_frases": True,
                 "falar_texto": resp}  # bloco14 TV completa falada
     # --- Faltantes da lista: criacao pode nao dizer "lista" ---
-    if re.search(r"\b(o que falta|o que ainda falta|ainda falta|o que esta faltando|ficou faltando|falta o que|quais faltam|faltantes|pendentes|pendencias|quais tarefas|minhas tarefas|o que resta)\b", n):
+    if re.search(r"\b(o que falta|o que ainda falta|ainda falta|o que esta faltando|ficou faltando|falta o que|quais faltam|faltantes|pendentes|pendencias|quais tarefas|minhas tarefas|o que resta)\b", n) and not re.search(r"lista de (musicas|faixas)|quais (musicas|faixas)", n):
         _zl = _linguistica()
         hist = []
         if _zl is not None:
