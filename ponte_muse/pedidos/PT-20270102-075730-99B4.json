@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-075730-99B4",
+  "criado_em": "2027-01-02T07:57:30-03:00",
+  "criado_ts": 1798887450.8831766,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao HEMIUSDT #1 1798887450",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, HEMIUSDT): nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: HEMIUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.0634 zona 0.064371-0.064629 dist +1.53%",
+  "dados": {
+    "preco": null,
+    "simbolo": "HEMIUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 2/3; leque sem plano: HEMIUSDT (armar plano na zona atual): SELL FARTCOINUSDT preco_demo 0.0634 zona 0.064371-0.064629 dist +1.53%",
+    "job_id": "PLANO-HEMIUSDT-1798887442",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798887450,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:HEMIUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
