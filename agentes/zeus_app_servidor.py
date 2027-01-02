@@ -1864,9 +1864,10 @@ def executar_comando(texto, spotify_comando=None, _so_spotify=False,
         ligados = [i["nome"] for i in status_conectores() if i["conectado"]]
         return {"resposta": "Conectados no servidor: " + ", ".join(ligados) + ".",
                 "acao": "conectores", "conectores": status_conectores()}
-    if not _so_spotify and ("hora" in low or "data" in low or "relogio" in low or "rel\u00f3gio" in low):
-        agora = datetime.now().astimezone()
-        return {"resposta": agora.strftime("Agora são %H:%M de %d/%m/%Y."), "acao": "relogio"}
+    if not _so_spotify:
+        _rel34_cmd=_relogio34(t, contexto)  # bloco34 dono unico
+        if _rel34_cmd is not None:
+            return _rel34_cmd
     if "spotify" in low or low.startswith(("toca ", "pausa", "continua", "pula", "coloca as melhores", "coloca os melhores", "poe as melhores", "bota as melhores")):
         if spotify_comando is None:
             return {"resposta": "Spotify ainda nao ligado no servidor.", "acao": "spotify_sem_cliente"}
@@ -3599,7 +3600,11 @@ def _agora_sp():
         from zoneinfo import ZoneInfo
         return datetime.now(ZoneInfo("America/Sao_Paulo"))
     except Exception:
-        return datetime.now().astimezone()
+        # bloco34: sem tzdata, nunca fuso do host (UTC no
+        # bot-hosting); reserva fixa -03 de Sao Paulo.
+        import datetime as _dt34b
+        return _dt34b.datetime.now(
+            _dt34b.timezone(_dt34b.timedelta(hours=-3)))
 
 def _http_get_json(url, timeout=8):
     import urllib.request
@@ -6486,6 +6491,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
             # clima/calculadora/busca nao capturam (v186 repetia
             # previsao e puxava memoria antiga).
             return None
+    _rel34_v108=_relogio34(t, contexto)  # bloco34 antes externo
+    if _rel34_v108 is not None:
+        _rel34_v108=dict(_rel34_v108)
+        _rel34_v108["interpretacao"]={"intencao":"relogio",
+            "fonte_entendimento":"relogio34_antes_externo"}
+        return _rel34_v108
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
         return _conc
@@ -8538,7 +8549,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_relogio_data_zoneinfo_sao_paulo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8700,6 +8711,50 @@ def _clima33(texto,contexto=None,payload_fn=None,agora=None):
         "acao":"clima33","fonte":"clima33","aprendeu":False,"final":True,
         "dados":{"clima33":{"cidade":cidade_nome,"data":alvo,"offset":off,
         "tmin":tmin,"tmax":tmax,"chuva_pct":chuva}}}
+
+
+# bloco34: relogio/data na rota viva, dono unico.
+# Python oficial zoneinfo: ZoneInfo e tzinfo IANA; datetime.now(tz)
+# devolve instante aware no fuso pedido, sem depender do relogio
+# local do host (bot-hosting pode estar em UTC).
+# https://docs.python.org/release/3.14.3/library/zoneinfo.html#zoneinfo.reset_tzpath
+def _relogio34(texto,contexto=None,agora=None):
+    n=_sem_acento(texto or "").strip()
+    n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
+    if re.search(r"\b(hora extra|horario de (funcionamento|atendimento|abertura|fechamento)|que horas (abre|fecha|comeca|termina)|data de (vencimento|validade|nascimento|entrega)|prazo|tempo (de resposta|vai chover|hoje|amanha)|clima|chuva|temperatura)\b",n):
+        return None
+    ctx=contexto if isinstance(contexto,dict) else {}
+    hist=" ".join(str(x.get("texto") or x.get("resposta") or x.get("content") or x.get("conteudo") or x.get("mensagem") or "") for x in (ctx.get("ultimas") or ctx.get("historico") or ctx.get("mensagens") or ctx.get("conversa") or []) if isinstance(x,dict))
+    hn=_sem_acento(hist+" "+str((globals().get("_ULTIMA_RESPOSTA32") or {}).get("texto") or ""))
+    ctx_data=bool(re.search(r"relogio34|america/sao_paulo|que dia|data de hoje|hoje e (segunda|terca|quarta|quinta|sexta|sabado|domingo)",hn))
+    m=re.search(r"\bdaqui a (\d{1,3}) dias?\b",n)
+    curto=re.fullmatch(r"(e\s+)?(amanha|depois de amanha|depois|no dia seguinte)(\s*,?\s*(que dia( cai| e)?|cai que dia|qual (e )?a data))?\s*\??",n)
+    quer_hora=bool(re.search(r"\b(que horas( sao| e)?|hora agora|horas agora|me fala a hora|qual (e )?a hora|relogio)\b",n))
+    quer_data=bool(m or re.search(r"\b(que dia( e| cai)?( hoje| amanha| depois de amanha)?|qual (e )?a data( de)?( hoje| amanha| depois de amanha)?|data de (hoje|amanha|depois de amanha)|hoje e que dia|amanha e que dia|dia da semana)\b",n) or (curto and ctx_data))
+    if not (quer_hora or quer_data):
+        return None
+    agora=agora or _agora_sp()
+    off=int(m.group(1)) if m else (2 if "depois de amanha" in n or (curto and curto.group(2)=="depois de amanha") else 1 if "amanha" in n or (curto and curto.group(2) in ("amanha","depois","no dia seguinte")) else 0)
+    import datetime as _dt34
+    alvo=agora.date()+_dt34.timedelta(days=off)
+    dias=("segunda-feira","terca-feira","quarta-feira","quinta-feira","sexta-feira","sabado","domingo")
+    rotulo=("hoje","amanha","depois de amanha")[off] if off<3 else "daqui a %d dias"%off
+    data_txt="%s, %02d/%02d/%04d"%(dias[alvo.weekday()],alvo.day,alvo.month,alvo.year)
+    if quer_hora and off==0 and not quer_data:
+        resp="Agora sao %s de %s, Danilo (America/Sao_Paulo)."%(
+            agora.strftime("%H:%M"),data_txt)
+    elif quer_hora and off==0:
+        resp="Agora sao %s; hoje e %s, Danilo (America/Sao_Paulo)."%(
+            agora.strftime("%H:%M"),data_txt)
+    else:
+        resp="%s e %s, Danilo (America/Sao_Paulo)."%(
+            rotulo.capitalize(),data_txt)
+    return {"resposta":resp,"acao":"relogio34","fonte":"relogio34",
+        "aprendeu":False,"final":True,"falar":True,"stream_frases":True,
+        "falar_texto":resp,
+        "dados":{"relogio34":{"timezone":"America/Sao_Paulo",
+        "data":alvo.isoformat(),"offset":off,
+        "hora":agora.strftime("%H:%M") if off==0 else None}}}
 
 def _v156_clima(texto):
     iris = _v156_import("zeus_v156_iris")
@@ -11773,6 +11828,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cont32=_resposta_continuacao32(t, contexto)  # bloco32 rota viva
     if _cont32 is not None:
         return _cont32
+    _rel34=_relogio34(t, contexto)  # bloco34 relogio/data fuso certo
+    if _rel34 is not None:
+        return _rel34
     _cl33=_clima33(t, contexto)  # bloco33 clima data certa
     if _cl33 is not None:
         return _cl33
