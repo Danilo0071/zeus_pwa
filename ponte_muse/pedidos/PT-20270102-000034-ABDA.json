@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-000034-ABDA",
+  "criado_em": "2027-01-02T00:00:34-03:00",
+  "criado_ts": 1798858834.5097306,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao NEARUSDT #1 1798858834",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, NEARUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NEARUSDT,BANKUSDT (armar plano na zona atual): SELL CCUSDT preco_demo 0.0965 zona 0.097305-0.097695 dist +0.83%",
+  "dados": {
+    "preco": null,
+    "simbolo": "NEARUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: NEARUSDT,BANKUSDT (armar plano na zona atual): SELL CCUSDT preco_demo 0.0965 zona 0.097305-0.097695 dist +0.83%",
+    "job_id": "PLANO-NEARUSDT-1798858818",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798858834,
+    "seq": 1
+  },
+  "chave_decisao": "dedupe:nao_execucao:NEARUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
