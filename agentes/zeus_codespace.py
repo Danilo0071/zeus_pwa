@@ -1,5 +1,5 @@
 """Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
-Bloco31 correcao12: daemon COMPLETO com ferramenta anuncio31 neste
+Bloco31 correcao13: daemon COMPLETO com ferramenta anuncio31 neste
 arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
 import json, os, re, socket, subprocess, sys, time
 from datetime import datetime, timezone
@@ -8,6 +8,18 @@ from urllib.parse import quote_plus
 
 NOVNC_URL = os.environ.get("ZEUS_CODESPACES_NOVNC_URL", "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale")
 CLONE = Path(os.environ.get("ZEUS_PONTE_CLONE", "/tmp/zeus-ponte-codespace"))
+
+def _orcamento31(inicio, total_s=50.0):
+    # correcao13: orcamento unico do job anuncio31. Servidor sonda
+    # o daemon por 60s (start403); daemon devolve em <=50s p/
+    # sobrar fila/poll/push. Playwright oficial: timeout por
+    # chamada (goto/locator) limita cada operacao, nao o job
+    # inteiro -- o teto do job e este deadline cooperativo.
+    # https://playwright.dev/python/docs/api/class-page
+    return inicio + total_s
+
+def _restante31(deadline):
+    return max(0.0, deadline - time.monotonic())
 
 def extrair_busca(texto):
     t = (texto or "").strip()
@@ -310,6 +322,9 @@ def _executar_ferramenta_no_computador(dados):
             # so se o navegador nao trouxer anuncio (antes ele comia
             # o prazo do chat e o navegador nem chegava).
             anuncios = []; etapas31 = []
+            _inicio31 = time.monotonic()
+            _deadline31 = _orcamento31(_inicio31)
+            _meta31 = 1  # 1 anuncio preco+link+fonte ja prova; 2o so se vier junto
             if len(anuncios) < 2:
                 # correcao12: busca da loja so traz candidato; o
                 # anuncio com preco/estoque esta na pagina do
@@ -339,19 +354,57 @@ def _executar_ferramenta_no_computador(dados):
                     nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
                     ctx = nav.contexts[0] if nav.contexts else nav.new_context()
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    try:
+                        page.set_default_timeout(5000)
+                        page.set_default_navigation_timeout(8000)
+                    except Exception:
+                        pass
                     def _abrir31(url):
-                        page.goto(url, wait_until="domcontentloaded", timeout=12000)
+                        # correcao13: cada abertura cabe no restante
+                        # do orcamento (reserva 10s p/ retorno/push)
+                        _r = _restante31(_deadline31) - 10.0
+                        if _r < 4.0:
+                            raise TimeoutError("orcamento31")
+                        page.goto(url, wait_until="domcontentloaded",
+                                  timeout=int(min(8000, _r * 1000)))
                         try:
-                            page.locator("a[href]").first.wait_for(state="visible", timeout=4000)
+                            page.locator("a[href]").first.wait_for(
+                                state="visible",
+                                timeout=int(min(2500, max(300, (_restante31(_deadline31) - 10.0) * 1000))))
                         except Exception:
                             pass
                         try: page.mouse.wheel(0, 900)
                         except Exception: pass
-                        page.wait_for_timeout(1200)
+                        page.wait_for_timeout(600)
                         return page.content(), page.url
-                    candidatos = []; vistos_cand = set()
+                    candidatos = []; vistos_cand = set(); abertos = 0
+                    def _produto31(cand):
+                        nonlocal abertos
+                        if abertos >= 6 or _restante31(_deadline31) < 14.0:
+                            return
+                        abertos += 1
+                        try:
+                            html, url_final = _abrir31(cand["url"])
+                        except Exception as e:
+                            etapas31.append("%s:produto_erro_%s" % (cand["fonte"], type(e).__name__))
+                            return
+                        if re.search(r"captcha|nao sou um robo|verify you are human",
+                                     html, re.I):
+                            etapas31.append("%s:produto_captcha_fora" % cand["fonte"])
+                            return
+                        achados = [x for x in srv._extrair_anuncios31(
+                            html, url_final, cat, texto) if _ok(x)]
+                        achados = [x for x in achados
+                                   if x.get("url", "").split("?")[0] == url_final.split("?")[0]] or achados[:1]
+                        for x in achados:
+                            if not x.get("titulo") or x["titulo"].startswith("anuncio "):
+                                x = dict(x, titulo=cand.get("titulo") or x.get("titulo"))
+                            anuncios.append(dict(x, _provedor="codespace_navegador31"))
+                        etapas31.append("%s:produto_anuncio%d" % (cand["fonte"], len(achados)))
                     for pag in paginas:
-                        if len(anuncios) >= 2: break
+                        if len(anuncios) >= _meta31: break
+                        if _restante31(_deadline31) < 16.0:
+                            etapas31.append("orcamento31_parada_busca"); break
                         try:
                             html, url_final = _abrir31(pag["url"])
                         except Exception as e:
@@ -366,41 +419,39 @@ def _executar_ferramenta_no_computador(dados):
                         for x in achados:
                             anuncios.append(dict(x, _provedor="codespace_navegador31"))
                         cand = srv._candidatos_anuncio31(html, url_final, texto, cat)
+                        novos = []
                         for x in cand:
                             if x["url"] not in vistos_cand:
-                                vistos_cand.add(x["url"]); candidatos.append(x)
+                                vistos_cand.add(x["url"]); candidatos.append(x); novos.append(x)
                         etapas31.append("%s:busca_cand%d_anuncio%d" % (
                             pag["fonte"], len(cand), len(achados)))
-                    abertos = 0
+                        # correcao13: produto intercalado -- abre o
+                        # candidato desta busca ja, nao depois das 6
+                        # buscas (preco cedo, parada cedo, sem timeout)
+                        for x in novos[:2]:
+                            if len(anuncios) >= _meta31: break
+                            _produto31(x)
                     for cand in candidatos:
-                        if len(anuncios) >= 2 or abertos >= 6: break
+                        if len(anuncios) >= _meta31: break
                         if any(x.get("url") == cand["url"] for x in anuncios): continue
-                        abertos += 1
-                        try:
-                            html, url_final = _abrir31(cand["url"])
-                        except Exception as e:
-                            etapas31.append("%s:produto_erro_%s" % (cand["fonte"], type(e).__name__))
-                            continue
-                        if re.search(r"captcha|nao sou um robo|verify you are human",
-                                     html, re.I):
-                            etapas31.append("%s:produto_captcha_fora" % cand["fonte"])
-                            continue
-                        achados = [x for x in srv._extrair_anuncios31(
-                            html, url_final, cat, texto) if _ok(x)]
-                        # pagina do produto: preco conferido e da
-                        # propria URL aberta, nao de relacionado.
-                        achados = [x for x in achados
-                                   if x.get("url", "").split("?")[0] == url_final.split("?")[0]] or achados[:1]
-                        for x in achados:
-                            if not x.get("titulo") or x["titulo"].startswith("anuncio "):
-                                x = dict(x, titulo=cand.get("titulo") or x.get("titulo"))
-                            anuncios.append(dict(x, _provedor="codespace_navegador31"))
-                        etapas31.append("%s:produto_anuncio%d" % (cand["fonte"], len(achados)))
-            if len(anuncios) < 2:
-                for x in (srv._buscar_rank(texto) or []):
+                        _produto31(cand)
+                    etapas31.append("orcamento31_usado_%ds" % int(time.monotonic() - _inicio31))
+            if len(anuncios) < _meta31 and _restante31(_deadline31) > 22.0:
+                # correcao13: _buscar_rank sequencial sem teto comia
+                # o orcamento (aluguel timeout c12); so com folga e
+                # com join limitado ao restante menos a reserva.
+                import threading as _th31
+                _caixa31 = {}
+                def _rank31():
+                    try: _caixa31["r"] = srv._buscar_rank(texto) or []
+                    except Exception: _caixa31["r"] = []
+                _t31 = _th31.Thread(target=_rank31, daemon=True)
+                _t31.start(); _t31.join(max(1.0, _restante31(_deadline31) - 10.0))
+                for x in (_caixa31.get("r") or []):
                     if _ok(x):
                         anuncios.append(dict(x, _provedor="codespace_anuncio31"))
-                    if len(anuncios) >= 2: break
+                    if len(anuncios) >= _meta31: break
+                etapas31.append("rank31_%s" % ("ok" if "r" in _caixa31 else "orcamento"))
             if cat == "aluguel":
                 anuncios = srv._confirmar_anuncios31(anuncios, loc, texto)
             else:

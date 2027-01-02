@@ -5100,7 +5100,7 @@ def _codespace_anuncios31(texto, espera_s=None):
         except Exception as _e:
             erro=_erro_http(_e)
         if time.monotonic()>=fim: break
-        time.sleep(2.0)
+        time.sleep(1.0)  # correcao13: poll 1s dentro do orcamento
     _diag31_chamada("codespace_anuncio31",len(anuncios),erro,None)
     return anuncios[:6]
 
@@ -8216,7 +8216,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao12_daemon_abre_produto_loja_preco_link", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao13_orcamento_daemon_50s_produto_intercalado", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
