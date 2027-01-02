@@ -8527,7 +8527,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_clima_data_certa_open_meteo"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8594,6 +8594,74 @@ def _v156_import(modulo):
         except Exception:
             return None
 
+
+# bloco33: clima hoje/amanha/depois na rota viva, dono unico.
+# Open-Meteo oficial: daily exige timezone; daily.time casa com a
+# data pedida (America/Sao_Paulo), nao com indice chutado.
+# https://open-meteo.com/en/docs
+_CIDADES33=("ipatinga","timoteo","coronel fabriciano","santana do paraiso",
+ "belo horizonte","sao paulo","rio de janeiro","ouro preto","governador valadares")
+def _clima33(texto,contexto=None,payload_fn=None,agora=None):
+    n=_sem_acento(texto or "")
+    ctx=contexto if isinstance(contexto,dict) else {}
+    hist=" ".join(str(x.get("texto") or x.get("resposta") or "") for x in
+        (ctx.get("ultimas") or ctx.get("historico") or []) if isinstance(x,dict))
+    hn=_sem_acento(hist)
+    segue=bool(re.search(r"^\s*(e\s+)?(amanha|depois de amanha|hoje)\s*\??\s*$",n)
+        and re.search(r"clima|tempo|chuva|temperatura|previsao",hn))
+    if not segue and not re.search(
+        r"\b(clima|previsao do tempo|tempo (hoje|amanha|agora)|vai chover|"
+        r"chance de chuva|temperatura|quantos graus|fazer sol|guarda[- ]chuva)\b",n):
+        return None
+    if re.search(r"tempo (de )?(resposta|carregamento|espera)|clima organizacional|clima de (tensao|medo)",n):
+        return None
+    off=2 if "depois de amanha" in n else 1 if "amanha" in n else 0
+    rotulo=("hoje","amanha","depois de amanha")[off]
+    cidade=None
+    for c in _CIDADES33:
+        if c in n or (segue and c in hn): cidade=c; break
+    if not cidade:
+        m=re.search(r"\bem ([a-z][a-z ]{2,30}?)(?:\?|$| hoje| amanha| depois)",n)
+        if m and m.group(1).strip() not in ("casa","geral","media"):
+            cidade=m.group(1).strip()
+    cidade=cidade or str(ctx.get("cidade_local") or ctx.get("cidade") or "ipatinga")
+    cidade_nome=cidade.title().replace("Timoteo","Timóteo").replace("Sao Paulo","São Paulo").replace("Paraiso","Paraíso")
+    agora=agora or _agora_sp()
+    alvo=(agora.date()+__import__("datetime").timedelta(days=off)).isoformat()
+    try:
+        pay=(payload_fn or _clima_payload_v158)(cidade)
+    except Exception:
+        pay=None
+    daily=(pay or {}).get("daily") or {}
+    tempos=daily.get("time") or []
+    if alvo not in tempos:
+        return {"resposta":("Nao confirmei a previsao de %s em %s agora, Danilo; "
+            "nao vou inventar temperatura nem chuva. Tenta de novo em um minuto."
+            %(rotulo,cidade_nome)),"acao":"clima33_sem_fonte","fonte":"clima33",
+            "aprendeu":False,"final":True}
+    i=tempos.index(alvo)
+    def _v(k):
+        a=daily.get(k) or []
+        return a[i] if i<len(a) and a[i] is not None else None
+    tmin,tmax,chuva=_v("temperature_2m_min"),_v("temperature_2m_max"),_v("precipitation_probability_max")
+    if tmin is None or tmax is None:
+        return {"resposta":("Nao confirmei a previsao de %s em %s agora, Danilo; "
+            "nao vou inventar temperatura nem chuva."%(rotulo,cidade_nome)),
+            "acao":"clima33_sem_fonte","fonte":"clima33","aprendeu":False,"final":True}
+    dias=("segunda","terca","quarta","quinta","sexta","sabado","domingo")
+    import datetime as _dt33
+    wd=dias[_dt33.date.fromisoformat(alvo).weekday()]
+    partes=["%s (%s, %s) em %s: minima de %.0f graus e maxima de %.0f graus"
+        %(rotulo.capitalize(),wd,alvo[8:10]+"/"+alvo[5:7],cidade_nome,tmin,tmax)]
+    if off==0:
+        cur=((pay or {}).get("current") or {}).get("temperature_2m")
+        if cur is not None: partes.append("agora faz %.0f graus"%cur)
+    if chuva is not None:
+        partes.append("chance de chuva de ate %.0f%%"%chuva)
+    return {"resposta":", ".join(partes)+". Fonte: Open-Meteo.",
+        "acao":"clima33","fonte":"clima33","aprendeu":False,"final":True,
+        "dados":{"clima33":{"cidade":cidade_nome,"data":alvo,"offset":off,
+        "tmin":tmin,"tmax":tmax,"chuva_pct":chuva}}}
 
 def _v156_clima(texto):
     iris = _v156_import("zeus_v156_iris")
@@ -11667,6 +11735,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cont32=_resposta_continuacao32(t, contexto)  # bloco32 rota viva
     if _cont32 is not None:
         return _cont32
+    _cl33=_clima33(t, contexto)  # bloco33 clima data certa
+    if _cl33 is not None:
+        return _cl33
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
