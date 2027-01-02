@@ -6683,6 +6683,124 @@ def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
     return {"resposta":" ".join(partes),"acao":"cotacao36","fonte":"cotacao36","aprendeu":False,"dados":{"cotacao36":info}}
 
 
+# bloco37: servico local (chaveiro/guincho) na rota viva, dono unico.
+# Falha: _rota_cotidiano_local so aceita melhor_preco/aluguel/
+# casa_venda (categoria chaveiro retorna None) e o modulo externo
+# zeus_busca_localizacao fora do pacote derruba tudo; chaveiro
+# perto caia em LLM/busca generica sem nome/distancia/fonte.
+# Fonte oficial OpenStreetMap Overpass API (read-only, query QL
+# around+tag, out center tags): https://wiki.openstreetmap.org/wiki/Overpass_API
+# Tag amenity=locksmith: https://wiki.openstreetmap.org/wiki/Tag:amenity%3Dlocksmith
+# Telefone/horario so da tag OSM, nunca inventado; sem coords e
+# sem cidade pede localizacao (ordem Danilo), nao chuta Ipatinga.
+_LOC37_DIAG={}
+_LOC37_CACHE={}
+def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
+    import re as _re37, math as _m37
+    n=_sem_acento(texto or "")
+    if _re37.search(r"\b(significa|historia|como (fazer|copiar|trocar)|curso|vaga de emprego|fotossintese)\b",n): return None
+    cat=None
+    if _re37.search(r"\b(chaveiro|chaveiros)\b",n): cat="chaveiro"
+    elif _re37.search(r"\b(guincho|guinchos|reboque)\b",n): cat="guincho"
+    if not cat: return None
+    if not _re37.search(r"\b(perto|proximo|proxima|perto de mim|em|no|na|onde|achar|acha|encontrar|numero|telefone|24 ?horas|24h|aberto|agora|urgente|socorro)\b",n): return None
+    ctx=contexto if isinstance(contexto,dict) else {}
+    coords=None; cl=ctx.get("localizacao")
+    if isinstance(cl,dict):
+        try: coords=(float(cl["lat"]),float(cl["lon"]))
+        except Exception: coords=None
+    cidade=None
+    for c in _CIDADES33:
+        if c in n: cidade=c; break
+    cidade=cidade or (str(ctx.get("cidade_local") or ctx.get("cidade") or "").strip().lower() or None)
+    if not coords and not cidade:
+        return {"resposta":("Pra achar %s perto de onde voce esta agora, Danilo, me libera sua localizacao ai no aparelho. Uso so nesta busca, nao salvo. Se nao quiser, me fala a cidade que eu busco por ela."%cat),
+            "acao":"local37_pedir_localizacao","fonte":"local37","aprendeu":False,"final":True,
+            "dados":{"local37":{"categoria":cat,"precisa_localizacao":True}}}
+    if not com_rede and payload_fn is None: return None
+    cidade_nome=(cidade or "perto de voce").title().replace("Timoteo","Timóteo").replace("Paraiso","Paraíso")
+    def _payload():
+        if payload_fn is not None: return payload_fn() or {}
+        from urllib.parse import quote as _q37
+        latlon=coords
+        if not latlon:
+            geo=_http_get_json("https://geocoding-api.open-meteo.com/v1/search?name="+_q37(cidade)+"&count=1&language=pt&format=json",timeout=6)
+            res=(geo.get("results") or [None])[0]
+            if not res: return {"_erros":{"geocode":"sem_resultado"}}
+            latlon=(float(res["latitude"]),float(res["longitude"]))
+        lat,lon=latlon
+        if cat=="chaveiro":
+            filtro='node["amenity"="locksmith"](around:20000,%s,%s);way["amenity"="locksmith"](around:20000,%s,%s);node["shop"="locksmith"](around:20000,%s,%s);way["shop"="locksmith"](around:20000,%s,%s);'%((lat,lon)*4)
+        else:
+            filtro='node["name"~"guincho|reboque",i](around:30000,%s,%s);way["name"~"guincho|reboque",i](around:30000,%s,%s);node["shop"="car_repair"]["service:vehicle:tow_truck"="yes"](around:30000,%s,%s);'%((lat,lon)*3)
+        q="[out:json][timeout:15];(%s);out center tags 15;"%filtro
+        erros={}
+        for nome,host in (("overpass","https://overpass-api.de/api/interpreter"),("overpass_kumi","https://overpass.kumi.systems/api/interpreter")):
+            try:
+                d=_http_get_json(host+"?data="+_q37(q),timeout=18)
+                if isinstance(d,dict) and "elements" in d:
+                    d["_fonte"]=nome; d["_latlon"]=[lat,lon]; d["_erros"]=erros; return d
+                erros[nome]="sem_elements"
+            except Exception as e:
+                erros[nome]="http%s_%s"%(getattr(e,"code",""),type(e).__name__)
+        return {"_erros":erros,"_latlon":[lat,lon]}
+    try: dados=_payload()
+    except Exception as e: dados={"_erros":{"payload":type(e).__name__}}
+    latlon=dados.get("_latlon") or (list(coords) if coords else None)
+    itens=[]
+    for el in (dados.get("elements") or []):
+        tags=el.get("tags") or {}
+        nome=str(tags.get("name") or "").strip()
+        if not nome: continue
+        c=el.get("center") or el
+        try: la,lo=float(c["lat"]),float(c["lon"])
+        except Exception: continue
+        dist=None
+        if latlon:
+            p=_m37.pi/180; a=_m37.sin((la-latlon[0])*p/2)**2+_m37.cos(latlon[0]*p)*_m37.cos(la*p)*_m37.sin((lo-latlon[1])*p/2)**2
+            dist=12742*_m37.asin(_m37.sqrt(a))
+        tel=str(tags.get("phone") or tags.get("contact:phone") or "").strip()
+        rua=" ".join(x for x in (str(tags.get("addr:street") or ""),str(tags.get("addr:housenumber") or ""),str(tags.get("addr:suburb") or "")) if x).strip()
+        itens.append({"nome":nome,"dist_km":round(dist,1) if dist is not None else None,
+            "telefone":tel or None,"endereco":rua or None,
+            "horario":str(tags.get("opening_hours") or "") or None,
+            "url":"https://www.openstreetmap.org/%s/%s"%(el.get("type") or "node",el.get("id"))})
+    itens.sort(key=lambda x:(x["dist_km"] is None,x["dist_km"] or 999))
+    itens=itens[:5]
+    try:
+        _LOC37_DIAG.clear(); _LOC37_DIAG.update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade)
+    except Exception: pass
+    if not itens:
+        try:
+            import time as _t37
+            ts,txt,inf=_LOC37_CACHE.get(cat+":"+(cidade or "gps"),(0,"",{}))
+            idade=int(_t37.time()-ts)
+            if txt and idade<=1800:
+                return {"resposta":txt+" (cache de %ds, fonte nao respondeu agora)"%idade,
+                    "acao":"local37","fonte":"local37","aprendeu":False,"final":True,
+                    "dados":{"local37":dict(inf,cache_idade_s=idade)}}
+        except Exception: pass
+        return {"resposta":("Nao confirmei %s em %s agora, Danilo: a fonte nao respondeu ou nao tem cadastro ali, e nao vou inventar nome nem telefone. Quer que eu tente de novo?"%(cat,cidade_nome)),
+            "acao":"local37_sem_fonte","fonte":"local37","aprendeu":False,"final":True,
+            "dados":{"local37":{"categoria":cat,"cidade":cidade,"erros":dados.get("_erros") or {}}}}
+    linhas=[]
+    for i in itens:
+        partes=[i["nome"]]
+        if i["dist_km"] is not None: partes.append("%.1f km"%i["dist_km"])
+        if i["telefone"]: partes.append("tel "+i["telefone"])
+        if i["endereco"]: partes.append(i["endereco"])
+        if i["horario"]: partes.append("horario "+i["horario"])
+        linhas.append("- "+" | ".join(partes)+"\n  "+i["url"])
+    resp=("%s em %s, Danilo (mais perto primeiro, telefone/horario so quando a fonte tem):\n"%(cat.capitalize(),cidade_nome)
+        +"\n".join(linhas)+"\nFonte: OpenStreetMap/Overpass.")
+    info={"categoria":cat,"cidade":cidade,"itens":itens,"fonte":"OpenStreetMap/Overpass"}
+    try:
+        import time as _t37; _LOC37_CACHE[cat+":"+(cidade or "gps")]=(_t37.time(),resp,dict(info))
+    except Exception: pass
+    return {"resposta":resp,"acao":"local37","fonte":"local37","aprendeu":False,"final":True,
+        "dados":{"local37":info}}
+
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -6735,6 +6853,9 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _cot36=_cotacao36(t, contexto, com_rede=com_rede)  # bloco36 antes externo
     if _cot36 is not None:
         _cot36=dict(_cot36); _cot36["interpretacao"]={"intencao":"cotacao","fonte_entendimento":"cotacao36_antes_externo"}; return _cot36
+    _loc37=_local37(t, contexto, com_rede=com_rede)  # bloco37 servico local antes externo
+    if _loc37 is not None:
+        _loc37=dict(_loc37); _loc37["interpretacao"]={"intencao":"busca_local","fonte_entendimento":"local37_antes_externo"}; return _loc37
     if not com_rede:
         return None
     n = _sem_acento(t)
@@ -8753,7 +8874,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_local_chaveiro_guincho_overpass_osm", "diag": dict(_LOC37_DIAG)}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12099,6 +12220,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cot36v=_cotacao36(t, contexto)  # bloco36 cotacao dolar/ouro rota viva
     if _cot36v is not None:
         return _cot36v
+    _loc37v=_local37(t, contexto)  # bloco37 chaveiro/guincho rota viva
+    if _loc37v is not None:
+        return _loc37v
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
