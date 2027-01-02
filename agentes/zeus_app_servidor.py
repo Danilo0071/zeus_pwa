@@ -4372,6 +4372,7 @@ def _diag31_texto():
     if _mortos: linhas.append("- provedor fora (401/402/429/432): %s" % ",".join(_mortos))
     if d.get("cache"): linhas.append("- cache evidencia: %s" % d["cache"])
     if d.get("etapas"): linhas.append("- etapas: %s" % d["etapas"])
+    if d.get("codespace_etapas"): linhas.append("- etapas computador: %s" % d["codespace_etapas"])
     g=d.get("gate") or {}
     if g: linhas.append("- gate compra=%s completo=%s faltando=%s" % (
         g.get("compra"), g.get("completo"),
@@ -4441,6 +4442,9 @@ def _link_direto31(url):
     segmentos=[x for x in caminho.split("?")[0].split("/") if x]
     return bool(segmentos) and (max(len(x) for x in segmentos)>=8 or re.search(r"/(imovel|produto|anuncio)/",caminho))
 def _preco_completo31(bruto):
+    # correcao12: loja separa reais/centavos em spans; depois de
+    # tirar tags vira "R$ 207 , 99" e o regex lia so 207.
+    bruto=re.sub(r"(R\$\s*[0-9][0-9.]*)\s*,\s*([0-9]{2})\b",r"\1,\2",bruto or "")
     for m in re.finditer(r"R\$\s*([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]{2,}(?:,[0-9]{2})?)",bruto or ""):
         depois=(bruto or "")[m.end():m.end()+4]
         if depois.startswith("...") or depois.startswith("\u2026"):
@@ -4774,7 +4778,8 @@ def _jsonld_anuncios31(pagina,url_base):
             if ofertas and (no.get("name") or tipo in ("Product","Offer")):
                 for of in (ofertas if isinstance(ofertas,list) else [ofertas]):
                     if not isinstance(of,dict): continue
-                    if "OutOfStock" in str(of.get("availability") or ""): continue
+                    if str(of.get("@type") or "")=="AggregateOffer": continue
+                    if re.search(r"OutOfStock|SoldOut|Discontinued",str(of.get("availability") or "")): continue
                     preco=_fmt_preco31(of.get("price") or of.get("lowPrice"))
                     url=str(of.get("url") or no.get("url") or "")
                     if url.startswith("/"): url=urllib.parse.urljoin(url_base,url)
@@ -4835,11 +4840,73 @@ def _api_publica31(texto,loc=None):
             "_provedor":"mercadolivre_api"})
     _diag31_chamada("mercadolivre_api",len(out),None,None)
     return out
-def _extrair_anuncios31(pagina, url_base, categoria=None):
+def _relevante_anuncio31(titulo,url,texto=None,categoria=None):
+    # correcao12: busca de loja traz adaptador/cabo/access point e
+    # kit com varias unidades; isso nao e roteador wifi 6 residencial.
+    n=_sem_acento(texto or ""); alvo=_sem_acento(str(titulo or "")+" "+str(url or ""))
+    if "roteador" in n or categoria=="melhor_preco" and "roteador" in alvo:
+        if "roteador" not in alvo: return False
+        if re.search(r"adaptador|cabo|antena|access point|injetor|fonte poe|suporte|case|bolsa",alvo): return False
+        if re.search(r"\b([2-9]|1[0-9])\s+(roteadores|unidades)\b|kit com [2-9]",alvo): return False
+        return bool(re.search(r"wi-?fi ?6|wifi6|802\.11ax|ax(1500|1800|3000|5400|6000)",alvo))
+    return True
+def _candidatos_anuncio31(pagina,url_base,texto=None,categoria=None):
+    # correcao12: pagina de busca da loja muitas vezes nao traz
+    # preco no HTML inicial; o anuncio esta na pagina do produto.
+    # Daqui saem so links diretos relevantes p/ o daemon abrir.
+    import html as _html, urllib.parse
+    out=[]; vistos=set(); bruto=pagina or ""
+    pares=[(m.group(1),m.group(2)) for m in re.finditer(r'href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',bruto,re.S|re.I)]
+    pares+=[(m.group(2),m.group(1)) for m in re.finditer(r'\[([^\]]{3,160})\]\((https?://[^)\s]+)\)',bruto)]
+    pares+=[(m.group(1).replace("\\/","/"),"") for m in re.finditer(r'"(?:url|link|href)"\s*:\s*"(https?:[^"]+)"',bruto)]
+    pares+=[(m.group(1),"") for m in re.finditer(r'"(/(?:imovel|produto|anuncio)/[^"]+)"',bruto)]
+    for link_bruto,tit_bruto in pares:
+        link=_html.unescape(str(link_bruto)).strip()
+        if link.startswith("/"): link=urllib.parse.urljoin(url_base,link)
+        link=link.split("#")[0]
+        if link in vistos or not _link_direto31(link): continue
+        titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",str(tit_bruto)))).strip()
+        if not _relevante_anuncio31(titulo,link,texto,categoria): continue
+        vistos.add(link)
+        host=re.sub(r"^https?://(www\.)?","",link).split("/")[0]
+        out.append({"titulo":titulo[:140],"url":link,"fonte":host})
+        if len(out)>=12: break
+    return out
+def _meta_anuncios31(pagina,url_base):
+    # correcao12: meta product:price:amount que a loja publica
+    # p/ compartilhamento, junto da URL canonica da pagina.
+    import html as _html, urllib.parse
+    bruto=pagina or ""; preco=None; canon=None; titulo=""
+    for m in re.finditer(r'<meta[^>]+>',bruto,re.I):
+        tag=m.group(0)
+        nome=re.search(r'(?:property|name)=["\']([^"\']+)["\']',tag,re.I)
+        conteudo=re.search(r'content=["\']([^"\']*)["\']',tag,re.I)
+        if not nome or not conteudo: continue
+        nome=nome.group(1).lower(); valor=_html.unescape(conteudo.group(1)).strip()
+        if nome in ("product:price:amount","og:price:amount"): preco=_fmt_preco31(valor.replace(",","."))
+        elif nome=="og:url": canon=valor
+        elif nome=="og:title": titulo=valor
+    url=canon if canon and _link_direto31(canon) else url_base
+    if not preco or not _link_direto31(url): return []
+    host=re.sub(r"^https?://(www\.)?","",url).split("/")[0]
+    return [{"titulo":(titulo or "anuncio "+host)[:110],"url":url,
+             "trecho":"Preco %s. %s"%(preco[1],titulo[:200]),"fonte":host,
+             "_preco":preco[0],"_preco_conferido":True,"_preco_fonte31":"meta_preco"}]
+def _extrair_anuncios31(pagina, url_base, categoria=None, texto=None):
     # anuncio direto da pagina da fonte: link direto + preco do
     # slug ou R$ perto do link; busca/listagem/noticia fora.
     import html as _html, urllib.parse
-    out=_jsonld_anuncios31(pagina,url_base)
+    out=[x for x in _jsonld_anuncios31(pagina,url_base)
+         if _relevante_anuncio31(x.get("titulo"),x.get("url"),texto,categoria)]
+    if not out:
+        out=[x for x in _meta_anuncios31(pagina,url_base)
+             if _relevante_anuncio31(x.get("titulo"),x.get("url"),texto,categoria)]
+    # correcao12: pagina do produto esgotado nao vira anuncio so
+    # porque o preco velho continua no HTML.
+    if _link_direto31(url_base) and re.search(
+            r"produto indisponivel|ops! ja que esgotou|todos vendidos|avise-me quando chegar",
+            _sem_acento(re.sub(r"<[^>]+>"," ",pagina or "")[:12000])):
+        return []
     vistos={x["url"] for x in out}
     bruto=pagina or ""
     # correcao4: Jina devolve markdown [titulo](url), nao href=;
@@ -4866,6 +4933,7 @@ def _extrair_anuncios31(pagina, url_base, categoria=None):
         if not link.startswith("http") or link in vistos: continue
         if not _link_direto31(link): continue
         titulo=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",str(_tit_bruto)))).strip()
+        if not _relevante_anuncio31(titulo,link,texto,categoria): continue
         janela=re.sub(r"\s+"," ",_html.unescape(re.sub(r"<[^>]+>"," ",bruto[max(0,_ini-700):_fim+700]))).strip()
         preco,txt=_preco_completo31(janela)
         if not preco:
@@ -4895,7 +4963,7 @@ def _fonte_direta_resultados(texto, loc, cidade=None):
         url=pagina["url"]; erro=None; itens=[]
         try:
             bruto=_reserva_fetch(url,timeout=6)
-            itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"))
+            itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"),texto)
             if not itens: erro="sem_anuncio_preco"
         except Exception as e:
             erro=_erro_http(e)
@@ -4903,7 +4971,7 @@ def _fonte_direta_resultados(texto, loc, cidade=None):
             jina_usado=True
             try:
                 bruto=_reserva_fetch("https://r.jina.ai/"+url,timeout=9)
-                itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"))
+                itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"),texto)
                 contagem["jina_direta:"+pagina["fonte"]]=len(itens) if itens else "sem_anuncio_preco"
             except Exception as e:
                 contagem["jina_direta:"+pagina["fonte"]]=_erro_http(e)
@@ -5026,6 +5094,7 @@ def _codespace_anuncios31(texto, espera_s=None):
                             x=dict(x); x.setdefault("_provedor","codespace_anuncio31")
                             x.setdefault("fonte",re.sub(r"^https?://(www\.)?","",u).split("/")[0])
                             anuncios.append(x)
+                    if res.get("etapas"): _ANUNCIO31_DIAG["codespace_etapas"]=str(res.get("etapas"))[:500]
                     erro=None if anuncios else ("job_"+str(res.get("erro") or res.get("status") or "sem_anuncio"))[:60]
                     break
         except Exception as _e:
@@ -5202,7 +5271,8 @@ def _buscar_rank(texto):
     _diag31={"consultas":qs,"dominios_anuncio":_dom_anuncio or [],"executor":_executor31(),"env_busca":_env31_diag(),
         "chamadas":list(_ANUNCIO31_CHAMADAS),"n_brutos":len(todos),
         "n_direto_preco":sum(1 for x in todos if _link_direto31(x.get("url")) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(x.get("url")))),
-        "n_rank":len(r)}
+        "n_rank":len(r),
+        "codespace_etapas":_ANUNCIO31_DIAG.get("codespace_etapas")}
     _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(_diag31)
     _PESQUISA_TELEMETRIA_ULTIMA.clear()
     _PESQUISA_TELEMETRIA_ULTIMA.update(
@@ -5964,6 +6034,21 @@ def _pesquisa_agente(texto):
                 "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})
             if _dir31: resultados=_dir31+resultados
         except Exception: pass
+    if _dominios_anuncio31(t) and not _anuncios_linhas31(resultados):
+        # correcao12: preco de noticia/comparativo nao substitui
+        # anuncio de loja; sem anuncio+preco+link, parcial honesto
+        # com as paginas de busca da fonte (salada), nunca noticia.
+        _cat31="aluguel" if re.search(r"aluguel|alugar|imovel|betania|bethania|vagalume",n) else "melhor_preco"
+        _links31=_paginas_diretas31(t,{"categoria":_cat31,
+            "cidade":"ipatinga" if "ipatinga" in n else None,
+            "bairros":[x for x in ("bethania","vagalume") if x in n or (x=="bethania" and "betania" in n)]})[:3]
+        _resp31=("Busquei, Danilo, mas nao confirmei anuncio nem preco com fonte agora, entao nao invento. "
+                 "Paginas da fonte pra conferir:\n" +
+                 "\n".join("- %s\n  %s"%(x["fonte"],x["url"]) for x in _links31))
+        return _gate_compra_resposta(t,{"resposta":_resp31,"acao":"pesquisa_agente",
+            "fonte":"web","aprendeu":False,
+            "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"anuncio31_sem_anuncio"},
+            "dados":{"urls":[x["url"] for x in _links31],"busca_fraca":True}})
     resultados=_enriquecer_resultados(resultados,t)
     _rerank=_rank_resultados(t,resultados)  # v155 campo da pagina reordena
     if _rerank: resultados=_rerank
@@ -8131,7 +8216,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao11_despacha_start403_daemon_acordado", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao12_daemon_abre_produto_loja_preco_link", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),

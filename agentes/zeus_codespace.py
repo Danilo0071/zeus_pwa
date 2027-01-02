@@ -1,5 +1,5 @@
 """Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
-Bloco31 correcao11: daemon COMPLETO com ferramenta anuncio31 neste
+Bloco31 correcao12: daemon COMPLETO com ferramenta anuncio31 neste
 arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
 import json, os, re, socket, subprocess, sys, time
 from datetime import datetime, timezone
@@ -309,10 +309,16 @@ def _executar_ferramenta_no_computador(dados):
             # (pagina publica do portal/loja); _buscar_rank sequencial
             # so se o navegador nao trouxer anuncio (antes ele comia
             # o prazo do chat e o navegador nem chegava).
-            anuncios = []
+            anuncios = []; etapas31 = []
             if len(anuncios) < 2:
-                # navegador visivel do computador, sequencial,
-                # max 3 paginas publicas de portal/loja
+                # correcao12: busca da loja so traz candidato; o
+                # anuncio com preco/estoque esta na pagina do
+                # produto. Navegador visivel sequencial: ate 6
+                # buscas de loja (3 no aluguel) e ate 6 paginas de
+                # produto, parada com 2 anuncios. Playwright
+                # oficial: esperar o elemento (locator.wait_for
+                # visible), nao so domcontentloaded+sleep.
+                # https://playwright.dev/python/docs/api/class-elementhandle
                 n = srv._sem_acento(texto)
                 cat = "aluguel" if re.search(
                     r"aluguel|alugar|imovel|betania|bethania|vagalume", n) else "melhor_preco"
@@ -320,7 +326,7 @@ def _executar_ferramenta_no_computador(dados):
                        "cidade": "ipatinga" if "ipatinga" in n else None,
                        "bairros": [x for x in ("bethania", "vagalume")
                                    if x in n or (x == "bethania" and "betania" in n)]}
-                paginas = srv._paginas_diretas31(texto, loc)[:3]
+                paginas = srv._paginas_diretas31(texto, loc)[:3 if cat == "aluguel" else 6]
                 if not (_porta_aberta(5901) and _porta_aberta(6080)):
                     garantir_desktop()
                 if not _porta_aberta(9222):
@@ -333,25 +339,74 @@ def _executar_ferramenta_no_computador(dados):
                     nav = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
                     ctx = nav.contexts[0] if nav.contexts else nav.new_context()
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    def _abrir31(url):
+                        page.goto(url, wait_until="domcontentloaded", timeout=12000)
+                        try:
+                            page.locator("a[href]").first.wait_for(state="visible", timeout=4000)
+                        except Exception:
+                            pass
+                        try: page.mouse.wheel(0, 900)
+                        except Exception: pass
+                        page.wait_for_timeout(1200)
+                        return page.content(), page.url
+                    candidatos = []; vistos_cand = set()
                     for pag in paginas:
                         if len(anuncios) >= 2: break
                         try:
-                            page.goto(pag["url"], wait_until="domcontentloaded", timeout=10000)
-                            page.wait_for_timeout(800)
-                            html = page.content()
-                        except Exception:
+                            html, url_final = _abrir31(pag["url"])
+                        except Exception as e:
+                            etapas31.append("%s:busca_erro_%s" % (pag["fonte"], type(e).__name__))
                             continue
                         if re.search(r"captcha|nao sou um robo|verify you are human",
                                      html, re.I):
+                            etapas31.append("%s:captcha_fora" % pag["fonte"])
                             continue  # nao contorna, nao resolve captcha
-                        for x in srv._extrair_anuncios31(html, pag["url"], cat):
-                            if _ok(x):
-                                anuncios.append(dict(x, _provedor="codespace_navegador31"))
+                        achados = [x for x in srv._extrair_anuncios31(
+                            html, url_final, cat, texto) if _ok(x)]
+                        for x in achados:
+                            anuncios.append(dict(x, _provedor="codespace_navegador31"))
+                        cand = srv._candidatos_anuncio31(html, url_final, texto, cat)
+                        for x in cand:
+                            if x["url"] not in vistos_cand:
+                                vistos_cand.add(x["url"]); candidatos.append(x)
+                        etapas31.append("%s:busca_cand%d_anuncio%d" % (
+                            pag["fonte"], len(cand), len(achados)))
+                    abertos = 0
+                    for cand in candidatos:
+                        if len(anuncios) >= 2 or abertos >= 6: break
+                        if any(x.get("url") == cand["url"] for x in anuncios): continue
+                        abertos += 1
+                        try:
+                            html, url_final = _abrir31(cand["url"])
+                        except Exception as e:
+                            etapas31.append("%s:produto_erro_%s" % (cand["fonte"], type(e).__name__))
+                            continue
+                        if re.search(r"captcha|nao sou um robo|verify you are human",
+                                     html, re.I):
+                            etapas31.append("%s:produto_captcha_fora" % cand["fonte"])
+                            continue
+                        achados = [x for x in srv._extrair_anuncios31(
+                            html, url_final, cat, texto) if _ok(x)]
+                        # pagina do produto: preco conferido e da
+                        # propria URL aberta, nao de relacionado.
+                        achados = [x for x in achados
+                                   if x.get("url", "").split("?")[0] == url_final.split("?")[0]] or achados[:1]
+                        for x in achados:
+                            if not x.get("titulo") or x["titulo"].startswith("anuncio "):
+                                x = dict(x, titulo=cand.get("titulo") or x.get("titulo"))
+                            anuncios.append(dict(x, _provedor="codespace_navegador31"))
+                        etapas31.append("%s:produto_anuncio%d" % (cand["fonte"], len(achados)))
             if len(anuncios) < 2:
                 for x in (srv._buscar_rank(texto) or []):
                     if _ok(x):
                         anuncios.append(dict(x, _provedor="codespace_anuncio31"))
                     if len(anuncios) >= 2: break
+            if cat == "aluguel":
+                anuncios = srv._confirmar_anuncios31(anuncios, loc, texto)
+            else:
+                anuncios = [x for x in anuncios if srv._relevante_anuncio31(
+                    x.get("titulo"), x.get("url"), texto, cat)]
+                anuncios.sort(key=lambda x: x.get("_preco") or 9e9)
             vistos, saida = set(), []
             for x in anuncios:
                 if x.get("url") in vistos: continue
@@ -362,6 +417,7 @@ def _executar_ferramenta_no_computador(dados):
                     "_preco": x.get("_preco"), "_preco_conferido": True})
             return {"status": "ok" if saida else "sem_anuncio",
                     "executor": "codespace", "anuncios": saida[:6],
+                    "etapas": ";".join(etapas31)[:500],
                     "resumo": srv._anuncios_linhas31(saida)[:3500]}
     except Exception as e:
         return {"status": "erro",
