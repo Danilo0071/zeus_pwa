@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270102-112753-08C1",
+  "criado_em": "2027-01-02T11:27:53-03:00",
+  "criado_ts": 1798900073.216448,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada QNTUSDT #5 1798900073",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, QNTUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 114.73 vol 1.57x funding -0.0028% RRliq 2.53x (vaga trocada de FARTCOINUSDT)",
+  "dados": {
+    "simbolo": "QNTUSDT",
+    "lado": "SELL",
+    "preco_entrada": 114.73,
+    "qtd": 2.5,
+    "margem_usdt": 143.4125,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 1.2,
+    "tp_pct": 3.4,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 114.73 vol 1.57x funding -0.0028% RRliq 2.53x (vaga trocada de FARTCOINUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798900073,
+    "seq": 5
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
