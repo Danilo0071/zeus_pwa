@@ -7414,7 +7414,8 @@ def _diag_linguistica_rust():
 _ROTA_TRACE=[]
 _FILA_DIAG20 = {}  # bloco20: ultima execucao fila (sem device_id cru)
 _PENDENTE_PERSIST23 = {"ok": None, "erro": None, "arquivo": None,
-                       "pendentes": 0, "com_uris": 0}  # bloco23
+                       "pendentes": 0, "com_uris": 0,
+                       "sessao_r2": None, "lista_salva": False}  # b23/24
 def _trace_rota(etapa, decisao, texto=""):
     # bloco12: trace de decisao (ordem real das rotas) sem texto
     # cru: etapa+decisao+chars, ultimas 24, exposto no /prova.
@@ -8505,6 +8506,8 @@ def _rota_iris_v163(t, contexto=None, spotify_comando=None):
                 _ex21 = _executar_fila20(spotify_comando,
                                          validacao["uris"], resolucao)
                 if (_ex21 or {}).get("tocou"):
+                    _fila24_guardar_executada(sessao, validacao, t,
+                                              plano, resolucao)
                     _resp21 = iris160.resposta_execucao_v162(
                         validacao, True, (_ex21 or {}).get("artista"))
                     return {"resposta": _resp21, "tocou": True,
@@ -8677,6 +8680,63 @@ def _chave_pendente_v162(contexto=None):
     return str(ctx.get("dono") or ctx.get("sessao") or "padrao")
 
 
+_SESSAO24_CHAVE = "memoria/sessao_danilo.json"
+_SESSAO24_CACHE = {"em": 0.0, "dados": None}
+
+def _sessao24_ler(forcar=False):
+    # bloco24 melhoria (internet): estado de sessao fora do
+    # processo (store externo R2) + write-ahead incremental:
+    # restart/sessao fresca nao apaga fila nem lista
+    # (zylos.ai/research/2026-07-22-crash-safe-incremental-
+    # persistence-realtime-agent-sessions/). Cache 60s.
+    agora = time.time()
+    if not forcar and agora - _SESSAO24_CACHE["em"] < 60:
+        return _SESSAO24_CACHE["dados"]
+    dados = None
+    try:
+        fn = globals().get("_memoria_ler")
+        if fn is not None:
+            dados = fn(_SESSAO24_CHAVE)
+    except Exception:
+        dados = None
+    if isinstance(dados, dict):
+        _SESSAO24_CACHE.update(em=agora, dados=dados)
+        _PENDENTE_PERSIST23["sessao_r2"] = True
+        _PENDENTE_PERSIST23["lista_salva"] = bool(dados.get("lista_texto"))
+    return dados if isinstance(dados, dict) else None
+
+def _sessao24_salvar(**campos):
+    # write-through: cada mutacao da sessao grava na hora no
+    # store externo, nao so no fim/na memoria do processo.
+    try:
+        dados = dict(_sessao24_ler() or {})
+        dados.update({k: v for k, v in campos.items() if v})
+        dados["atualizado_em"] = time.time()
+        fn = globals().get("_memoria_salvar")
+        ok = bool(fn(_SESSAO24_CHAVE, dados)) if fn else False
+        _SESSAO24_CACHE.update(em=time.time(), dados=dados)
+        _PENDENTE_PERSIST23["sessao_r2"] = ok
+        _PENDENTE_PERSIST23["lista_salva"] = bool(dados.get("lista_texto"))
+        return ok
+    except Exception:
+        _PENDENTE_PERSIST23["sessao_r2"] = False
+        return False
+
+def _fila24_guardar_executada(chave, validacao, texto, plano=None,
+                              resolucao=None):
+    # bloco24: fila que TOCOU tambem persiste (antes: sucesso
+    # nunca guardava e "toca" apagava a pendente -> restart/
+    # sessao fresca sem pendente, sem historico p/ reconstruir).
+    pend = {"validacao": validacao,
+            "uris": (validacao or {}).get("uris") or [],
+            "texto": texto, "plano": plano or {},
+            "resolucao": resolucao if isinstance(resolucao, dict) else {},
+            "tocou": True, "atualizado_em": time.time()}
+    _pendente_v162_guardar(chave, pend)
+    _sessao24_salvar(fila=pend)
+    return pend
+
+
 def _pendente_v162_arquivo():
     # bloco23: pendente em /tmp morria no restart/sync da
     # publicacao: dono Rust lembrava a fila pelo historico
@@ -8771,6 +8831,11 @@ def _pendente_v162_carregar():
     # bloco23: sempre merge disco+legado (antes: memoria nao
     # vazia impedia carregar e guardar sobrescrevia o arquivo
     # so com a memoria, apagando pendente de outra chave).
+    _fn24 = globals().get("_sessao24_ler")
+    _r2_24 = _fn24() if _fn24 else None
+    if _r2_24 and isinstance(_r2_24.get("fila"), dict):
+        _pendente_merge23(_SPOTIFY_FILA_PENDENTE_V162,
+                          {"danilo": _r2_24["fila"]})
     for arquivo in (_pendente_v162_arquivo(),
                     _pendente_v162_legado()):
         try:
@@ -8796,7 +8861,12 @@ def _pendente_v162_guardar(chave, pendente):
     if _SPOTIFY_FILA_PENDENTE_V162.get(chave) is not pendente and \
             not (pendente.get("uris") or []):
         pass  # preservada a executavel existente
-    return _pendente_v162_salvar()
+    ok = _pendente_v162_salvar()
+    _vencedora = _SPOTIFY_FILA_PENDENTE_V162.get(chave) or pendente
+    if _vencedora.get("texto") or _vencedora.get("uris"):
+        _fn24 = globals().get("_sessao24_salvar")
+        if _fn24: _fn24(fila=_vencedora)  # bloco24 write-through
+    return ok
 
 
 def _pendente_v162_obter(chave):
@@ -8945,11 +9015,13 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                 spotify_comando, pendente["uris"],
                 pendente.get("resolucao"))
         if (execucao or {}).get("tocou"):
-            for _k in [k for k, v in
-                       _SPOTIFY_FILA_PENDENTE_V162.items()
-                       if v is pendente]:
-                _SPOTIFY_FILA_PENDENTE_V162.pop(_k, None)
-            _pendente_v162_salvar()
+            # bloco24: executada persiste p/ sessao fresca
+            # repetir ("toca"/"e a fila?"), nao apaga.
+            _fila24_guardar_executada(
+                sessao, pendente.get("validacao") or
+                {"uris": pendente.get("uris") or []},
+                pendente.get("texto") or t, pendente.get("plano"),
+                pendente.get("resolucao"))
         resp = iris160.resposta_execucao_v162(
             pendente["validacao"], bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -9049,6 +9121,8 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             _ex17 = _executar_fila20(spotify_comando,
                                      validacao["uris"], resolucao)
             if (_ex17 or {}).get("tocou"):
+                _fila24_guardar_executada(sessao, validacao, t,
+                                          plano, resolucao)
                 _resp17 = iris160.resposta_execucao_v162(
                     validacao, True, (_ex17 or {}).get("artista"))
                 return {"resposta": _resp17, "acao": "spotify_fila_v162", "tocou": True,
@@ -9164,6 +9238,9 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                 "validacao": validacao, "uris": validacao["uris"],
                 "texto": t, "plano": plano,
                 "resolucao": resolucao if isinstance(resolucao, dict) else {}})
+        else:
+            _fila24_guardar_executada(sessao, validacao, t,
+                                      plano, resolucao)
         resp = iris160.resposta_execucao_v162(
             validacao, bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
@@ -9661,6 +9738,25 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
     n = _sem_acento(t)
     ctx = contexto if isinstance(contexto, dict) else {}
     dono = _chave_pendente_v162(ctx)
+    # bloco24: sessao fresca (sem historico) restaura fila E
+    # lista salvas como falas separadas do Danilo; sem isso
+    # "e a fila?"/"e a lista?" trocavam de dono no fluxo normal.
+    if not (ctx.get("ultimas") or ctx.get("historico")) and re.search(
+            r"\b(fila|lista|toca|falta|faltantes|pendencias|tarefas)\b", n):
+        _s24 = _sessao24_ler() or {}
+        _falas24 = []
+        if (_s24.get("fila") or {}).get("texto"):
+            _falas24.append({"de": "danilo",
+                             "texto": _s24["fila"]["texto"]})
+        if _s24.get("lista_texto"):
+            _falas24.append({"de": "danilo",
+                             "texto": _s24["lista_texto"]})
+        if _falas24:
+            ctx = dict(ctx); ctx["ultimas"] = _falas24
+            contexto = ctx
+    if re.search(r"\b(lista|tarefas)\b\s*[:\-]", n) and \
+            not re.search(r"\b(o que falta|e a lista|e a fila)\b", n):
+        _sessao24_salvar(lista_texto=t)  # criacao persiste na hora
     # Bloco 3 Rust: dono deterministico tipado (TV quebrada x
     # Spotify, lista faltantes sem contaminar a pergunta, fila
     # repetida idempotente). Bloco 4: lista/memoria estruturada
