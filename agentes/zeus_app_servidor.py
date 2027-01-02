@@ -4363,7 +4363,8 @@ def _diag31_texto():
                 "executor=%s erros={} etapas=sem_registro_neste_host\n" % _executor31()
                 + (globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
                 + "\n" + (globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
-                + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host"))
+                + "\n" + (globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
+                + "\n" + (globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host"))
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4397,6 +4398,7 @@ def _diag31_texto():
     linhas.append(globals()["_not38_diag_linha"]() if "_not38_diag_linha" in globals() else "- noticia38: tema=None fonte=None n=None erros={} etapas=sem_registro_neste_host")
     linhas.append(globals()["_conv39_diag_linha"]() if "_conv39_diag_linha" in globals() else "- conversao39: de=None para=None fonte=None etapas=sem_registro_neste_host")
     linhas.append(globals()["_dat40_diag_linha"]() if "_dat40_diag_linha" in globals() else "- datas40: tipo=None fonte=None etapas=sem_registro_neste_host")
+    linhas.append(globals()["_fer41_diag_linha"]() if "_fer41_diag_linha" in globals() else "- feriados41: tipo=None ano=None fonte=None etapas=sem_registro_neste_host")
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -7392,6 +7394,165 @@ def _datas40(texto,contexto=None,agora=None):
     return None
 
 
+# bloco41 feriados nacionais Brasil: Portaria MGI 10.334/2026
+# (DOU, calendario oficial 2027) https://www.in.gov.br/web/dou/-/portaria-mgi-n-10.334-de-28-de-dezembro-de-2026-753080987
+# e gov.br/gestao calendario 2027; fixos Lei 662/1949 (redacao
+# 10.607/2002), 12/10 Lei 6.802/1980, 20/11 Lei 14.759/2023,
+# Paixao de Cristo movel (Pascua-2, computus gregoriano).
+# Carnaval/Cinzas/Corpus Christi = ponto facultativo federal,
+# nunca feriado nacional. Municipal/estadual fora (honesto).
+_FER41_DIAG={}
+_FER41_FIXOS=((1,1,"Confraternizacao Universal"),(4,21,"Tiradentes"),
+ (5,1,"Dia Mundial do Trabalho"),(9,7,"Independencia do Brasil"),
+ (10,12,"Nossa Senhora Aparecida"),(11,2,"Finados"),
+ (11,15,"Proclamacao da Republica"),
+ (11,20,"Dia Nacional de Zumbi e da Consciencia Negra"),
+ (12,25,"Natal"))
+_FER41_NOMES=(("confraternizacao universal","ano novo"),("tiradentes",),
+ ("dia do trabalho","dia mundial do trabalho","primeiro de maio"),
+ ("independencia",),("aparecida","nossa senhora aparecida"),
+ ("finados",),("proclamacao da republica",),
+ ("consciencia negra","zumbi"),("natal",))
+def _fer41_estado_path():
+    return os.getenv("ZEUS_FERIADOS41_ESTADO","/tmp/zeus_feriados41_estado.json")
+def _fer41_estado_ler():
+    try:
+        with open(_fer41_estado_path(),encoding="utf-8") as _f: d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception: return {}
+def _fer41_diag_linha():
+    mem=dict(globals().get("_FER41_DIAG") or {})
+    arq=dict(_fer41_estado_ler().get("diag") or {})
+    d=arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+    return "- feriados41: tipo=%s ano=%s fonte=%s etapas=%s" % (
+        d.get("tipo"),d.get("ano"),d.get("fonte"),
+        d.get("etapas") or "sem_registro_neste_host")
+def _diag41_update(**kw):
+    try:
+        kw["ts"]=time.time(); _FER41_DIAG.clear(); _FER41_DIAG.update(kw)
+        d=_fer41_estado_ler(); d["diag"]=dict(_FER41_DIAG)
+        p=_fer41_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f: json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception: pass
+def _pascoa41(ano):
+    # computus gregoriano anonimo (Meeus/Jones/Butcher)
+    a=ano%19; b,c=divmod(ano,100); d,e=divmod(b,4)
+    f=(b+8)//25; g=(b-f+1)//3
+    h=(19*a+b-d-g+15)%30; i,k=divmod(c,4)
+    l=(32+2*e+2*i-h-k)%7; m=(a+11*h+22*l)//451
+    mes=(h+l-7*m+114)//31; dia=((h+l-7*m+114)%31)+1
+    import datetime as _dt41; return _dt41.date(ano,mes,dia)
+def _feriados41_ano(ano):
+    import datetime as _dt41
+    pas=_pascoa41(ano)
+    nac=sorted([(_dt41.date(ano,mes,dia),nome,"feriado nacional")
+                for mes,dia,nome in _FER41_FIXOS]
+               +[(pas-_dt41.timedelta(days=2),"Paixao de Cristo (Sexta-feira Santa)","feriado nacional")])
+    fac=[(pas-_dt41.timedelta(days=48),"Carnaval (segunda-feira)","ponto facultativo federal"),
+         (pas-_dt41.timedelta(days=47),"Carnaval (terca-feira)","ponto facultativo federal"),
+         (pas-_dt41.timedelta(days=46),"Quarta-feira de Cinzas (ate as 14h)","ponto facultativo federal"),
+         (pas+_dt41.timedelta(days=60),"Corpus Christi","ponto facultativo federal"),
+         (_dt41.date(ano,12,24),"Vespera de Natal (apos as 13h)","ponto facultativo federal"),
+         (_dt41.date(ano,12,31),"Vespera de Ano Novo (apos as 13h)","ponto facultativo federal")]
+    return nac,sorted(fac)
+def _conceitual_feriados41(texto,contexto=None):
+    n=_sem_acento(texto or "")
+    if not re.search(r"\b(o que e|o que significa|significado de|diferenca entre|qual a diferenca)\b[^.?!]*\b(ponto facultativo|feriado)\b",n):
+        return None
+    return {"resposta":("Feriado nacional e criado por lei federal e vale no "
+      "Brasil inteiro, Danilo: em regra nao se trabalha, salvo servico "
+      "essencial. Ponto facultativo e ato do governo para os orgaos "
+      "dele: Carnaval e Corpus Christi, por exemplo, sao ponto "
+      "facultativo federal, nao feriado nacional, e empresa privada "
+      "nao e obrigada a dar folga so por isso (pode haver feriado "
+      "estadual ou municipal na cidade)."),
+      "acao":"conceitual_feriados41","fonte":"interna","aprendeu":False}
+def _feriados41(texto,contexto=None,agora=None):
+    n=_sem_acento(texto or "")
+    if re.search(r"\b(fotossintese|cotacao|dolar|ouro|saldo|trade|preco|comprar|aluguel|noticia|clima|vai chover|chance de chuva|vencimento|boleto|fatura|aniversario)\b",n):
+        return None
+    if _conceitual_feriados41(texto,contexto): return None
+    if not re.search(r"\b(feriado|feriados|ponto facultativo|carnaval|corpus christi|sexta-feira santa|sexta feira santa|paixao de cristo|tiradentes|finados|consciencia negra|natal|independencia do brasil|proclamacao da republica|confraternizacao universal|nossa senhora aparecida|dia do trabalho)\b",n):
+        return None
+    agora=agora or _agora_sp(); hoje=agora.date()
+    m=re.search(r"\b(20\d{2})\b",n); ano=int(m.group(1)) if m else hoje.year
+    def _resp(resp,tipo):
+        _diag41_update(tipo=tipo,ano=ano,fonte="portaria_mgi_10334_2026",
+                       etapas="fixos_lei662_paixao_computus_facultativo_rotulado")
+        return {"resposta":resp,"acao":"feriados41",
+                "fonte":"portaria_mgi_10334_2026","aprendeu":False,
+                "dados":{"tipo":tipo,"ano":ano}}
+    if ano<2024:
+        return _resp("Minha lista nacional conferida vale de 2024 em diante, "
+          "Danilo (o 20 de novembro virou feriado nacional pela Lei "
+          "14.759/2023). Me pede um ano de 2024 pra frente que eu listo "
+          "sem inventar.","ano_fora")
+    nac,fac=_feriados41_ano(ano)
+    fonte=("Fonte: calendario oficial federal (Portaria MGI "
+           "10.334/2026 para 2027; leis 662/1949, 6.802/1980 e "
+           "14.759/2023). Feriado estadual/municipal pode somar na cidade.")
+    # quando cai X / carnaval e feriado?
+    alvo=None
+    for (mes,dia,nome),apelidos in zip(_FER41_FIXOS,_FER41_NOMES):
+        if any(a in n for a in apelidos):
+            import datetime as _dt41; alvo=(_dt41.date(ano,mes,dia),nome,"feriado nacional"); break
+    if alvo is None:
+        for d,nome,tipo in nac+fac:
+            chave=_sem_acento(nome).split(" (")[0]
+            if (chave in n and not (chave.startswith("carnaval") and "segunda" not in n and "terca" not in n and "(segunda" in _sem_acento(nome))) or (chave.startswith("carnaval") and "carnaval" in n and "(terca" in _sem_acento(nome) and "segunda" not in n) \
+               or (chave.startswith("paixao") and re.search(r"paixao de cristo|sexta[ -]feira santa",n)):
+                alvo=(d,nome,tipo); break
+    if alvo and re.search(r"\b(quando|que dia|cai|data|e feriado|eh feriado|feriado|ponto facultativo|quantos dias faltam)\b",n) \
+       and not re.search(r"\b(quais|lista|todos|proximo|proxima)\b",n):
+        d,nome,tipo=alvo; dif=(d-hoje).days
+        extra=""
+        if dif>0: extra=" Faltam %d dias (hoje e %s)."%(dif,_fmt40(hoje))
+        elif dif==0: extra=" E hoje."
+        rot=("feriado nacional" if tipo=="feriado nacional" else
+             "ponto facultativo federal, nao feriado nacional")
+        return _resp("%s em %d cai %s, Danilo: e %s.%s %s"%(
+            nome,ano,_fmt40(d),rot,extra,fonte),"quando")
+    # data explicita / hoje / amanha e feriado?
+    datas=_datas40_extrair(n,hoje)
+    alvo_d=None
+    if re.search(r"\bhoje\b",n): alvo_d=hoje
+    elif re.search(r"\bamanha\b",n):
+        import datetime as _dt41; alvo_d=hoje+_dt41.timedelta(days=1)
+    elif datas and datas[0] is not None: alvo_d=datas[0]
+    if alvo_d is not None and re.search(r"\bferiado\b",n):
+        nac2,fac2=_feriados41_ano(alvo_d.year)
+        for d,nome,tipo in nac2:
+            if d==alvo_d:
+                return _resp("Sim, Danilo: %s e feriado nacional (%s). %s"%(
+                    _fmt40(alvo_d),nome,fonte),"eh_feriado")
+        for d,nome,tipo in fac2:
+            if d==alvo_d:
+                return _resp("%s nao e feriado nacional, Danilo: e %s (%s). %s"%(
+                    _fmt40(alvo_d),tipo,nome,fonte),"facultativo")
+        return _resp("Nao, Danilo: %s nao e feriado nacional nem ponto "
+          "facultativo federal. Pode existir feriado estadual ou "
+          "municipal na cidade, que eu nao afirmo sem a lei local. %s"%(
+          _fmt40(alvo_d),fonte),"nao_feriado")
+    if re.search(r"\b(proximo|proxima)\b[^.?!]*\bferiado\b|\bferiado\b[^.?!]*\b(proximo|proxima)\b",n):
+        futuros=[(d,nome) for d,nome,_ in nac if d>=hoje]
+        if not futuros:
+            nac,fac=_feriados41_ano(hoje.year+1); ano=hoje.year+1
+            futuros=[(d,nome) for d,nome,_ in nac if d>=hoje]
+        d,nome=futuros[0]
+        return _resp("O proximo feriado nacional e %s, Danilo: %s "
+          "(faltam %d dias; hoje e %s). %s"%(nome,_fmt40(d),
+          (d-hoje).days,_fmt40(hoje),fonte),"proximo")
+    if re.search(r"\b(quais|lista|todos|calendario)\b[^.?!]*\bferiados?\b|\bferiados?\b[^.?!]*\b(de|em|do ano)\b",n) or n.strip(" ?.!") in ("feriados","feriado"):
+        linhas=["Feriados nacionais de %d, Danilo (10):"%ano]
+        linhas+=["- %s: %s"%(_fmt40(d),nome) for d,nome,_ in nac]
+        linhas.append("Ponto facultativo federal (nao e feriado nacional): "
+          +"; ".join("%s %s"%(_fmt40(d),nome) for d,nome,_ in fac)+".")
+        linhas.append(fonte)
+        return _resp("\n".join(linhas),"lista")
+    return None
+
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -7426,6 +7587,12 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _func34_v108=_funcionamento34(t, contexto)  # correcao2 antes relogio/calculadora
     if _func34_v108 is not None:
         return _func34_v108
+    _conc41v=_conceitual_feriados41(t, contexto)  # bloco41 conceitual antes feriados
+    if _conc41v is not None:
+        return _conc41v
+    _fer41v=_feriados41(t, contexto)  # bloco41 feriados antes datas/externo
+    if _fer41v is not None:
+        _fer41v=dict(_fer41v); _fer41v["interpretacao"]={"intencao":"feriados","fonte_entendimento":"feriados41_antes_externo"}; return _fer41v
     _conc40v=_conceitual_datas40(t, contexto)  # bloco40 conceitual antes datas
     if _conc40v is not None:
         return _conc40v
@@ -9486,7 +9653,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta", "diag": _dat40_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -12817,6 +12984,12 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _func34=_funcionamento34(t, contexto)  # correcao2 funcionamento antes relogio
     if _func34 is not None:
         return _func34
+    _conc41=_conceitual_feriados41(t, contexto)  # bloco41 conceitual antes feriados
+    if _conc41 is not None:
+        return _conc41
+    _fer41=_feriados41(t, contexto)  # bloco41 feriados nacionais rota viva
+    if _fer41 is not None:
+        return _fer41
     _conc40=_conceitual_datas40(t, contexto)  # bloco40 conceitual antes datas/relogio
     if _conc40 is not None:
         return _conc40
