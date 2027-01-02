@@ -102,14 +102,11 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
                    else { sequencia_segmentos(pendente_texto) };
         let resp = format!(
-            "Sua fila segue guardada nessa ordem, Danilo: {}. Nenhum \
-             aparelho do Spotify esta ativo agora; liga o Spotify na \
-             TV ou no celular e me fala 'toca' que executo essa mesma \
-             ordem.", segs.join(" -> "));
+            "Sua fila segue guardada nessa ordem, Danilo: {}. Me \
+             fala 'toca' que executo essa mesma ordem.", segs.join(" -> "));
         return Some(saida("fila_estado", &resp,
             "spotify_fila_pendente_v162", false, &segs,
-            "Sua fila segue guardada, Danilo. Liga o Spotify e me fala \
-             toca que executo."));
+            &resp)); // bloco17 voz=texto, sem afirmar aparelho
     }
 
     // 3) Faltantes (bloco 4, lista.rs): fonte e o historico, nunca
@@ -150,14 +147,12 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
         if mesma {
             let resp = format!(
                 "Essa fila ja esta guardada nessa ordem, Danilo: {}. \
-                 Nao dupliquei nem troquei nada. Nenhum aparelho do \
-                 Spotify esta ativo agora; liga o Spotify na TV ou no \
-                 celular e me fala 'toca' que executo essa mesma ordem.",
+                 Nao dupliquei nem troquei nada. Me fala 'toca' que \
+                 executo essa mesma ordem.",
                 segs.join(" -> "));
             return Some(saida("fila_repetida", &resp,
                 "spotify_fila_pendente_v162", false, &segs,
-                "Essa fila ja esta guardada nessa ordem, Danilo. Liga o \
-                 Spotify e me fala toca que executo."));
+                &resp)); // bloco17 voz=texto
         }
         let resp = format!(
             "Fila guardada, Danilo: {}.\nNenhum aparelho do Spotify \

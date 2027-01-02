@@ -46,7 +46,11 @@ pub fn buscar_ficha(pedido:&J)->String{
    if !obrig.is_subset(&alvo.union(&ent_pedido).cloned().collect()){continue}
    // bloco16: vocativo e contexto do sintoma nao sao entidade
    // nova (internet com roteador no nucleo; zeus/danilo sempre).
-   if ent_pedido.iter().any(|e|!obrig.contains(e)&&!core.contains(e)
+   // bloco17 frame: nucleo roteador+cai/reinicia decide; contexto
+   // citado (celular/tv/noticia) nao barra a canonica.
+   let frame17=core.contains("roteador")&&(core.contains("cai")||core.contains("reinicia"))
+     &&alvo.contains("roteador")&&(alvo.contains("cai")||alvo.contains("reinicia"));
+   if !frame17&&ent_pedido.iter().any(|e|!obrig.contains(e)&&!core.contains(e)
      &&e!="zeus"&&e!="danilo"
      &&!(e=="internet"&&core.contains("roteador"))){continue}
    let nums_ficha:HashSet<String>=arr_str(f.get("numeros")).into_iter().collect();
@@ -99,7 +103,7 @@ mod tests{
   assert_eq!(buscar_ficha(&p2),"null");
  }
  #[test] fn sintoma_longo_vocativo_internet(){
-  let p=parse(r#"{"texto":"Zeus, a internet cai toda noite e o roteador reinicia sozinho, vi uma noticia comparando aparelhos, o que confiro primeiro?","entidades":["internet","roteador","zeus"],"numeros":[],"agora":100,"fichas":[{"id":"canonica-roteador-cai-reinicia","conceitos":["cai","reinicia","roteador"],"entidades":["roteador"],"exemplos":[],"parafrases":[],"status":"ativa","confianca":1,"expira_em":9999999999,"tipo":"procedimento_conceitual","numeros":[]}]}"#).unwrap();
+  let p=parse(r#"{"texto":"Zeus, a internet cai toda noite e o roteador reinicia sozinho, vi uma noticia comparando aparelhos, o que confiro primeiro?","entidades":["internet","roteador","zeus","celular","televisao"],"numeros":[],"agora":100,"fichas":[{"id":"canonica-roteador-cai-reinicia","conceitos":["cai","reinicia","roteador"],"entidades":["roteador"],"exemplos":[],"parafrases":[],"status":"ativa","confianca":1,"expira_em":9999999999,"tipo":"procedimento_conceitual","numeros":[]}]}"#).unwrap();
   let r=buscar_ficha(&p); assert!(r.contains("canonica-roteador"),"{}",r);
  }
 }
