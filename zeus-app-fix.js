@@ -2236,7 +2236,8 @@
     var _ehPorcentagem42=/\b(desconto|aumento|juros|por cento)\b|%/.test(nRoteia); /* bloco42 repetir porcentagem/juros vai ao servidor, nunca dedup cliente */
     var _ehFeriados41=/\b(feriado|feriados|ponto facultativo|carnaval|corpus christi|sexta-feira santa|paixao de cristo|tiradentes|finados|consciencia negra)\b/.test(nRoteia); /* bloco41 repetir feriados vai ao servidor, nunca dedup cliente */
     var _ehDatas40=/\b(quantos dias (faltam|falta)|que dia (da semana )?(cai|e)|cai (em )?que dia|quantos anos|ano bissexto)\b/.test(nRoteia)||/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/.test(nRoteia); /* bloco40 repetir datas vai ao servidor, nunca dedup cliente */
-    var _ehComandoRep=_ehPorcentagem42||_ehFeriados41||_ehDatas40||_ehConversao39||_ehNoticia38||_ehLocal37||_ehCot36||_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
+    var _ehFinanciamento43=/\b(financiar|financiamento|parcela|prestacao|tabela price|sac)\b/.test(nRoteia); /* bloco43 repetir financiamento vai ao servidor, nunca dedup cliente */
+    var _ehComandoRep=_ehFinanciamento43||_ehPorcentagem42||_ehFeriados41||_ehDatas40||_ehConversao39||_ehNoticia38||_ehLocal37||_ehCot36||_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
     var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(!ehCod141&&repetida&&calc===null){
@@ -3280,7 +3281,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=202; /* bloco34 correcao: quebra cache cliente velho (barra v=188 bloco35 correcao calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
+  var ZEUS_FIX_VERSAO=203; /* bloco34 correcao: quebra cache cliente velho (barra v=188 bloco35 correcao calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
