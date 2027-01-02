@@ -1,0 +1,33 @@
+{
+  "job_id": "PT-20270102-101958-BB4C",
+  "criado_em": "2027-01-02T10:19:58-03:00",
+  "criado_ts": 1798895998.1174986,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade entrada STRKUSDT #4 1798895998",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento entrada, STRKUSDT): Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0736 vol 0.98x funding +0.0022% RRliq 1.98x (vaga trocada de HEMIUSDT)",
+  "dados": {
+    "simbolo": "STRKUSDT",
+    "lado": "SELL",
+    "preco_entrada": 0.0736,
+    "qtd": 2264.8,
+    "margem_usdt": 83.3446,
+    "score": -4,
+    "limiar": null,
+    "stop_pct": 2.12,
+    "tp_pct": 4.5,
+    "motivo": "Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.0736 vol 0.98x funding +0.0022% RRliq 1.98x (vaga trocada de HEMIUSDT)",
+    "stop_tp_origem": "plano_armado",
+    "fechando": false,
+    "margem_max_pct": 5.0,
+    "evento": "entrada",
+    "ts": 1798895998,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
