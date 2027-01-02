@@ -1,0 +1,172 @@
+{
+  "job_id": "PT-20270102-074025-9B75",
+  "criado_em": "2027-01-02T07:40:25-03:00",
+  "criado_ts": 1798886425.250564,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "entrada",
+  "pedido": "entrada FARTCOINUSDT SELL score-4 limiar1",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Você é o Zeus Trader operando com alavancagem controlada na Binance Futures Demo.\nObjetivo: lucro LÍQUIDO consistente (descontando taxas, funding e perdas), sem giro desnecessário.\nO Zeus opera nas duas direções (LONG=BUY e SHORT=SELL). O sinal técnico local avalia SHORT / SELL (score -4 de 4; limiar SELL 1 neste ciclo (base 2, analise_do_grupo); dist. EMA200 +2.74% | 2 cruz./24h | ATR 0.904% | vol x1.77): RSI15m=36.6, ATR15m=0.904%, momentum 2h=-1.84%, tendência 1h=baixa, funding=0.01%.\nPlano: stop 1.81%, alvo 3.62% (RR 1:2), custo total estimado (taxas+funding) ~0.10%.\nConfirme SELL SOMENTE se o contexto abaixo reforça a entrada; caso contrário responda WAIT. Não proponha o lado oposto.\nDados diretos de mercado: Binance FARTCOINUSDT: preço=0.0635000 | var24h=-1.855% | máx24h=0.0741000 | mín24h=0.0634000 | vol24h=20941919425.4 | Mark=0.06345821 | FundingRate=+0.0100%\n📈 Vigia FARTCOIN: spike volume (SHORT) — padrão spike volume; RSI15m 36.9; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-2.69%, 2 cruz./24h); suporte 0.0641 (+-0.12%); resistência 0.0745 (+16.31%). Score técnico -4/4.Leque atual: HYPEUSDT + HEMIUSDT + FARTCOINUSDT (as 2 melhores moedas do mercado, sem âncora fixa; proponha trocar QUALQUER vaga se houver notícia/boato/evento forte que justifique, com motivo).\nLeitura de outros ativos: Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): HEMIUSDT SHORT (-4/4, RSI 41.9, ATR 1.23%) | FARTCOINUSDT SHORT (-4/4, RSI 36.6, ATR 0.904%)\n\nConhecimento acumulado em estudo_trade/: Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.\nHistórico de acertos e erros próprios: Padrões POSITIVOS (repetir): SELL +1.0156 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 115.47 vol 0.97x funding +0.0100% RRliq 2.96x); SELL +1.0977 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 68.199 vol 0.92x funding +0.0050% RRliq 3.38x (vaga trocada de ZECUSDT)); SELL +2.0216 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.471 vol 1.43x funding -0.0036% RRliq 2.27x (vaga trocada de DASHUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))\nPreço atual do FARTCOINUSDT: 0.0635 | Saldo Demo: 4715.10 USDT | Alavancagem máxima: 2x\nResponda APENAS um JSON válido com: {\"acao\": \"SELL\"|\"WAIT\", \"motivo\": \"texto curto em português\", \"vaga\": {\"par\": \"XXXUSDT\", \"motivo\": \"...\"} ou null}",
+  "dados": {
+    "simbolo": "FARTCOINUSDT",
+    "lado": "SELL",
+    "score": -4,
+    "score_ajustado": -4,
+    "componentes": {
+      "ema15m": -1,
+      "ema1h": -1,
+      "rsi": -1,
+      "mom2h": -1
+    },
+    "limiar": 1,
+    "limiar_base": 2,
+    "limiar_motivo": "analise_do_grupo",
+    "limiar_dist_pct": 2.7356,
+    "limiar_cruz_24h": 2,
+    "limiar_atr_pct": 0.904,
+    "limiar_vol_x": 1.77,
+    "rsi": 36.6,
+    "atr_pct": 0.904,
+    "mom_2h_pct": -1.84,
+    "tendencia_1h": "baixa",
+    "funding_pct": 0.01,
+    "ema200_1h": 0.0658,
+    "cruz_ema200": 2,
+    "vol_ratio": 1.77,
+    "stop_pct": 1.808,
+    "tp_alvo_pct": 3.616,
+    "custo_rt_pct": 0.1,
+    "preco": 0.0635,
+    "saldo_usdt": 4715.09622115,
+    "capital_disp": 4565.74923303,
+    "alavancagem_max": 2,
+    "abertas": [
+      {
+        "simbolo": "HYPEUSDT",
+        "qtd": -4.36,
+        "entrada": 67.4411146789,
+        "mark": 67.78192892,
+        "pnl_nr": -1.48595013,
+        "margem": 147.7646050456
+      }
+    ],
+    "leque": [
+      "HYPEUSDT",
+      "HEMIUSDT",
+      "FARTCOINUSDT"
+    ],
+    "leque_info": {
+      "vagas": [
+        {
+          "par": "HYPEUSDT",
+          "motivo": "plano armado pre-aprovado na zona (plano pre-aprovado na zona: preco 67.483 vol 1.53x funding +0.0050% RRliq 3.38x); troca vaga mais fraca FARTCOINUSDT e executa no mesmo ciclo",
+          "decidido_ts": 1798883214,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "HEMIUSDT",
+          "motivo": "HEMI SELL zona0,0020958-0,0021042 stop1,8 tp3,93 margem5",
+          "decidido_ts": 1798882808,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        },
+        {
+          "par": "FARTCOINUSDT",
+          "motivo": "FARTCOIN SELL zona0,064371-0,064629 stop1,46 tp4,5 margem5",
+          "decidido_ts": 1798885603,
+          "decidido_por": "grupo",
+          "travada": false,
+          "travada_em": 0,
+          "motivo_trava": ""
+        }
+      ],
+      "origem": "grupo",
+      "b2_legivel": true,
+      "pares_operaveis": [
+        "HYPEUSDT",
+        "HEMIUSDT",
+        "FARTCOINUSDT"
+      ],
+      "trava": null,
+      "fonte": "R2"
+    },
+    "linha_rank": "",
+    "linha_cruzamento": "",
+    "linha_vigia": "📈 Vigia FARTCOIN: spike volume (SHORT) — padrão spike volume; RSI15m 36.9; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-2.69%, 2 cruz./24h); suporte 0.0641 (+-0.12%); resistência 0.0745 (+16.31%). Score técnico -4/4.",
+    "vigia_opiniao": {
+      "ts": "2027-01-02T07:31:31-03:00",
+      "ts_epoch": 1798885891,
+      "simbolo": "FARTCOINUSDT",
+      "padrao": "spike_volume",
+      "vela": null,
+      "direcao": "SHORT",
+      "timeframes": {
+        "15m": {
+          "rsi": 36.9,
+          "ema9": 0.0646,
+          "ema21": 0.0649,
+          "tendencia": "baixa"
+        },
+        "1h": {
+          "ema9": 0.0654,
+          "ema21": 0.0661,
+          "tendencia": "baixa"
+        },
+        "4h": {
+          "ema9": 0.0661,
+          "ema21": 0.0657,
+          "tendencia": "lateral"
+        }
+      },
+      "score_tecnico": -4,
+      "componentes": {
+        "ema15m": -1,
+        "ema1h": -1,
+        "rsi": -1,
+        "mom2h": -1
+      },
+      "suporte": 0.0641,
+      "resistencia": 0.0745,
+      "dist_suporte_pct": -0.12,
+      "dist_resistencia_pct": 16.31,
+      "ema200_1h": 0.0658,
+      "ema200_dist_pct": -2.69,
+      "cruz_ema200_24h": 2,
+      "regime": "abaixo_ema200",
+      "vol_ratio": 1.73,
+      "funding_pct": 0.005,
+      "spread_pct": 0.0157,
+      "atr_15m_pct": 1.06,
+      "resumo": "padrão spike volume; RSI15m 36.9; 15m baixa / 1h baixa / 4h lateral; EMA200 1h abaixo (-2.69%, 2 cruz./24h); suporte 0.0641 (+-0.12%); resistência 0.0745 (+16.31%).",
+      "resumo_llm": null,
+      "origem": "vigia",
+      "lado": "SELL",
+      "reutilizado": true,
+      "fonte": "analise_decisao"
+    },
+    "linha_sentimento": "",
+    "sent_lev": {
+      "ok": false,
+      "delta": 0,
+      "motivo": "contexto vivo consultivo (0 item(ns))",
+      "detalhes": [],
+      "linha_prompt": ""
+    },
+    "watchlist_txt": "Watchlist (operável: pode abrir/gerir posição, dentro dos limites de posições e margem): HEMIUSDT SHORT (-4/4, RSI 41.9, ATR 1.23%) | FARTCOINUSDT SHORT (-4/4, RSI 36.6, ATR 0.904%)",
+    "estrategia": "Estratégia acumulada: seguir tendência, usar alavancagem de 2x e evitar giro excessivo.",
+    "linha_licoes_par": "",
+    "linha_aprendizado": "",
+    "licoes_txt": "Padrões POSITIVOS (repetir): SELL +1.0156 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 115.47 vol 0.97x funding +0.0100% RRliq 2.96x); SELL +1.0977 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 68.199 vol 0.92x funding +0.0050% RRliq 3.38x (vaga trocada de ZECUSDT)); SELL +2.0216 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 3.471 vol 1.43x funding -0.0036% RRliq 2.27x (vaga trocada de DASHUSDT))\nAlertas NEGATIVOS (como NÃO agir): BUY -3.0769 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 7.595 vol 1.37x funding +0.0100% RRliq 3.35x (vaga trocada de ONDOUSDT)); BUY -3.3019 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 0.1401 vol 0.92x funding -0.0008% RRliq 3.38x (vaga trocada de BTCUSDT)); BUY -3.3580 USDT (Plano armado pre-aprovado: plano pre-aprovado na zona: preco 60.94 vol 1.08x funding +0.0100% RRliq 2.66x (vaga trocada de AVAXUSDT))",
+    "dados_mercado": "Binance FARTCOINUSDT: preço=0.0635000 | var24h=-1.855% | máx24h=0.0741000 | mín24h=0.0634000 | vol24h=20941919425.4 | Mark=0.06345821 | FundingRate=+0.0100%"
+  },
+  "chave_decisao": "entrada:FARTCOINUSDT:SELL:score-4:limiar1",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
