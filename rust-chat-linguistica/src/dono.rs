@@ -78,9 +78,7 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
              sem voce precisar abrir mais nada."
         };
         return Some(saida("tv_spotify", &resp, "spotify_tv_desligada",
-            false, &[],
-            "A TV nao esta ligada no Spotify, Danilo. Liga a TV, abre \
-             o Spotify nela e me fala toca que eu executo."));
+            false, &[], &resp)); // bloco14: falar = resposta completa
     }
 
     // 2b) Ambiguidade real: "aparelho nao liga" sem dizer TV nem
@@ -196,6 +194,9 @@ mod tests {
         let r = dono("a tv esta desligada, o spotify nao toca",
                      None, false, "", true).unwrap();
         assert!(r.contains("\"tipo\":\"tv_spotify\""), "{}", r);
+        // bloco14: voz completa, nao resumo curto
+        assert!(r.contains("abre o Spotify na TV") && r.contains("falar_texto"), "{}", r);
+        assert!(!r.contains("me fala toca que eu executo.\"}"), "{}", r);
     }
     #[test]
     fn lista_faltantes_sem_contaminar_pergunta() {
