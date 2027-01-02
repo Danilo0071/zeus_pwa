@@ -341,8 +341,8 @@ def _executar_ferramenta_no_computador(dados):
                         ("ddg", "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote_plus(consulta))):
                     if candidatos: break
                     try:
-                        page.goto(url_busca, wait_until="domcontentloaded", timeout=10000)
-                        page.wait_for_timeout(1200)
+                        page.goto(url_busca, wait_until="domcontentloaded", timeout=8000)
+                        page.wait_for_timeout(800)
                         html_busca = page.content()
                         if re.search(r"captcha|nao sou um robo|verify you are human", html_busca, re.I):
                             etapas.append(nome_busca + ":captcha_fora"); continue
@@ -369,11 +369,11 @@ def _executar_ferramenta_no_computador(dados):
                         etapas.append("%s:cand%d" % (nome_busca, len(candidatos)))
                     except Exception as e:
                         etapas.append("%s:erro_%s" % (nome_busca, type(e).__name__))
-                for cand in candidatos[:5]:
+                for cand in candidatos[:4]:
                     if len(itens) >= 3: break
                     try:
-                        page.goto(cand["url"], wait_until="domcontentloaded", timeout=10000)
-                        page.wait_for_timeout(800)
+                        page.goto(cand["url"], wait_until="domcontentloaded", timeout=8000)
+                        page.wait_for_timeout(500)
                         html_pag = page.content(); url_final = page.url
                         if re.search(r"captcha|nao sou um robo|verify you are human", html_pag, re.I):
                             etapas.append("pagina_captcha_fora"); continue

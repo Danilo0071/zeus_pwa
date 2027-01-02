@@ -4354,13 +4354,11 @@ def _diag31_texto():
     # so contagens/consultas/erro traduzido, nunca chave nem
     # trecho cru de pagina.
     d=dict(_ANUNCIO31_DIAG or {})
-    _loc=dict(globals().get("_LOC37_DIAG") or {})
+    _loc=(_loc37_diag_ler() if "_loc37_diag_ler" in globals() else dict(globals().get("_LOC37_DIAG") or {}))
     if not d and not _loc:
         return ("Prova da busca, Danilo: nenhuma busca de anuncio "
                 "rodou ainda neste processo. Pede aluguel ou "
                 "roteador e depois manda /prova de novo.")
-    if _loc:
-        pass
     linhas=["Prova da ultima busca de anuncio, Danilo:",
       "- consultas: %s" % ("; ".join(str(q)[:90] for q in (d.get("consultas") or [])) or "nenhuma"),
       "- dominios anuncio: %s" % (", ".join(d.get("dominios_anuncio") or []) or "nenhum"),
@@ -4386,11 +4384,11 @@ def _diag31_texto():
     if g: linhas.append("- gate compra=%s completo=%s faltando=%s" % (
         g.get("compra"), g.get("completo"),
         ",".join(g.get("faltando") or []) or "nada"))
-    _loc=dict(globals().get("_LOC37_DIAG") or {})
+    _loc=(_loc37_diag_ler() if "_loc37_diag_ler" in globals() else dict(globals().get("_LOC37_DIAG") or {}))
     if _loc:
-        linhas.append("- local37: categoria=%s cidade=%s fonte=%s n=%s erros=%s etapas=%s" % (
+        linhas.append("- local37: categoria=%s cidade=%s fonte=%s n=%s executor=%s erros=%s etapas=%s" % (
             _loc.get("categoria"),_loc.get("cidade"),_loc.get("fonte"),
-            _loc.get("n"),_loc.get("erros") or {},_loc.get("etapas") or ""))
+            _loc.get("n"),_loc.get("executor"),_loc.get("erros") or {},_loc.get("etapas") or ""))
     linhas.append("Sem chave, sem segredo e sem texto cru de pagina aqui.")
     return "\n".join(linhas)
 def _comando_prova31(texto):
@@ -6703,6 +6701,41 @@ def _cotacao36(texto,contexto=None,payload_fn=None,agora=None,com_rede=True):
 # sem cidade pede localizacao (ordem Danilo), nao chuta Ipatinga.
 _LOC37_DIAG={}
 _LOC37_CACHE={}
+# correcao2 bloco37: chat e /prova podem cair em processos
+# diferentes (Streamlit x bot-hosting); diag/job/cache so em
+# memoria sumiam no /prova e a repeticao criava job novo atras
+# do velho na fila do daemon. Estado em arquivo atomico
+# (tempfile+os.replace, docs.python.org/3/library/os.html),
+# sem segredo: so categoria/cidade/fonte/contagens/erros/job.
+def _loc37_estado_path():
+    return os.getenv("ZEUS_LOCAL37_ESTADO","/tmp/zeus_local37_estado.json")
+def _loc37_estado_ler():
+    try:
+        with open(_loc37_estado_path(),encoding="utf-8") as _f:
+            d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception:
+        return {}
+def _loc37_estado_gravar(**kw):
+    try:
+        d=_loc37_estado_ler(); d.update(kw); d["ts"]=time.time()
+        p=_loc37_estado_path(); tmp=p+".tmp%d"%os.getpid()
+        with open(tmp,"w",encoding="utf-8") as _f:
+            json.dump(d,_f,ensure_ascii=False)
+        os.replace(tmp,p)
+    except Exception:
+        pass
+def _loc37_diag_ler():
+    mem=dict(globals().get("_LOC37_DIAG") or {})
+    arq=dict(_loc37_estado_ler().get("diag") or {})
+    return arq if float(arq.get("ts") or 0)>=float(mem.get("ts") or 0) else mem
+def _diag37_update(**kw):
+    try:
+        kw["ts"]=time.time()
+        _LOC37_DIAG.clear(); _LOC37_DIAG.update(kw)
+        _loc37_estado_gravar(diag=dict(_LOC37_DIAG))
+    except Exception:
+        pass
 
 def _conceitual_local37(texto,contexto=None):
     # correcao37: conceitual antes local (significado nao e busca)
@@ -6719,33 +6752,51 @@ def _conceitual_local37(texto,contexto=None):
     return None
 _JOB_LOCAL37={}
 def _codespace_local37(texto,cat,cidade,latlon):
-    # correcao37: OSM sem cadastro em Ipatinga (elements=[]) nao e
-    # fonte fora; reserva real = computador do Zeus busca web e
-    # abre a pagina do negocio (nome/telefone/endereco da pagina,
-    # fonte reserva rotulada, nunca inventado).
+    # correcao2 bloco37: despacho igual ao anuncio31 (correcao11):
+    # start403 nao aborta, job persistido reaproveitavel entre
+    # processos, import ponte com fallback, diag sempre gravado.
+    # Executor codespace nunca chama a si mesmo (sem loop).
     if _executor31()=="codespace": return [],"executor_codespace"
+    chave=cat+":"+(cidade or "gps")
     try:
         zc=_importar_v108("zeus_codespace")
-        if zc is None: return [],"modulo_ausente"
-        try: zc.acordar_codespace_diag()
-        except Exception: pass
-        chave=cat+":"+(cidade or "gps")
-        job=_JOB_LOCAL37.get(chave)
+        if zc is None or not hasattr(zc,"pedir_ferramenta_computador"):
+            return [],"modulo_ausente"
+        _diag_start={}
+        try:
+            _diag_start=(zc.acordar_codespace_diag()
+                         if hasattr(zc,"acordar_codespace_diag") else
+                         {"ok":bool(zc.acordar_codespace())})
+        except Exception: _diag_start={"ok":False,"erro":"start_excecao"}
+        job=str(_JOB_LOCAL37.get(chave) or
+                (_loc37_estado_ler().get("jobs") or {}).get(chave) or "")
         if not job:
             r=zc.pedir_ferramenta_computador(texto,"local37",
                 {"texto_local37":texto,"categoria37":cat,"cidade37":cidade,
                  "latlon37":list(latlon) if latlon else None},origem="app") or {}
             job=str(r.get("job_id") or "")
-            if not job: return [],"sem_job"
+            if not job:
+                return [],"sem_job_start%s"%(_diag_start.get("start_status") or _diag_start.get("get_status") or 0)
             _JOB_LOCAL37[chave]=job
-        from agentes.zeus_ponte_muse import adaptador_github as _ag
-        gh=_ag(); fim=time.monotonic()+45
+            _jobs=dict(_loc37_estado_ler().get("jobs") or {}); _jobs[chave]=job
+            _loc37_estado_gravar(jobs=_jobs)
+        try:
+            from agentes.zeus_ponte_muse import adaptador_github as _ag
+        except Exception:
+            from zeus_ponte_muse import adaptador_github as _ag
+        gh=_ag()
+        if not gh: return [],"sem_adaptador"
+        try: espera=float(os.getenv("ZEUS_LOCAL37_ESPERA_S","50") or 50)
+        except Exception: espera=50.0
+        fim=time.monotonic()+max(5.0,min(55.0,espera))
         while True:
-            lr=(gh.ler_texto("ponte_muse/resultados/"+job+".json") or {}) if gh else {}
+            lr=gh.ler_texto("ponte_muse/resultados/"+job+".json") or {}
             if lr.get("ok"):
                 d=json.loads(lr.get("texto") or lr.get("conteudo") or "{}")
                 res=d.get("resultado") or d
                 _JOB_LOCAL37.pop(chave,None)
+                _jobs=dict(_loc37_estado_ler().get("jobs") or {}); _jobs.pop(chave,None)
+                _loc37_estado_gravar(jobs=_jobs)
                 return (res.get("itens37") or []),str(res.get("etapas") or res.get("status") or "")[:300]
             if time.monotonic()>=fim: return [],"job_pendente_reaproveitavel"
             time.sleep(1.0)
@@ -6780,7 +6831,7 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
         from urllib.parse import quote as _q37
         latlon=coords
         if not latlon:
-            geo=_http_get_json("https://geocoding-api.open-meteo.com/v1/search?name="+_q37(cidade)+"&count=1&language=pt&format=json",timeout=6)
+            geo=_http_get_json("https://geocoding-api.open-meteo.com/v1/search?name="+_q37(cidade)+"&count=1&language=pt&format=json",timeout=5)
             res=(geo.get("results") or [None])[0]
             if not res: return {"_erros":{"geocode":"sem_resultado"}}
             latlon=(float(res["latitude"]),float(res["longitude"]))
@@ -6793,7 +6844,7 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
         erros={}
         for nome,host in (("overpass","https://overpass-api.de/api/interpreter"),("overpass_kumi","https://overpass.kumi.systems/api/interpreter")):
             try:
-                d=_http_get_json(host+"?data="+_q37(q),timeout=18)
+                d=_http_get_json(host+"?data="+_q37(q),timeout=10)
                 if isinstance(d,dict) and "elements" in d:
                     d["_fonte"]=nome; d["_latlon"]=[lat,lon]; d["_erros"]=erros; return d
                 erros[nome]="sem_elements"
@@ -6828,13 +6879,14 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
             "url":"https://www.openstreetmap.org/%s/%s"%(el.get("type") or "node",el.get("id"))})
     itens.sort(key=lambda x:(x["dist_km"] is None,x["dist_km"] or 999))
     itens=itens[:5]
-    try:
-        _LOC37_DIAG.clear(); _LOC37_DIAG.update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade)
-    except Exception: pass
+    _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,executor=_executor31(),etapas="osm")
     if not itens:
         try:
             import time as _t37
             ts,txt,inf=_LOC37_CACHE.get(cat+":"+(cidade or "gps"),(0,"",{}))
+            if not txt:
+                _c37=(_loc37_estado_ler().get("cache") or {}).get(cat+":"+(cidade or "gps")) or []
+                if len(_c37)==3: ts,txt,inf=_c37
             idade=int(_t37.time()-ts)
             if txt and idade<=1800:
                 return {"resposta":txt+" (cache de %ds, fonte nao respondeu agora)"%idade,
@@ -6865,8 +6917,7 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
         if itens:
             dados["_fonte"]="reserva_web_computador"
             itens.sort(key=lambda x:(x["dist_km"] is None,x["dist_km"] or 999)); itens=itens[:5]
-            try: _LOC37_DIAG.clear(); _LOC37_DIAG.update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,etapas=_et37)
-            except Exception: pass
+        _diag37_update(erros=dados.get("_erros") or {},fonte=dados.get("_fonte"),n=len(itens),categoria=cat,cidade=cidade,executor="codespace",etapas=_et37)
     if not itens:
         return {"resposta":("Nao confirmei %s em %s agora, Danilo: a fonte nao respondeu ou nao tem cadastro ali, e nao vou inventar nome nem telefone. Quer que eu tente de novo?"%(cat,cidade_nome)),
             "acao":"local37_sem_fonte","fonte":"local37","aprendeu":False,"final":True,
@@ -6884,6 +6935,9 @@ def _local37(texto,contexto=None,payload_fn=None,com_rede=True):
     info={"categoria":cat,"cidade":cidade,"itens":itens,"fonte":dados.get("_fonte") or "OpenStreetMap/Overpass"}
     try:
         import time as _t37; _LOC37_CACHE[cat+":"+(cidade or "gps")]=(_t37.time(),resp,dict(info))
+        _cache37=dict(_loc37_estado_ler().get("cache") or {})
+        _cache37[cat+":"+(cidade or "gps")]=[_t37.time(),resp,dict(info)]
+        _loc37_estado_gravar(cache=_cache37)
     except Exception: pass
     return {"resposta":resp,"acao":"local37","fonte":"local37","aprendeu":False,"final":True,
         "dados":{"local37":info}}
@@ -8965,7 +9019,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao_reserva_web_conceitual_diag", "diag": dict(_LOC37_DIAG)}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao2_despacho_codespace_diag_persistido", "diag": _loc37_diag_ler()}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
