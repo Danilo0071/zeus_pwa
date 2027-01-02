@@ -8726,12 +8726,24 @@ def _sessao24_salvar(**campos):
         # restart perdia os nomes (mercemay.com dual writes /
         # read-your-writes; onenoughtone write-through).
         fn = globals().get("_memoria_salvar")
+        # correcao bloco30 (fontes oficiais): R2 e fortemente
+        # consistente (read-after-write imediato) e PutObject
+        # com If-Match avalia a condicao atomicamente no commit
+        # (412 se mudou) -- developers.cloudflare.com/r2/
+        # reference/consistency e /r2/api/s3/conditional-
+        # operations. A interface atual do store
+        # (_memoria_salvar=espelhar_put) NAO expoe ETag/If-Match,
+        # entao: se um _memoria_salvar_condicional existir, usa
+        # ele com a versao esperada e retry fundindo; senao,
+        # escrita versionada (versao_sessao monotona) + merge
+        # rico + leitura de volta. Nunca replace cego.
+        fn_cond30 = globals().get("_memoria_salvar_condicional")
         ok = False; dados = {}
         # bloco30: snapshot antes da leitura fresca sobrescrever
         # o cache local com copia velha sem nomes_por_uri.
         _snap30 = dict((_SESSAO24_CACHE.get("dados") or {})
                        .get("nomes_por_uri") or {})
-        for _tent29 in range(2):
+        for _tent29 in range(3):
             dados = dict(_sessao24_ler(forcar=True) or {})
             # bloco30: leitura fresca pode vir velha (R2 eventual):
             # nomes_por_uri funde fresco+cache local+campos e fila
@@ -8747,23 +8759,72 @@ def _sessao24_salvar(**campos):
             if isinstance(campos.get("nomes_por_uri"), dict):
                 _nomes30.update(campos["nomes_por_uri"])
             if _nomes30: dados["nomes_por_uri"] = _nomes30
+            # correcao bloco30: campo pobre (uris=[]/nomes=[]/
+            # resposta None/texto vazio) NAO apaga o rico ja
+            # guardado. Antes o spread {**velha, **nova} gravava
+            # a fila pobre por cima e o restart voltava sem
+            # nomes/URIs. So valor nao-vazio sobrescreve; sub-
+            # dicts (validacao/resolucao) fundem do mesmo jeito
+            # e o resultado e SEMPRE canonico.
+            _cache_fila30 = _cache30.get("fila") if isinstance(
+                _cache30.get("fila"), dict) else {}
+            for _k30 in ("lista_texto", "lista_estado"):
+                if not dados.get(_k30) and _cache30.get(_k30):
+                    dados[_k30] = _cache30[_k30]
             for k, v in campos.items():
                 if not v or k == "nomes_por_uri": continue
                 if k == "fila" and isinstance(v, dict):
                     _f30 = globals().get("_fila25_canonica")
                     _velha30 = dados.get("fila") if isinstance(
                         dados.get("fila"), dict) else {}
-                    if _f30: v = _f30({**_velha30, **v,
+                    if not (_velha30.get("uris") or
+                            _velha30.get("faixas")) and \
+                            (_cache_fila30.get("uris") or
+                             _cache_fila30.get("faixas")):
+                        _velha30 = _cache_fila30
+                    _nova30 = {kk: vv for kk, vv in v.items()
+                               if vv not in (None, [], {}, "")}
+                    for _sub30 in ("validacao", "resolucao", "plano"):
+                        _sv30 = _velha30.get(_sub30) if isinstance(
+                            _velha30.get(_sub30), dict) else {}
+                        _sn30 = v.get(_sub30) if isinstance(
+                            v.get(_sub30), dict) else {}
+                        _fund30 = {**_sv30, **{kk: vv for kk, vv
+                                   in _sn30.items()
+                                   if vv not in (None, [], {}, "")}}
+                        if _fund30: _nova30[_sub30] = _fund30
+                    if _f30: v = _f30({**_velha30, **_nova30,
                         "faixas": (_velha30.get("faixas") or []) +
                                   (v.get("faixas") or [])})
                 dados[k] = v
+            _versao_esperada30 = max(
+                int(dados.get("versao_sessao") or 0),
+                int(_cache30.get("versao_sessao") or 0))
+            dados["versao_sessao"] = _versao_esperada30 + 1
             dados["atualizado_em"] = time.time()
-            ok = bool(fn(_SESSAO24_CHAVE, dados)) if fn else False
+            if fn_cond30 is not None:
+                try:
+                    ok = bool(fn_cond30(_SESSAO24_CHAVE, dados,
+                                        _versao_esperada30))
+                except Exception:
+                    ok = False
+                if not ok:
+                    continue  # conflito: relê, funde rico, tenta
+            else:
+                ok = bool(fn(_SESSAO24_CHAVE, dados)) if fn else False
             if not ok: break
             relido = _sessao24_ler(forcar=True) or {}
             if all((set((campos[k] or {}).keys()) <=
                     set((relido.get(k) or {}).keys()))
                    if k == "nomes_por_uri" and isinstance(campos[k], dict)
+                   else (set(dados[k].get("uris") or []) <=
+                         set((relido.get(k) or {}).get("uris") or [])
+                         and set(x for x in dados[k].get("nomes") or []
+                                 if x) <=
+                         set(x for x in
+                             (relido.get(k) or {}).get("nomes") or []
+                             if x))
+                   if k == "fila" and isinstance(dados.get(k), dict)
                    else relido.get(k) == dados.get(k)
                    for k in campos if campos[k]):
                 dados = relido; break
@@ -9132,30 +9193,43 @@ def _pendente_merge23(destino, fonte):
         if not isinstance(atual, dict):
             destino[chave] = _fila25_canonica(pend)
             continue
+        # correcao bloco30: TODO merge sai canonico e campo
+        # pobre (uris=[]/nomes=[]/resposta None/texto vazio)
+        # nunca apaga o rico. Antes: ramo texto-sem-uris
+        # gravava CRU sem canonica e os spreads deixavam o
+        # pobre sobrescrever uris/nomes/resposta do rico.
+        def _rico30(base, novo):
+            fund = dict(base)
+            for kk, vv in (novo or {}).items():
+                if vv in (None, [], {}, ""):
+                    continue
+                if kk in ("validacao", "resolucao", "plano") and \
+                        isinstance(vv, dict) and \
+                        isinstance(fund.get(kk), dict):
+                    fund[kk] = {**fund[kk], **{a: b for a, b
+                                in vv.items()
+                                if b not in (None, [], {}, "")}}
+                else:
+                    fund[kk] = vv
+            fund["faixas"] = ((base or {}).get("faixas") or []) + \
+                             ((novo or {}).get("faixas") or [])
+            return _fila25_canonica(fund)
         uris_novas = pend.get("uris") or []
         uris_atuais = atual.get("uris") or []
         if uris_novas and not uris_atuais:
-            destino[chave] = _fila25_canonica({**atual, **pend})
+            destino[chave] = _rico30(atual, pend)
         elif uris_novas and float(pend.get("atualizado_em") or 0) >= \
                 float(atual.get("atualizado_em") or 0):
-            # bloco25: vencedor novo nao apaga nome/faixa rico
-            # do antigo p/ mesma URI (merge por campo, nao raso)
-            destino[chave] = _fila25_canonica(
-                {**atual, **pend,
-                 "faixas": (atual.get("faixas") or []) +
-                           (pend.get("faixas") or [])})
+            destino[chave] = _rico30(atual, pend)
         elif uris_novas and uris_atuais:
-            # bloco26: mesmo conjunto, registro velho rico em
-            # nomes nao perde p/ pobre novo (merge por campo)
-            destino[chave] = _fila25_canonica(
-                {**pend, **atual,
-                 "faixas": (pend.get("faixas") or []) +
-                           (atual.get("faixas") or []),
-                 "atualizado_em": max(float(pend.get("atualizado_em") or 0),
-                                      float(atual.get("atualizado_em") or 0))})
-        elif not uris_atuais and pend.get("texto") and \
-                not atual.get("texto"):
-            destino[chave] = {**atual, **pend}
+            destino[chave] = _rico30(pend, atual)
+            destino[chave]["atualizado_em"] = max(
+                float(pend.get("atualizado_em") or 0),
+                float(atual.get("atualizado_em") or 0))
+        elif not uris_atuais:
+            # sem uris dos dois lados: texto/resposta novos
+            # entram, mas canonico e sem apagar o que ja havia
+            destino[chave] = _rico30(atual, pend)
     return destino
 
 
@@ -9240,7 +9314,9 @@ def _pendente_v162_guardar(chave, pendente):
     ok = _pendente_v162_salvar()
     _fila27_linhagem("guardar_depois_disco",
                      _SPOTIFY_FILA_PENDENTE_V162.get(chave) or {})
-    _vencedora = _SPOTIFY_FILA_PENDENTE_V162.get(chave) or pendente
+    _vencedora = _fila25_canonica(
+        _SPOTIFY_FILA_PENDENTE_V162.get(chave) or pendente)
+    _SPOTIFY_FILA_PENDENTE_V162[chave] = _vencedora
     _ent29 = globals().get("_fila28_entidades")
     _cache30 = _ent29(_vencedora, gravar=True, salvar_sessao=False) \
         if _ent29 else {}
