@@ -1748,71 +1748,7 @@
     return false;
   }
   window.__zeusFixEhContaExplicita=ehContaExplicita;
-  function calcular(raw){
-    if(!ehContaExplicita(raw))return null;
-    var t=' '+semAcento(raw)+' ';
-    t=numerosPorExtenso(t.replace(/por ?cento de/g,' pctde ').replace(/por ?cento/g,' % '))
-       .replace(/(\d),(\d)/g,'$1.$2')
-       .replace(/raiz quadrada de/g,' sqrt ').replace(/raiz de/g,' sqrt ')
-       .replace(/elevado a/g,' ^ ').replace(/a potencia de/g,' ^ ')
-       .replace(/cosseno de/g,' cos ').replace(/seno de/g,' sin ').replace(/tangente de/g,' tan ')
-       .replace(/logaritmo de/g,' log ').replace(/fatorial de/g,' fact ')
-       .replace(/por ?cento de/g,' pctde ').replace(/%\s*de\b/g,' pctde ')
-       .replace(/dividido por/g,' / ').replace(/vezes/g,' * ')
-       .replace(/\bmais\b/g,' + ').replace(/\bmenos\b/g,' - ')
-       .replace(/graus/g,' ').replace(/÷/g,' / ').replace(/×/g,' * ')
-       .replace(/\bpi\b/g,' 3.141592653589793 ')
-       .replace(/([()+\-*/^%])/g,' $1 ')
-       .replace(/[^0-9.+\-*/^() %a-z]/g,' ');
-    var toks=t.split(/\s+/).filter(function(w){
-      return w&&(/^[0-9.]+$/.test(w)||/^[+\-*/^()]$/.test(w)||w==='pctde'||w==='%'||
-        ['sqrt','sin','cos','tan','log','ln','fact'].indexOf(w)>=0);
-    });
-    var expr=[];
-    toks.forEach(function(w){
-      if(w==='pctde')expr.push('/','100','*');
-      else if(w==='%')expr.push('/','100');
-      else expr.push(w);
-    });
-    if(expr.length<2)return null;
-    var pos=0;
-    function fatorial(n){if(n<0||Math.floor(n)!==n||n>170)return NaN;
-      var r=1;for(var k=2;k<=n;k++)r*=k;return r;}
-    function primario(){
-      var tk=expr[pos++];
-      if(tk===undefined)return NaN;
-      if(tk==='('){var v=soma();if(expr[pos]===')')pos++;return v;}
-      if(tk==='-')return -primario();
-      if(tk==='+')return primario();
-      if(['sqrt','sin','cos','tan','log','ln','fact'].indexOf(tk)>=0){
-        var a=primario();
-        if(tk==='sqrt')return Math.sqrt(a);
-        if(tk==='sin')return Math.sin(a*Math.PI/180);
-        if(tk==='cos')return Math.cos(a*Math.PI/180);
-        if(tk==='tan')return Math.tan(a*Math.PI/180);
-        if(tk==='log')return Math.log10(a);
-        if(tk==='ln')return Math.log(a);
-        return fatorial(a);
-      }
-      var n=parseFloat(tk);return isNaN(n)?NaN:n;
-    }
-    function potencia(){var v=primario();
-      while(expr[pos]==='^'){pos++;v=Math.pow(v,primario());}return v;}
-    function produto(){var v=potencia();
-      while(expr[pos]==='*'||expr[pos]==='/'){
-        var op=expr[pos++],b=potencia();v=op==='*'?v*b:v/b;}return v;}
-    function soma(){var v=produto();
-      while(expr[pos]==='+'||expr[pos]==='-'){
-        var op=expr[pos++],b=produto();v=op==='+'?v+b:v-b;}return v;}
-    var r=soma();
-    if(pos<expr.length||!isFinite(r))return null;
-    return Math.round(r*1e10)/1e10;
-  }
-  window.__zeusFixCalcular=calcular;
-  function fmtCalc(v){
-    try{return v.toLocaleString('pt-BR',{maximumFractionDigits:6});}
-    catch(e){return String(v).replace('.',',');}
-  }
+  /* bloco35: conta sem intercepto local; servidor _calculadora35 dono unico. */
 
   /* v24 conversa natural (item 1): fora dos intents locais rapidos da
      previa (hora/chaveiro/joalheria/trade, que ja funcionam escrito),
@@ -1997,17 +1933,6 @@
     });
   }
   window.__zeusFixEstadoBravo=estadoBravo;
-  function perguntaBoba(texto,calc){
-    if(calc===null)return false;
-    var n=semAcento(texto);
-    /* conta trivial: um operador, numeros pequenos (1+1, um mais um) */
-    var nums=n.match(/\d+(?:[.,]\d+)?/g);
-    var ext=/\b(um|uma|dois|duas|tres|quatro|cinco)\b.*\b(mais|menos|vezes)\b.*\b(um|uma|dois|duas|tres|quatro|cinco)\b/.test(n);
-    if(ext)return true;
-    return !!(nums&&nums.length===2&&Math.abs(parseFloat(nums[0]))<=10&&Math.abs(parseFloat(nums[1]))<=10
-      &&/\+|-|\*|x|mais|menos|vezes/.test(n)&&!/raiz|por ?cento|elevado|seno|cosseno/.test(n));
-  }
-  window.__zeusFixPerguntaBoba=perguntaBoba;
   function ehSlackEnviar(texto){
     var n=semAcento(texto);
     /* v50 ditado erra Slack -> Snapchat/slaque (Danilo 19/12 18:08):
@@ -2298,28 +2223,19 @@
       var respVol='Pronto, minha voz tá no máximo, cem por cento.';
       bolha('zeus',respVol); falarJarvis(respVol); status('te esperando'); return;
     }
-    var calc=null;
-    if(!ehCod141)seguro('calc',function(){calc=calcular(texto);});
+    var calc=null; /* bloco35 calculadora no servidor */
     var normP=semAcento(texto).replace(/[^a-z0-9 ]/g,'').trim();
     var _ehAnuncio31=/\b(aluguel|alugar|imovel|apartamento|casa|roteador|wi-?fi ?6|anuncio|preco|comprar|loja|oferta|betania|bethania|vagalume)\b/.test(nRoteia); /* correcao16 bloco31: repetir anuncio vai ao servidor/cache, nunca dedup cliente */
     var _ehCont32=/\b(nao entendi|me explica|explica melhor|explica de novo|como assim|me fala de novo|fala de novo|diz de novo|releia|leia de novo|o que voce falou|resume isso)\b/.test(nRoteia); /* bloco32: continuacao repetida vai ao servidor, nunca dedup cliente */
     var _ehRelogio34=!/\bque horas (abre|fecha|comeca|termina)\b/.test(nRoteia)&&/\b(que horas|hora agora|horas agora|qual a hora|que dia|qual a data|data de (hoje|amanha|depois de amanha)|dia da semana|amanha e que dia|depois de amanha.*que dia|daqui a [0-9]+ dias?)\b/.test(nRoteia); /* bloco34: repetir relogio/data vai ao servidor, nunca dedup cliente */
-    var _ehComandoRep=_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
+    var _ehCalc35=typeof ehContaExplicita==='function'&&ehContaExplicita(texto); /* bloco35 repetir conta vai ao servidor, nunca dedup/bravo cliente */
+    var _ehComandoRep=_ehCalc35||_ehRelogio34||_ehCont32||_ehAnuncio31||ehSpotify(texto)||intencaoSentido(texto).tipo==='musica'||/\b(lista|faltantes?|o que falta)\b/.test(nRoteia);
     var repetida=!_ehComandoRep&&!!(normP&&normP===ultimaPerguntaRespondida&&Date.now()-ultimaRespondidaTs<180000); /* conversa17: repetir comando e ordem, nao pergunta repetida */
     ultimaPergunta=normP; ultimaPerguntaTs=Date.now();
     if(!ehCod141&&repetida&&calc===null){
       estadoBravo();
       var respR='😡 ⚡ Isso de novo, Danilo? Já respondi. Presta atenção e manda outra.';
       bolha('zeus',respR); falarJarvis(respR,true); return;
-    }
-    if(calc!==null){
-      if(perguntaBoba(texto,calc)||repetida){
-        estadoBravo();
-        var respB='😡 ⚡ '+fmtCalc(calc)+'. Sério, Danilo? Um deus do Olimpo pra isso. Manda uma de verdade.';
-        bolha('zeus',respB); falarJarvis(respB,true); return;
-      }
-      var resp='Dá '+fmtCalc(calc)+', Danilo. Conta fechada, sem drama.';
-      bolha('zeus',resp); falarJarvis(resp); status('te esperando'); return;
     }
     /* Iris v165: Spotify composto (81-84 melhores/curtidas/
        original/fila/confirmar/depois/generos) vai a conversa pro
@@ -3357,7 +3273,7 @@
      servidor ja referencia versao maior que esta, recarrega uma vez
      com cache-bust. Danilo nunca testa versao velha achando que e nova
      (print 18:46: trade da previa ATOM em pagina cacheada). */
-  var ZEUS_FIX_VERSAO=186; /* bloco34 correcao: quebra cache cliente velho (barra v=186 correcao2 funcionamento) */ /* escuta/transcricao ao vivo + aprendizado */
+  var ZEUS_FIX_VERSAO=187; /* bloco34 correcao: quebra cache cliente velho (barra v=187 bloco35 calculadora servidor) */ /* escuta/transcricao ao vivo + aprendizado */
   /* v85-entendimento: selo mostra tambem o cerebro de entendimento,
      que e o mesmo do bot (agentes/zeus_entendimento.py). */
   var ZEUS_ENT_VERSAO='v85-entendimento';
