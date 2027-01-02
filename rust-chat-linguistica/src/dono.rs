@@ -22,8 +22,11 @@ fn saida(tipo: &str, resposta: &str, acao: &str, guardar: bool,
     format!("{{\"tipo\":\"{}\",\"resposta\":\"{}\",\"acao\":\"{}\",\
              \"fonte\":\"rust-dono\",\"aprendeu\":false,\"falar\":true,\
              \"stream_frases\":true,\"guardar_fila\":{},\"segmentos\":{},\
-             \"falar_texto\":\"{}\"}}",
+             \"executar\":{},\"falar_texto\":\"{}\"}}",
             tipo, esc2(resposta), acao, guardar, lista_json(segmentos),
+            // bloco21: fila repetida/guardar/estado e intencao de
+            // efeito nao executado: servidor reexecuta, nunca replay
+            matches!(tipo, "fila_repetida"|"fila_guardar"|"fila_estado"),
             esc2(resposta)) // bloco15 voz=texto sempre
 }
 
@@ -219,7 +222,8 @@ mod tests {
     fn fila_repetida_idempotente_e_nova_guarda() {
         let r = dono(FILA, None, true, FILA, true).unwrap();
         assert!(r.contains("\"tipo\":\"fila_repetida\"")
-                && r.contains("\"guardar_fila\":false"), "{}", r);
+                && r.contains("\"guardar_fila\":false")
+                && r.contains("\"executar\":true"), "{}", r);
         let r2 = dono(FILA, None, false, "", true).unwrap();
         assert!(r2.contains("\"tipo\":\"fila_guardar\"")
                 && r2.contains("\"guardar_fila\":true"), "{}", r2);
