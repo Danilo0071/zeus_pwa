@@ -1101,11 +1101,26 @@ pub fn porcentagem42_final42(capital: f64, taxa_pct: f64, periodos: i32) -> f64 
 }
 
 pub fn conceitual_financiamento43(texto: &str) -> bool {
+    // Correcao bloco43: "O que significa Price e SAC?" exige os
+    // dois conceitos, nao so Price. Paridade com o servidor.
     let n = crate::norm(texto);
-    (n.contains("o que e") || n.contains("o que significa")
-        || n.contains("diferenca entre"))
-        && ["tabela price","price","sac","financiamento","amortizacao"]
-            .iter().any(|w| n.contains(w))
+    let tema = ["tabela price","price","sac",
+                "sistema de amortizacao constante",
+                "amortizacao constante","prestacao fixa"]
+        .iter().any(|w| n.contains(w));
+    let pergunta = ["o que e","o que significa","significado de",
+                    "diferenca entre","qual a diferenca",
+                    "qual e a diferenca","me explica","explica",
+                    "como funciona","compara","comparacao",
+                    "price e sac","price x sac","price ou sac",
+                    "sac e price","sac x price","sac ou price"]
+        .iter().any(|w| n.contains(w));
+    tema && pergunta
+}
+pub fn financiamento43_price_sac43(texto: &str) -> Option<&'static str> {
+    if conceitual_financiamento43(texto) {
+        Some("price_prestacao_fixa_sac_amortizacao_constante")
+    } else { None }
 }
 pub fn financiamento43(texto: &str) -> Option<&'static str> {
     let n = crate::norm(texto);
@@ -1366,6 +1381,10 @@ mod tests {
         assert_eq!(financiamento43("financiar 1290 reais em 4 parcelas a 1,99% ao mes quanto fica a prestacao?"), Some("prestacao_fixa"));
         assert_eq!(financiamento43("o que significa tabela price?"), None);
         assert!(conceitual_financiamento43("qual a diferenca entre price e sac?"));
+        assert!(conceitual_financiamento43("o que significa price e sac?"));
+        assert_eq!(financiamento43_price_sac43("o que significa price e sac?"),
+                   Some("price_prestacao_fixa_sac_amortizacao_constante"));
+        assert_eq!(financiamento43("o que significa price e sac?"), None);
         assert_eq!(financiamento43("me explica fotossintese"), None);
         assert!((financiamento43_prestacao43(1290.0, 1.99, 4) - 338.70).abs() < 0.01);
     }
