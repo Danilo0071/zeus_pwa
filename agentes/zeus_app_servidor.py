@@ -7413,6 +7413,8 @@ def _diag_linguistica_rust():
 
 _ROTA_TRACE=[]
 _FILA_DIAG20 = {}  # bloco20: ultima execucao fila (sem device_id cru)
+_PENDENTE_PERSIST23 = {"ok": None, "erro": None, "arquivo": None,
+                       "pendentes": 0, "com_uris": 0}  # bloco23
 def _trace_rota(etapa, decisao, texto=""):
     # bloco12: trace de decisao (ordem real das rotas) sem texto
     # cru: etapa+decisao+chars, ultimas 24, exposto no /prova.
@@ -7487,6 +7489,7 @@ def prova_servidor_v154():
              "linguistica_rust_diag": _diag_linguistica_rust(),
              "rota_trace": list(_ROTA_TRACE),
              "fila_diag20": dict(_FILA_DIAG20),
+             "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -8675,37 +8678,125 @@ def _chave_pendente_v162(contexto=None):
 
 
 def _pendente_v162_arquivo():
+    # bloco23: pendente em /tmp morria no restart/sync da
+    # publicacao: dono Rust lembrava a fila pelo historico
+    # ("guardada"), mas "toca" caia em sem_pendente sem URIs.
+    # Estado duravel fora do /tmp: raiz do bot (pai de agentes/),
+    # sobrescrevivel por env; /tmp vira so legado de migracao.
+    env = os.environ.get("ZEUS_FILA_PENDENTE_ARQUIVO")
+    if env:
+        return env
+    try:
+        raiz = pathlib.Path(__file__).resolve().parent.parent
+    except Exception:
+        raiz = pathlib.Path.cwd()
+    return str(raiz / "zeus_spotify_fila_pendente.json")
+
+
+def _pendente_v162_legado():
     import tempfile
     return os.path.join(tempfile.gettempdir(),
                         "zeus_spotify_fila_pendente.json")
 
 
+def _pendente_merge23(destino, fonte):
+    # merge por chave: entrada COM uris nunca perde para vazia;
+    # atualizado_em maior vence entre duas com uris.
+    if not isinstance(fonte, dict):
+        return destino
+    for chave, pend in fonte.items():
+        if not isinstance(pend, dict):
+            continue
+        atual = destino.get(chave)
+        if not isinstance(atual, dict):
+            destino[chave] = pend
+            continue
+        uris_novas = pend.get("uris") or []
+        uris_atuais = atual.get("uris") or []
+        if uris_novas and not uris_atuais:
+            destino[chave] = {**atual, **pend}
+        elif uris_novas and float(pend.get("atualizado_em") or 0) >= \
+                float(atual.get("atualizado_em") or 0):
+            destino[chave] = {**atual, **pend}
+        elif not uris_atuais and pend.get("texto") and \
+                not atual.get("texto"):
+            destino[chave] = {**atual, **pend}
+    return destino
+
+
 def _pendente_v162_salvar():
-    # conversa16 (v199 loop): pendente so em memoria morria no
-    # restart do zeuz_bot (publicar reinicia) e o "toca" nao achava
-    # a fila nomeada guardada. Persiste em disco do host.
+    # bloco23 melhoria (busca internet): escrita crash-safe =
+    # tmp no mesmo diretorio + fsync conteudo + rename atomico
+    # + fsync diretorio + leitura de volta; falha nomeada no
+    # diag//prova, nunca silenciosa (ack != duravel).
+    # https://toolforge-3et.pages.dev/durability/09-crash-safe-patterns/
+    arquivo = _pendente_v162_arquivo()
+    _PENDENTE_PERSIST23["arquivo"] = arquivo
     try:
-        with open(_pendente_v162_arquivo(), "w", encoding="utf-8") as f:
-            json.dump(_SPOTIFY_FILA_PENDENTE_V162, f, ensure_ascii=False)
-    except Exception:
-        pass
+        pasta = os.path.dirname(os.path.abspath(arquivo))
+        os.makedirs(pasta, exist_ok=True)
+        tmp = arquivo + ".tmp%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_SPOTIFY_FILA_PENDENTE_V162, f,
+                      ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, arquivo)
+        try:
+            fd = os.open(pasta, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except Exception:
+            pass
+        with open(arquivo, encoding="utf-8") as f:
+            relido = json.load(f)
+        if not isinstance(relido, dict):
+            raise ValueError("pendente_relida_invalida")
+        _PENDENTE_PERSIST23.update(
+            ok=True, erro=None, pendentes=len(relido),
+            com_uris=sum(1 for v in relido.values()
+                         if isinstance(v, dict) and v.get("uris")))
+        return True
+    except Exception as e:
+        _PENDENTE_PERSIST23.update(ok=False, erro=type(e).__name__)
+        _fila_diag22("pendente_persistencia_erro",
+                     "pendente_nao_persistiu", "", merge=True,
+                     persistencia_erro=type(e).__name__)
+        return False
 
 
 def _pendente_v162_carregar():
-    if _SPOTIFY_FILA_PENDENTE_V162:
-        return
-    try:
-        with open(_pendente_v162_arquivo(), encoding="utf-8") as f:
-            dados = json.load(f)
-        if isinstance(dados, dict):
-            _SPOTIFY_FILA_PENDENTE_V162.update(dados)
-    except Exception:
-        pass
+    # bloco23: sempre merge disco+legado (antes: memoria nao
+    # vazia impedia carregar e guardar sobrescrevia o arquivo
+    # so com a memoria, apagando pendente de outra chave).
+    for arquivo in (_pendente_v162_arquivo(),
+                    _pendente_v162_legado()):
+        try:
+            with open(arquivo, encoding="utf-8") as f:
+                dados = json.load(f)
+            _pendente_merge23(_SPOTIFY_FILA_PENDENTE_V162, dados)
+        except Exception:
+            pass
+    _PENDENTE_PERSIST23.update(
+        pendentes=len(_SPOTIFY_FILA_PENDENTE_V162),
+        com_uris=sum(1 for v in _SPOTIFY_FILA_PENDENTE_V162.values()
+                     if isinstance(v, dict) and v.get("uris")))
 
 
 def _pendente_v162_guardar(chave, pendente):
-    _SPOTIFY_FILA_PENDENTE_V162[chave] = pendente
-    _pendente_v162_salvar()
+    _pendente_v162_carregar()
+    pendente = dict(pendente or {})
+    pendente.setdefault("atualizado_em", time.time())
+    _pendente_merge23(_SPOTIFY_FILA_PENDENTE_V162,
+                      {chave: pendente})
+    # guardar vazio sobre pendente com uris: merge ja preservou;
+    # se a nova e a vencedora, ela esta na memoria.
+    if _SPOTIFY_FILA_PENDENTE_V162.get(chave) is not pendente and \
+            not (pendente.get("uris") or []):
+        pass  # preservada a executavel existente
+    return _pendente_v162_salvar()
 
 
 def _pendente_v162_obter(chave):
@@ -8715,10 +8806,39 @@ def _pendente_v162_obter(chave):
         return pendente
     # resgate legado: fila guardada sob outra chave do mesmo dono
     # (padrao/streamlit-v35/token velho). Usuario unico: se so ha
-    # uma pendente, ela e dele.
+    # uma pendente, ela e dele; com varias, a executavel mais
+    # recente com uris vence (antes: varias = sem_pendente).
+    executaveis = [v for v in _SPOTIFY_FILA_PENDENTE_V162.values()
+                   if isinstance(v, dict) and v.get("uris")]
+    if executaveis:
+        return max(executaveis,
+                   key=lambda v: float(v.get("atualizado_em") or 0))
     if len(_SPOTIFY_FILA_PENDENTE_V162) == 1:
         return next(iter(_SPOTIFY_FILA_PENDENTE_V162.values()))
     return _SPOTIFY_FILA_PENDENTE_V162.get("padrao")
+
+
+def _fila_texto_historico23(contexto=None):
+    # bloco23: pendente sumiu (restart pre-bloco23) mas o
+    # historico tem o pedido da fila: reconstruir re-resolvendo
+    # o texto original, em vez de sem_pendente seco.
+    ctx = contexto if isinstance(contexto, dict) else {}
+    textos = []
+    for chave in ("ultimas", "historico", "mensagens", "conversa"):
+        valor = ctx.get(chave)
+        if isinstance(valor, list):
+            for item in valor:
+                if isinstance(item, dict):
+                    textos.append(str(item.get("texto") or
+                                      item.get("content") or ""))
+                elif isinstance(item, str):
+                    textos.append(item)
+    for texto in reversed(textos):
+        n = _sem_acento(texto)
+        if "depois" in n and any(k in n for k in
+                                 ("curtidas", "spotify", "musica")):
+            return texto
+    return ""
 
 
 def _executar_fila20(spotify_comando, uris, resolucao=None):
@@ -8801,6 +8921,12 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
     if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
         pendente = _pendente_v162_obter(sessao)
         if not pendente:
+            _hist23 = _fila_texto_historico23(contexto)
+            if _hist23 and spotify_comando is not None:
+                _fila_diag22("toca_reconstruida_historico", None, t,
+                             reconstruida=True)
+                return _rota_iris_v162(_hist23, contexto,
+                                       spotify_comando)
             _fila_diag22("toca_sem_pendente", "sem_pendente", t)
             return None
         _fila_diag22("toca_pendente", None, t,
@@ -9550,7 +9676,7 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                              pendente_texto=str(_pend3.get("texto") or ""))
         except Exception:
             _r3 = None
-        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida", "fila_estado"):
+        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida", "fila_estado", "fila_toca"):
             _fila_diag22("dono_"+str(_r3.get("tipo")), None, t,
                          pendente_uris=len(_pend3.get("uris") or []),
                          cliente=spotify_comando is not None)
@@ -9571,6 +9697,15 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             _exec3 = _rota_iris_v162(
                 "toca" if (_pend3 and _pend3.get("uris")) else t,
                 contexto, spotify_comando)
+            if _r3.get("tipo") == "fila_toca" and not _exec3:
+                # bloco23: guardada no historico, pendente sumiu:
+                # reconstruir do pedido original e executar.
+                _hist23 = _fila_texto_historico23(contexto)
+                if _hist23:
+                    _fila_diag22("toca_reconstruida_historico", None,
+                                 t, reconstruida=True)
+                    _exec3 = _rota_iris_v162(_hist23, contexto,
+                                             spotify_comando)
             if _exec3 and _exec3.get("acao") != "spotify_fila_pendente_v162" \
                     and "Abra o Spotify e" not in str(
                     _exec3.get("resposta") or ""):
