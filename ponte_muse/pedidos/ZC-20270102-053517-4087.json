@@ -1,0 +1,23 @@
+{
+  "job_id": "ZC-20270102-053517-4087",
+  "criado_em": "2027-01-02T05:35:17-03:00",
+  "criado_ts": 1798878917.159082,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "Procura aluguel na Betânia e no Vagalume, em Ipatinga, até 1500, com anúncio, preço, link e fonte",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "anuncio31",
+    "consulta": "Procura aluguel na Betânia e no Vagalume, em Ipatinga, até 1500, com anúncio, preço, link e fonte",
+    "texto_anuncio31": "Procura aluguel na Betânia e no Vagalume, em Ipatinga, até 1500, com anúncio, preço, link e fonte"
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
