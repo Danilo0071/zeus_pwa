@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-212600-73AC",
+  "criado_em": "2027-01-01T21:26:00-03:00",
+  "criado_ts": 1798849560.5740285,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade escada COLLECTUSDT #15 1798849560",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento escada, COLLECTUSDT): escada stop armado",
+  "dados": {
+    "simbolo": "COLLECTUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 5.112347910144,
+    "stop_usdt": 3.4607,
+    "r_usdt": 3.4607,
+    "degrau": 1,
+    "parcial_50_feita": false,
+    "motivo": "escada stop armado",
+    "pico_pnl": 5.112348,
+    "evento": "escada",
+    "ts": 1798849560,
+    "seq": 15
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
