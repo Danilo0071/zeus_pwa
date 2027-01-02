@@ -1,0 +1,9 @@
+{
+  "id": "ZC-20261231-090122-ADEA",
+  "tipo": "tarefa_navegador",
+  "consulta": "SOMENTE LEITURA, nao gastar/apagar/enviar/publicar/login: Zeus, abre a página do painel do trade que você conhece, confere saldo, resultado do dia, quantas vagas estão ocupadas de três e se tem posição aberta, e me responde só com o que estiver na página agora, dizendo a hora da conferência e sem completar com número velho se a página não carregar.",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T07:41:12.183046+00:00",
+  "status": "erro",
+  "resumo": "pedido sem plano executável"
+}
