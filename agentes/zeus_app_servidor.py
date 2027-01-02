@@ -840,8 +840,10 @@ def _buscar_precisa_cru(resultado_rust, payload=None):
             return _p["chave"], _http_cru(
                 _p, timeout=8 if _p in _overpass else 6), ""
         except Exception as _e:
-            return _p["chave"], None, "http%s_%s" % (
-                getattr(_e, "code", ""), type(_e).__name__)
+            _motivo=getattr(getattr(_e,"reason",None),
+                            "__class__",type(_e)).__name__
+            return _p["chave"], None, "http%s_%s_%s" % (
+                getattr(_e, "code", ""), type(_e).__name__, _motivo)
     if _outros:
         try:
             from concurrent.futures import ThreadPoolExecutor as _TPE
@@ -865,8 +867,8 @@ def _buscar_precisa_cru(resultado_rust, payload=None):
         _chave, _texto, _erro = _busca(_p)
         if _texto is not None:
             _payload[_chave] = _texto
-            if '"elements"' in _texto:
-                break
+            if '"elements":[{' in _texto.replace(" ",""):
+                break  # correcao3 elements=[] nao para mirrors
             _erros[_chave] = "sem_elements"
         if _erro:
             _erros[_chave] = _erro
@@ -4509,6 +4511,40 @@ def _rank_resultados(texto,resultados):
 # completo do trecho OU do slug do anuncio (chavesnamao/vivareal
 # -RS600/); preco truncado "R$ 2..." nunca entra.
 _ANUNCIO31_DIAG={}
+# correcao3: diag/job anuncio so em memoria sumiam no restart
+# (host vivo 11:43 busca, 11:47 restart, /prova ultima_busca={}
+# e job pendente perdido -> job novo atras do velho). Arquivo
+# atomico ao lado do servidor, so contagens/erros/job, sem segredo.
+def _diag31_path():
+    return os.getenv("ZEUS_ANUNCIO31_DIAG",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "zeus_anuncio31_diag.json"))
+def _diag31_ler_arquivo():
+    try:
+        with open(_diag31_path(),encoding="utf-8") as _f:
+            d=json.load(_f)
+        return d if isinstance(d,dict) else {}
+    except Exception:
+        return {}
+def _diag31_gravar():
+    try:
+        _d=dict(_ANUNCIO31_DIAG); _d["ts"]=time.time()
+        _d["jobs"]={json.dumps(list(_k),default=list):_v
+                    for _k,_v in _JOB_ANUNCIO31.items()} \
+            if "_JOB_ANUNCIO31" in globals() else {}
+        _tmp=_diag31_path()+".tmp%d"%os.getpid()
+        with open(_tmp,"w",encoding="utf-8") as _f:
+            json.dump(_d,_f,default=str)
+        os.replace(_tmp,_diag31_path())
+    except Exception:
+        pass
+def _diag31_atual():
+    _mem=dict(_ANUNCIO31_DIAG or {})
+    _arq=_diag31_ler_arquivo()
+    if float(_arq.get("ts") or 0)>=float(_mem.get("ts") or 0) \
+            and _arq.get("consultas") is not None:
+        return _arq
+    return _mem
 _ANUNCIO31_CHAMADAS=[]
 # correcao5 (diag vivo Exa401/Tavily432): nome de env auditado sem
 # revelar valor; alias minusculo do bot (tavily_api_key) vale no
@@ -4601,7 +4637,7 @@ def _diag31_texto():
     # bloco31 correcao: ultima_busca legivel no chat (/prova),
     # so contagens/consultas/erro traduzido, nunca chave nem
     # trecho cru de pagina.
-    d=dict(_ANUNCIO31_DIAG or {})
+    d=_diag31_atual()
     _loc=(_loc37_diag_ler() if "_loc37_diag_ler" in globals() else dict(globals().get("_LOC37_DIAG") or {}))
     if not d and not _loc:
         return ("Prova da busca, Danilo: nenhuma busca de anuncio "
@@ -5091,18 +5127,22 @@ def _fonte_direta_resultados(texto, loc, cidade=None):
     if (loc or {}).get("categoria")=="melhor_preco": paginas=paginas[:4]  # correcao2 orcamento
     if not paginas:
         return [], {"fonte_direta":"sem_pagina_categoria"}
-    saida,contagem,jina_usado=[],{},False
+    saida,contagem,jina_usado=[],{},0
     for pagina in paginas:
         if len(saida)>=2: break
         url=pagina["url"]; erro=None; itens=[]
         try:
             bruto=_reserva_fetch(url,timeout=5)
+            contagem["bytes:"+pagina["fonte"]]=len(bruto or "")
             itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"),texto)
             if not itens: erro="sem_anuncio_preco"
         except Exception as e:
             erro=_erro_http(e)
-        if not itens and not jina_usado and erro and any(c in erro for c in ("403","429")):
-            jina_usado=True
+        # correcao3: host vivo recebe variante sem JSON-LD/preco
+        # (sem_anuncio_preco) ou timeout, nao so 403/429; Jina
+        # markdown entra nesses casos tambem, ate 2 paginas.
+        if not itens and jina_usado<2 and erro and any(c in erro for c in ("403","429","sem_anuncio","timeout","URLError","timed")):
+            jina_usado+=1
             try:
                 bruto=_reserva_fetch("https://r.jina.ai/"+url,timeout=9)
                 itens=_extrair_anuncios31(bruto,url,(loc or {}).get("categoria"),texto)
@@ -5275,6 +5315,16 @@ def _codespace_anuncios31(texto, espera_s=None):
     _chave14=_chave_anuncio31(texto)
     with _CACHE_EVIDENCIA_LOCK:
         _pend14=dict(_JOB_ANUNCIO31.get(_chave14) or {})
+    if not _pend14.get("job"):
+        try:
+            _pend14=dict((_diag31_ler_arquivo().get("jobs") or {})
+                         .get(json.dumps(list(_chave14),default=list))
+                         or {})
+            if _pend14.get("job"):
+                with _CACHE_EVIDENCIA_LOCK:
+                    _JOB_ANUNCIO31[_chave14]=_pend14
+        except Exception:
+            pass
     if _pend14.get("job"):
         _fim14=time.monotonic()+espera
         while True:
@@ -5319,6 +5369,7 @@ def _codespace_anuncios31(texto, espera_s=None):
             _diag31_chamada("codespace_anuncio31",0,"sem_job_acordou_%s"%acordou,None); return []
         with _CACHE_EVIDENCIA_LOCK:
             _JOB_ANUNCIO31[_chave14]={"job":job,"criado_em":time.time()}
+        globals().get("_diag31_gravar",lambda:None)()  # correcao3 job
     except Exception as _e:
         _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
     fim=time.monotonic()+espera; anuncios=[]
@@ -5513,7 +5564,9 @@ def _buscar_rank(texto):
         "n_direto_preco":sum(1 for x in todos if _link_direto31(x.get("url")) and (_preco_completo31(str(x.get("trecho") or "")+" "+str(x.get("trecho_pagina") or ""))[0] or _preco_url31(x.get("url")))),
         "n_rank":len(r),
         "codespace_etapas":_ANUNCIO31_DIAG.get("codespace_etapas")}
+    _diag31["ts"]=time.time()
     _ANUNCIO31_DIAG.clear(); _ANUNCIO31_DIAG.update(_diag31)
+    globals().get("_diag31_gravar",lambda:None)()  # correcao3
     _PESQUISA_TELEMETRIA_ULTIMA.clear()
     _PESQUISA_TELEMETRIA_ULTIMA.update(
         cache_evidencia="miss", busca_ms=int((time.monotonic()-t0)*1000),
@@ -6683,13 +6736,30 @@ def _local37(texto, contexto=None, payload_fn=None, com_rede=True):
             try:
                 _q37="%s %s telefone endereco 24 horas" % (
                     _cat, _cidade or "")
-                _web37=(_tavily_resultados(_q37,5) or [])+\
-                    (_exa_resultados(_q37,5) or [])
+                # correcao3: Tavily432/Exa401 no host = reserva
+                # morta; busca livre sem chave primeiro (IO cru,
+                # Rust filtra), Tavily/Exa so se livre <3.
+                _web37=[]; _cont37={}
+                for _nome37,_fn37 in (("bing_rss",_bing_rss_resultados),
+                        ("ddg_lite",_ddg_lite_resultados),
+                        ("mojeek",_mojeek_resultados),
+                        ("jina_busca",_jina_busca_resultados)):
+                    if len(_web37)>=3: break
+                    try:
+                        _itens37w=_fn37(_q37,5) or []
+                    except Exception:
+                        _itens37w=[]
+                    _cont37[_nome37]=len(_itens37w)
+                    _web37+=_itens37w
+                if len(_web37)<3:
+                    _web37+=(_tavily_resultados(_q37,5) or [])+\
+                        (_exa_resultados(_q37,5) or [])
             except Exception:
                 _web37=[]
             if _web37:
                 _r2=_formatar_rede_rust("local37",texto,
                     {"resultados_web":_web37,
+                     "_erros":{"reserva_livre37":str(_cont37)},
                      "_latlon":(_r.get("preparacao") or {}).get("latlon")
                      or _preparacao.get("coords")},
                     contexto,cache=_cache)
@@ -9196,7 +9266,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": _diag31_atual(), "diag_texto": _diag31_texto()},
              "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_correcao_conceitual_chuva_antes_clima_nws"}, "cotacao36": {"correcao": "bloco36_correcao_ouro_reserva_goldbrl_bcb_erapi_cache", "diag": dict(_COT36_DIAG)}, "local37": {"correcao": "bloco37_correcao4_dist_endereco_geo_diag_sucesso", "diag": _loc37_diag_ler()}, "noticia38": {"correcao": "bloco38_correcao_when_frescor_diag_persistido+bloco39_conversao_unidades_nist_decimal+bloco39_correcao_conversao_antes_clima_graus+bloco40_datas_datetime_timedelta", "diag": _not38_diag_ler()}, "datas40": {"correcao": "bloco40_datas_datetime_timedelta+bloco41_feriados_nacionais_portaria_mgi", "diag": _dat40_estado_ler().get("diag") or {}}, "feriados41": {"correcao": "bloco41_feriados_nacionais_portaria_mgi", "diag": _fer41_estado_ler().get("diag") or {}}, "porcentagem42": {"correcao": "bloco42_porcentagem_juros_bcb_decimal", "diag": _pct42_estado_ler().get("diag") or {}}, "financiamento43": {"correcao": "bloco43_correcao_conceitual_price_sac_antes_ficha_caixa_bcb", "diag": _fin43_estado_ler().get("diag") or {}}, "combustivel44": {"correcao": "bloco44_correcao_consumo_kml_custo100_semil_anp", "diag": _comb44_estado_ler().get("diag") or {}}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
