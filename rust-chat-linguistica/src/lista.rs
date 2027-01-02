@@ -478,8 +478,12 @@ pub fn responder(texto: &str, contexto: Option<&J>) -> Option<ListaResposta> {
         return Some(ListaResposta { tipo: "lista_removido".into(),
                                     resposta: r, estado: e });
     }
+    // bloco24: "e a lista?" caia no fluxo normal e a fila
+    // respondia no lugar (fila trocou lista no vivo).
     if tem(&n, &["de novo", "tinha", "quais", "o que", "repete",
-                 "me fala", "continua"]) {
+                 "me fala", "continua", "e a lista", "minha lista",
+                 "como ta a lista", "como esta a lista",
+                 "lista guardada"]) {
         if !e.itens.is_empty() {
             let r = format!("A lista e: {}, Danilo.", e.nomes().join(", "));
             return Some(ListaResposta { tipo: "lista_estado".into(),

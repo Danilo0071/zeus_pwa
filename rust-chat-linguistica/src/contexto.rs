@@ -664,8 +664,11 @@ pub fn estado(texto: &str, contexto: Option<&J>) -> Estado {
             e.correcao = Some(c);
         }
         let segs = sequencia_segmentos(&fala.texto);
-        if segs.len() >= 2 && tem_frase(&n, &["curtidas", "musica", "spotify",
-                                              "fila", "toca"]) {
+        // bloco24: lista com "depois" nao vira fila: exige sinal
+        // musical E verbo/fila (antes "toca"/"fila" soltos bastavam).
+        if segs.len() >= 2
+            && tem_frase(&n, &["curtidas", "musica", "spotify"])
+            && tem_frase(&n, &["toca", "fila", "monta", "coloca"]) {
             e.fila = segs;
             e.fila_guardada_sem_aparelho = e.aparelho_spotify.is_empty();
             e.eventos.push("FilaGuardada".into());

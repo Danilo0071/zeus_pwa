@@ -137,7 +137,14 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
     // 3) Faltantes (bloco 4, lista.rs): fonte e o historico, nunca
     // a pergunta; resposta SEM emenda de fila Spotify. Rollback
     // ZEUS_LISTA_RUST=0 chega como lista_rust=false: dono Python.
-    if lista_rust && crate::lista::pede_faltantes(&n) {
+    // bloco24: dono explicito vence: "pendencias da fila" nao
+    // e lista; "e a lista?" e lista mesmo com fila guardada.
+    let pede_lista24 = tem(&n, &["e a lista", "minha lista",
+        "como ta a lista", "como esta a lista", "lista guardada"])
+        && !tem(&n, &["e a fila", "minha fila"]);
+    if lista_rust && (pede_lista24
+        || (crate::lista::pede_faltantes(&n)
+            && !(n.contains("fila") && !n.contains("lista")))) {
         if let Some(r) = crate::lista::responder(texto, contexto) {
             // sem projeto e sem itens: fluxo normal, nao fail-closed
             if r.tipo == "lista_sem_itens" && r.estado.projeto.is_empty() {
@@ -268,6 +275,27 @@ mod tests {
         assert!(dono("qual o clima em ipatinga?", None, false, "", true).is_none());
         assert!(dono("o que falta pra receita de bolo?", None, false, "", true).is_none());
         assert!(dono("nao toca nada depois curtidas", None, false, "", true).is_none());
+    }
+    #[test]
+    fn fila_e_lista_nao_trocam_de_dono() {
+        // bloco24: sessao com fila+lista; cada pergunta no seu dono
+        let c = ctx(r#"{"ultimas":[
+          {"de":"danilo","texto":"toca raca negra antiga depois gian e giovani antiga depois curtidas"},
+          {"de":"danilo","texto":"projeto farol azul, objetivo organizar a oficina, lista de tarefas: revisar a moto; comprar racao; pagar conta de luz que ja paguei"}]}"#);
+        let r = dono("e a lista?", Some(&c), true,
+            "toca raca negra antiga depois curtidas", true).unwrap();
+        assert!(r.contains("\"tipo\":\"lista_estado\"")
+            && r.contains("revisar a moto")
+            && !r.contains("curtidas"), "{}", r);
+        let r2 = dono("e a fila?", Some(&c), true,
+            "toca raca negra antiga depois gian e giovani antiga depois curtidas",
+            true).unwrap();
+        assert!(r2.contains("\"tipo\":\"fila_estado\"")
+            && r2.contains("curtidas")
+            && !r2.contains("revisar a moto"), "{}", r2);
+        let r3 = dono("quais as pendencias da fila?", Some(&c), true,
+            "toca raca negra antiga depois curtidas", true);
+        assert!(r3.map(|x| !x.contains("lista_")).unwrap_or(true));
     }
     #[test]
     fn toca_sozinho_com_fila_guardada_e_executavel() {
