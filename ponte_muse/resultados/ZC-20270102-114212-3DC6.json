@@ -1,0 +1,63 @@
+{
+  "id": "ZC-20270102-114212-3DC6",
+  "tipo": "tarefa_navegador",
+  "consulta": "Preciso de um chaveiro 24 horas em Ipatinga",
+  "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+  "concluido_em": "2027-01-02T14:55:18.992414+00:00",
+  "status": "ok",
+  "executor": "codespace",
+  "itens37": [
+    {
+      "nome": "Chaveiro Já em Ipatinga",
+      "url": "https://chaveiro24h.com/chaveiro/chaveiro-ja-ipatinga-mg",
+      "telefone": "+5531986803582",
+      "endereco": "Av. Simon Bolívar, 1236, Cidade Nobre, Ipatinga - MG, 35162-410, Ipatinga, MG",
+      "horario": "24 horas",
+      "lat": -19.4649024,
+      "lon": -42.567042,
+      "fonte": "chaveiro24h.com"
+    },
+    {
+      "nome": "Chaveiro Ipatinga",
+      "url": "https://www.locaisdobrasil.com.br/encontre/chaveiro/ipatinga-mg/chaveiro-ipatinga-chaveiro-emergencial-24-horas/66c64ab7f99178ff57472391",
+      "telefone": "+5531985082281",
+      "endereco": "Passagem Peroba, 11 - Horto, Ipatinga - MG, 35160-312, Ipatinga, MG",
+      "horario": "24 horas",
+      "lat": -19.5059082,
+      "lon": -42.5717072,
+      "fonte": "locaisdobrasil.com.br"
+    },
+    {
+      "nome": "Chaveiro Ipatinga 24 Horas",
+      "url": "https://www.chaveiro24horasipatinga.com.br/",
+      "telefone": "+55 31 99799-5589",
+      "endereco": null,
+      "horario": "24 horas",
+      "lat": null,
+      "lon": null,
+      "fonte": "chaveiro24horasipatinga.com.br"
+    },
+    {
+      "nome": "Chaveiro 24h em Ipatinga",
+      "url": "https://chaveiroipatinga24h.com.br/",
+      "telefone": "+55-31-98339-9889",
+      "endereco": null,
+      "horario": "24 horas",
+      "lat": null,
+      "lon": null,
+      "fonte": "chaveiroipatinga24h.com.br"
+    },
+    {
+      "nome": "Chaveiros 24 horas em Ipatinga",
+      "url": "https://www.locaisdobrasil.com.br/encontre/chaveiros-24-horas/ipatinga-mg",
+      "telefone": null,
+      "endereco": "Rua Raimundo Corrêa , 93 - Ideal , Ipatinga - MG",
+      "horario": "24 horas",
+      "lat": null,
+      "lon": null,
+      "fonte": "locaisdobrasil.com.br"
+    }
+  ],
+  "etapas": "bing_rss:cand10;pagina_http_item1;pagina_http_erro_HTTPError;pagina_http_item2;pagina_http_item3;pagina_http_item4;pagina_http_erro_HTTPError;pagina_http_erro_HTTPError;pagina_http_item5",
+  "resumo": "Chaveiro Já em Ipatinga; Chaveiro Ipatinga; Chaveiro Ipatinga 24 Horas; Chaveiro 24h em Ipatinga; Chaveiros 24 horas em Ipatinga"
+}
