@@ -8722,16 +8722,66 @@ def _sessao24_salvar(**campos):
         _PENDENTE_PERSIST23["sessao_r2"] = False
         return False
 
+def _fila25_canonica(pend):
+    # bloco25 melhoria (internet): registro versionado com ID
+    # estavel (URI) + nome de exibicao no mesmo item e merge por
+    # campo; nome nao vive separado da URI p/ restart nao
+    # executar com lista de faixas vazia
+    # (spike-r.com/threshold/specs/offline-first-sync-model).
+    pend = dict(pend or {})
+    val = dict(pend.get("validacao") or {})
+    res = pend.get("resolucao") or {}
+    faixas = []
+    def add(uri, nome="", artista=""):
+        uri = str(uri or "").strip()
+        if not uri: return
+        for f in faixas:
+            if f["uri"] == uri:
+                if nome and not f["nome"]: f["nome"] = nome
+                if artista and not f["artista"]: f["artista"] = artista
+                return
+        faixas.append({"uri": uri, "nome": str(nome or ""),
+                       "artista": str(artista or "")})
+    for fonte in (pend.get("faixas"), val.get("faixas"),
+                  val.get("faixas_nomeadas")):
+        for f in fonte or []:
+            if isinstance(f, dict):
+                add(f.get("uri"), f.get("nome") or f.get("titulo"),
+                    f.get("artista") or f.get("artistas"))
+    for tr in (res.get("trechos") or []) if isinstance(res, dict) else []:
+        for f in (tr.get("faixas") or []) if isinstance(tr, dict) else []:
+            if isinstance(f, dict):
+                add(f.get("uri"), f.get("nome") or f.get("titulo"),
+                    f.get("artista") or f.get("artistas"))
+    nomes = list(pend.get("nomes") or val.get("nomes") or [])
+    for i, uri in enumerate(list(pend.get("uris") or val.get("uris") or [])):
+        add(uri, nomes[i] if i < len(nomes) else "")
+    pend["faixas"] = faixas
+    pend["uris"] = [f["uri"] for f in faixas]
+    pend["nomes"] = [f["nome"] or f["uri"] for f in faixas]
+    val["faixas"] = faixas; val["uris"] = pend["uris"]
+    val["nomes"] = pend["nomes"]; pend["validacao"] = val
+    pend["schema"] = 25; pend["dono_estado"] = "fila_spotify"
+    return pend
+
+def _fila25_resposta_nomes(resp, pend):
+    pend = _fila25_canonica(pend)
+    nomes = [f["nome"] for f in pend["faixas"] if f["nome"]]
+    if not nomes: return resp
+    linhas = "\n".join("%d) %s" % (i + 1, n) for i, n in enumerate(nomes))
+    if all(n in (resp or "") for n in nomes): return resp
+    return ((resp or "").rstrip() + "\nFaixas na ordem:\n" + linhas).strip()
+
 def _fila24_guardar_executada(chave, validacao, texto, plano=None,
                               resolucao=None):
     # bloco24: fila que TOCOU tambem persiste (antes: sucesso
     # nunca guardava e "toca" apagava a pendente -> restart/
     # sessao fresca sem pendente, sem historico p/ reconstruir).
-    pend = {"validacao": validacao,
+    pend = _fila25_canonica({"validacao": validacao,
             "uris": (validacao or {}).get("uris") or [],
             "texto": texto, "plano": plano or {},
             "resolucao": resolucao if isinstance(resolucao, dict) else {},
-            "tocou": True, "atualizado_em": time.time()}
+            "tocou": True, "atualizado_em": time.time()})
     _pendente_v162_guardar(chave, pend)
     _sessao24_salvar(fila=pend)
     return pend
@@ -8769,15 +8819,20 @@ def _pendente_merge23(destino, fonte):
             continue
         atual = destino.get(chave)
         if not isinstance(atual, dict):
-            destino[chave] = pend
+            destino[chave] = _fila25_canonica(pend)
             continue
         uris_novas = pend.get("uris") or []
         uris_atuais = atual.get("uris") or []
         if uris_novas and not uris_atuais:
-            destino[chave] = {**atual, **pend}
+            destino[chave] = _fila25_canonica({**atual, **pend})
         elif uris_novas and float(pend.get("atualizado_em") or 0) >= \
                 float(atual.get("atualizado_em") or 0):
-            destino[chave] = {**atual, **pend}
+            # bloco25: vencedor novo nao apaga nome/faixa rico
+            # do antigo p/ mesma URI (merge por campo, nao raso)
+            destino[chave] = _fila25_canonica(
+                {**atual, **pend,
+                 "faixas": (atual.get("faixas") or []) +
+                           (pend.get("faixas") or [])})
         elif not uris_atuais and pend.get("texto") and \
                 not atual.get("texto"):
             destino[chave] = {**atual, **pend}
@@ -8852,7 +8907,7 @@ def _pendente_v162_carregar():
 
 def _pendente_v162_guardar(chave, pendente):
     _pendente_v162_carregar()
-    pendente = dict(pendente or {})
+    pendente = _fila25_canonica(pendente or {})
     pendente.setdefault("atualizado_em", time.time())
     _pendente_merge23(_SPOTIFY_FILA_PENDENTE_V162,
                       {chave: pendente})
@@ -9022,9 +9077,10 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                 {"uris": pendente.get("uris") or []},
                 pendente.get("texto") or t, pendente.get("plano"),
                 pendente.get("resolucao"))
-        resp = iris160.resposta_execucao_v162(
-            pendente["validacao"], bool((execucao or {}).get("tocou")),
-            (execucao or {}).get("artista"))
+        resp = _fila25_resposta_nomes(iris160.resposta_execucao_v162(
+            _fila25_canonica(pendente)["validacao"],
+            bool((execucao or {}).get("tocou")),
+            (execucao or {}).get("artista")), pendente)
         return {"resposta": resp, "acao": "spotify_fila_v162",
                 "tocou": bool((execucao or {}).get("tocou")),
                 "fonte": "iris", "aprendeu": False, "falar": True,
@@ -9745,18 +9801,22 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
             r"\b(fila|lista|toca|falta|faltantes|pendencias|tarefas)\b", n):
         _s24 = _sessao24_ler() or {}
         _falas24 = []
-        if (_s24.get("fila") or {}).get("texto"):
+        # bloco25: dono explicito injeta so o estado dele;
+        # injetar fila+lista juntas trocava tarefas/faixas.
+        _quer_fila25 = bool(re.search(r"\b(fila|toca|musicas|faixas|spotify)\b", n))
+        _quer_lista25 = bool(re.search(r"\b(lista|tarefas|falta|faltantes)\b", n)) and not _quer_fila25
+        if _quer_fila25 and (_s24.get("fila") or {}).get("texto"):
             _falas24.append({"de": "danilo",
                              "texto": _s24["fila"]["texto"]})
-        if _s24.get("lista_texto"):
-            _falas24.append({"de": "danilo",
-                             "texto": _s24["lista_texto"]})
+        _lista25 = (_s24.get("lista_estado") or {}).get("texto") or _s24.get("lista_texto")
+        if _quer_lista25 and _lista25:
+            _falas24.append({"de": "danilo", "texto": _lista25})
         if _falas24:
             ctx = dict(ctx); ctx["ultimas"] = _falas24
             contexto = ctx
     if re.search(r"\b(lista|tarefas)\b\s*[:\-]", n) and \
             not re.search(r"\b(o que falta|e a lista|e a fila)\b", n):
-        _sessao24_salvar(lista_texto=t)  # criacao persiste na hora
+        _sessao24_salvar(lista_texto=t, lista_estado={"schema": 25, "dono_estado": "lista_tarefas", "texto": t})
     # Bloco 3 Rust: dono deterministico tipado (TV quebrada x
     # Spotify, lista faltantes sem contaminar a pergunta, fila
     # repetida idempotente). Bloco 4: lista/memoria estruturada
