@@ -979,6 +979,27 @@ pub fn noticia38_fonte(pubdate: bool, fonte: bool, link: bool) -> bool {
     link && (pubdate || fonte)
 }
 
+pub fn conversao39(texto: &str) -> Option<(&'static str, &'static str)> {
+    // bloco39 paridade: duas unidades mesma grandeza, conceitual fora
+    let n = crate::norm(texto);
+    if conceitual_conversao39(texto) { return None; }
+    if ["fotossintese","cotacao","dolar","saldo","trade","preco"].iter().any(|w| n.contains(w)) { return None; }
+    let un: &[(&str,&str)] = &[("milha","comprimento"),("polegada","comprimento"),("km","comprimento"),("metro","comprimento"),("libra","massa"),("kg","massa"),("galao","volume"),("litro","volume"),("fahrenheit","temperatura"),("celsius","temperatura")];
+    let ach: Vec<&(&str,&str)> = un.iter().filter(|(u,_)| n.contains(u)).collect();
+    if ach.len() < 2 { return None; }
+    Some((ach[0].0, ach[1].0))
+}
+pub fn conceitual_conversao39(texto: &str) -> bool {
+    let n = crate::norm(texto);
+    (n.contains("o que e") || n.contains("o que significa")) &&
+      ["milha","polegada","libra","galao","fahrenheit"].iter().any(|w| n.contains(w))
+}
+pub fn conversao39_fator_exato(unidade: &str) -> Option<&'static str> {
+    // NIST SP 811 Appendix B, fatores exatos
+    match unidade { "milha" => Some("1609.344"), "polegada" => Some("0.0254"),
+      "libra" => Some("0.45359237"), "galao" => Some("3.785411784"), _ => None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1169,5 +1190,15 @@ mod tests {
         assert_eq!(noticia38("me explica fotossintese"), None);
         assert!(noticia38_fonte(true,true,true));
         assert!(!noticia38_fonte(true,true,false)); assert!(noticia38_frescor("when:1d",false)); assert!(!noticia38_frescor("hoje",false)); assert!(!noticia38_frescor("when:1d",true));
+    }
+    #[test]
+    fn conversao39_unidades_nist() {
+        assert!(conversao39("quantos km sao 10 milhas?").is_some());
+        assert!(conversao39("converte 100 fahrenheit para celsius").is_some());
+        assert_eq!(conversao39("o que significa milha?"), None);
+        assert!(conceitual_conversao39("o que significa libra?"));
+        assert_eq!(conversao39("me explica fotossintese"), None);
+        assert_eq!(conversao39_fator_exato("milha"), Some("1609.344"));
+        assert_eq!(conversao39_fator_exato("libra"), Some("0.45359237"));
     }
 }
