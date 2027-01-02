@@ -55,9 +55,7 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
                      ordem; quando a TV voltar, me fala 'toca'.";
         }
         return Some(saida("tv_quebrada", &resp, "tv_quebrada", false, &[],
-            "Isso e a TV sem energia, Danilo, nao e o Spotify. Confere \
-             cabo e tomada, aperta o botao fisico da TV e, se nao \
-             acender nem a luzinha, e defeito de fonte."));
+            &resp)); // bloco13: falar_texto = resposta completa
     }
 
     // 2) TV/Spotify sem aparelho (sem sinal de hardware).
