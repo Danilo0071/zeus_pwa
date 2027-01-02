@@ -1,0 +1,29 @@
+{
+  "job_id": "PT-20270101-211519-B39E",
+  "criado_em": "2027-01-01T21:15:19-03:00",
+  "criado_ts": 1798848919.331927,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade parcial CCUSDT #4 1798848919",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento parcial, CCUSDT): ",
+  "dados": {
+    "simbolo": "CCUSDT",
+    "qtd_executado": 1412.0,
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 5.1078956,
+    "fracao_restante": 0.5,
+    "stop_usdt": 1.682539,
+    "evento": "parcial",
+    "ts": 1798848919,
+    "seq": 4
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
