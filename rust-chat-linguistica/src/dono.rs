@@ -228,9 +228,48 @@ mod tests {
         assert!(r3.contains("\"tipo\":\"fila_guardar\""), "{}", r3);
     }
     #[test]
+    fn fila_plano20_caixa_inativa_e_restrito() {
+        let c = ctx("{\"aparelho\":{\"tipo\":\"Speaker\",\"is_active\":false,\"is_restricted\":false}}");
+        let r = fila_plano(&c);
+        assert!(r.contains("transfer_play_start") && r.contains("start_direto"), "{}", r);
+        let c2 = ctx("{\"aparelho\":{\"tipo\":\"TV\",\"is_active\":true,\"is_restricted\":true}}");
+        assert!(fila_plano(&c2).contains("aparelho_restrito"));
+    }
+    #[test]
     fn fora_do_dono_e_none() {
         assert!(dono("qual o clima em ipatinga?", None, false, "", true).is_none());
         assert!(dono("o que falta pra receita de bolo?", None, false, "", true).is_none());
         assert!(dono("nao toca nada depois curtidas", None, false, "", true).is_none());
     }
+}
+
+// Bloco20: plano de execucao da fila. Spotify oficial: transfer
+// play=true garante reproducao no novo aparelho; start aceita
+// device_id; ordem entre endpoints nao garantida. Aparelho
+// restrito nao aceita controle: nao insiste nele, tenta o proximo.
+pub fn fila_plano(pedido: &J) -> String {
+    let ap = pedido.get("aparelho");
+    let txt = |k: &str| ap.and_then(|a| a.get(k)).map(|v| v.texto())
+        .unwrap_or_default();
+    let boolv = |k: &str| matches!(ap.and_then(|a| a.get(k)),
+        Some(crate::json::J::Bool(true)));
+    let tipo = norm(&txt("tipo"));
+    let ativo = boolv("is_active");
+    let restrito = boolv("is_restricted");
+    let estrategias: Vec<String> = if restrito {
+        Vec::new()
+    } else if ativo {
+        vec!["start_direto".into(), "transfer_play_start".into()]
+    } else if tipo == "speaker" || tipo == "tv" {
+        vec!["transfer_play_start".into(), "start_direto".into(),
+             "transfer_sem_play_start".into()]
+    } else {
+        vec!["start_direto".into(), "transfer_play_start".into(),
+             "transfer_sem_play_start".into()]
+    };
+    format!("{{\"estrategias\":{},\"tentar_candidatos\":true,\
+             \"max_candidatos\":3,\"confirmar\":\
+             \"is_playing_item_device\",\"motivo\":\"{}\"}}",
+        lista_json(&estrategias),
+        if restrito { "aparelho_restrito" } else { "ok" })
 }

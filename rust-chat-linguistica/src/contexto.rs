@@ -756,6 +756,7 @@ pub fn atender(pedido: &J) -> String {
         "rota_ordem" => crate::rota::ordem(&texto),
         "gate_compra" => crate::rota::gate_compra(&texto,
             &pedido.get("resposta").map(|v| v.texto()).unwrap_or_default()),
+        "fila_plano" => crate::dono::fila_plano(pedido),
         "estado" => "null".into(),
         _ => "null".into(),
     };
