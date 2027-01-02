@@ -1,0 +1,23 @@
+{
+  "job_id": "ZC-20270102-044425-4877",
+  "criado_em": "2027-01-02T04:44:25-03:00",
+  "criado_ts": 1798875865.6605253,
+  "origem": "app",
+  "chat_id": "zeus_chat",
+  "tipo": "tarefa_navegador",
+  "pedido": "Quanto custa um roteador Wi-Fi 6? Traz preço, loja e link do anúncio",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": null,
+  "dados": {
+    "destino": "codespace",
+    "origem": "app",
+    "novnc_url": "https://special-train-7v7gvwp546rwhrxxw-6080.app.github.dev/vnc.html?autoconnect=true&resize=scale",
+    "ferramenta": "anuncio31",
+    "consulta": "Quanto custa um roteador Wi-Fi 6? Traz preço, loja e link do anúncio",
+    "texto_anuncio31": "Quanto custa um roteador Wi-Fi 6? Traz preço, loja e link do anúncio"
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
