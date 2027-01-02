@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270101-222651-342F",
+  "criado_em": "2027-01-01T22:26:51-03:00",
+  "criado_ts": 1798853211.6534238,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao BANKUSDT #2 1798853211",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, BANKUSDT): Spread de BANKUSDT em 0.442% (> 0.150%): entrada adiada.",
+  "dados": {
+    "margem_max_pct": 5.0,
+    "stop_pct": 2.07,
+    "tp_pct": 4.5,
+    "preco": 0.01587,
+    "spread_pct": 0.4415011037527633,
+    "simbolo": "BANKUSDT",
+    "lado": "SELL",
+    "gate": "spread",
+    "motivo": "Spread de BANKUSDT em 0.442% (> 0.150%): entrada adiada.",
+    "job_id": "PLANO-BANKUSDT-1798853180",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798853211,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:BANKUSDT:spread",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
