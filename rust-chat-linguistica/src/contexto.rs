@@ -874,6 +874,19 @@ pub fn relogio_offset34(texto: &str) -> Option<i64> {
     else if t.contains("amanha") { Some(1) } else { Some(0) }
 }
 
+// bloco35 paridade: conta explicita (operador/raiz/por cento/verbo),
+// conceitual com numero fora.
+pub fn calculadora35(texto: &str) -> bool {
+    let t = crate::norm(texto);
+    if ["significa","o que e","como funciona","chance","chuva","backup",
+        "clima","que horas","farmacia","fotossintese"].iter().any(|x| t.contains(x)) { return false; }
+    let digito = t.chars().any(|c| c.is_ascii_digit());
+    let extenso = ["vinte","trinta","cem","mil","quinze"].iter().any(|x| t.contains(x));
+    (digito || extenso) && [" mais "," menos "," vezes ","dividido por",
+        "por cento","raiz","calcula","quanto e","quanto da","+","-","*","/"]
+        .iter().any(|x| t.contains(x))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1011,5 +1024,15 @@ mod tests {
         assert!(!funcionamento34("que horas sao agora em Ipatinga?"));
         assert_eq!(relogio_offset34("como fica o tempo amanha?"), None);
         assert_eq!(relogio_offset34("me explica fotossintese"), None);
+    }
+
+    #[test]
+    fn calculadora35_conta_explicita() {
+        assert!(calculadora35("quanto e 15 por cento de 200?"));
+        assert!(calculadora35("(2 + 3) * 4"));
+        assert!(calculadora35("vinte mais quinze"));
+        assert!(!calculadora35("70% de chance de chuva significa o que?"));
+        assert!(!calculadora35("que horas abre a farmacia?"));
+        assert!(!calculadora35("me explica fotossintese"));
     }
 }
