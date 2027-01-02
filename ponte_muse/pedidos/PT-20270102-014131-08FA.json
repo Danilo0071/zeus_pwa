@@ -1,0 +1,27 @@
+{
+  "job_id": "PT-20270102-014131-08FA",
+  "criado_em": "2027-01-02T01:41:31-03:00",
+  "criado_ts": 1798864891.5057013,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade nao_execucao DASHUSDT #2 1798864891",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento nao_execucao, DASHUSDT): nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: DASHUSDT (armar plano na zona atual): SELL IDOLUSDT preco_demo 0.02584 zona 0.0258482-0.0259518 dist +0.03% | SELL ZECUSDT preco_demo 942.6",
+  "dados": {
+    "preco": null,
+    "simbolo": "DASHUSDT",
+    "lado": "BUY",
+    "gate": "plano_fora_zona_replanejar",
+    "motivo": "nenhum plano na zona, vaga(s) livre(s) 3/3; leque sem plano: DASHUSDT (armar plano na zona atual): SELL IDOLUSDT preco_demo 0.02584 zona 0.0258482-0.0259518 dist +0.03% | SELL ZECUSDT preco_demo 942.66 zona 960.385-964.235 dist +1.88%",
+    "job_id": "PLANO-DASHUSDT-1798864873",
+    "tipo": "nao_execucao",
+    "evento": "nao_execucao",
+    "ts": 1798864891,
+    "seq": 2
+  },
+  "chave_decisao": "dedupe:nao_execucao:DASHUSDT:plano_fora_zona_replanejar",
+  "status": "pendente",
+  "versao_protocolo": 1
+}
