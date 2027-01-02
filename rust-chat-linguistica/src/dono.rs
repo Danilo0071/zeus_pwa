@@ -158,8 +158,16 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
     // sem pendente apos restart, "lista de musicas" caia em
     // tarefas. Isolamento de contexto por tarefa/dono
     // (weiyuai.cn/docs/blog/local-05-multi-intent-state).
+    // bloco28: vivo "lista as musicas da fila" nao casava e
+    // caia nas tarefas; dono musical explicito ampliado.
     if tem(&n, &["lista de musicas", "lista de faixas",
-            "minhas musicas", "quais faixas", "quais musicas"]) {
+            "lista as musicas", "lista as faixas",
+            "lista das musicas", "lista das faixas",
+            "musicas da fila", "faixas da fila",
+            "minhas musicas", "quais faixas", "quais musicas",
+            "quais sao as musicas", "quais sao as faixas",
+            "nome das musicas", "nomes das faixas",
+            "mostra as musicas", "mostra as faixas"]) {
         let segs = if !fila_ctx.is_empty() { fila_ctx.clone() }
                    else { sequencia_segmentos(pendente_texto) };
         let resp = fila_resp27(&segs, false);
@@ -185,7 +193,9 @@ pub fn dono(texto: &str, contexto: Option<&J>, pendente: bool,
     if lista_rust && (pede_lista24
         || (crate::lista::pede_faltantes(&n)
             && !(n.contains("fila") && !n.contains("lista"))
-            && !tem(&n, &["lista de musicas", "lista de faixas"]))) {
+            && !tem(&n, &["lista de musicas", "lista de faixas",
+                          "lista as musicas", "lista as faixas",
+                          "musicas da fila", "faixas da fila"]))) {
         if let Some(r) = crate::lista::responder(texto, contexto) {
             // sem projeto e sem itens: fluxo normal, nao fail-closed
             if r.tipo == "lista_sem_itens" && r.estado.projeto.is_empty() {
