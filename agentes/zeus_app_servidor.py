@@ -6910,9 +6910,12 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
             # (idempotencia protege efeito feito, nao intencao
             # pendente -- backendbytes.com/articles/
             # idempotency-patterns-distributed-systems).
+            # bloco22: pendente executavel volta acao spotify_fila_v162
+            # (nao _pendente): replayava guardada sem executor/diag.
+            # Replay so com tocou=True provado na resposta cacheada.
             if _est_f == "completo" and _res_f and str(
                     _res_f.get("acao") or "").startswith("spotify") \
-                    and _res_f.get("acao") != "spotify_fila_pendente_v162":
+                    and _res_f.get("tocou") is True:
                 _r_f = dict(_res_f); _r_f["final"] = True
                 _r_f["pedido"] = _pid_f
                 return _com_marcador(_r_f)
@@ -7418,6 +7421,24 @@ def _trace_rota(etapa, decisao, texto=""):
                             "chars":len(str(texto or ""))})
         del _ROTA_TRACE[:-24]
     except Exception: pass
+def _fila_diag22(etapa, erro=None, texto="", merge=False, **kw):
+    # bloco22: diag da fila NUNCA vazio apos tentativa. Vivo b21:
+    # fila repetida/toca voltava guardada e fila_diag20={} porque
+    # so _executar_fila20 escrevia diag e a rota parava antes
+    # (resolver falhou/sem URI/pendente sobrescrita/cache replay).
+    # Melhoria: decision trace completo, toda decisao com outcome
+    # nomeado (epochc.com/blog/agent-observability).
+    try:
+        if not merge:
+            _FILA_DIAG20.clear()
+        _d={"tocou": bool(_FILA_DIAG20.get("tocou")) if merge else False,
+            "etapa": etapa, "erro": erro}
+        _d.update({k:v for k,v in kw.items() if v is not None})
+        _FILA_DIAG20.update(_d)
+        _trace_rota("fila22", etapa+(":"+str(erro) if erro else ""), texto)
+    except Exception:
+        pass
+    return dict(_FILA_DIAG20)
 def prova_servidor_v154():
     return {"versao_servidor": VERSAO_SERVIDOR_V154,
              "arquivo_sha256_16": _ARQUIVO_SERVIDOR_SHA,
@@ -8140,6 +8161,10 @@ def _rota_iris_v165(t, contexto=None, spotify_comando=None):
         if not pendente:
             return None
         execucao = {}
+        if spotify_comando is None:
+            _fila_diag22("toca_sem_cliente", "sem_cliente_spotify", t)
+        elif not pendente.get("uris"):
+            _fila_diag22("toca_sem_uri", "sem_uri", t)
         if spotify_comando is not None and pendente["uris"]:
             execucao = _executar_fila20(
                 spotify_comando, pendente["uris"],
@@ -8479,7 +8504,7 @@ def _rota_iris_v163(t, contexto=None, spotify_comando=None):
                 if (_ex21 or {}).get("tocou"):
                     _resp21 = iris160.resposta_execucao_v162(
                         validacao, True, (_ex21 or {}).get("artista"))
-                    return {"resposta": _resp21,
+                    return {"resposta": _resp21, "tocou": True,
                             "acao": "spotify_fila_v162", "fonte": "iris",
                             "aprendeu": False, "falar": True,
                             "stream_frases": True, "falar_texto": _resp21}
@@ -8776,7 +8801,11 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
     if re.fullmatch(r"(confirma|confirmo|toca|pode tocar|sim|vai)[.!? ]*", n):
         pendente = _pendente_v162_obter(sessao)
         if not pendente:
+            _fila_diag22("toca_sem_pendente", "sem_pendente", t)
             return None
+        _fila_diag22("toca_pendente", None, t,
+                     pendente_uris=len(pendente.get("uris") or []),
+                     cliente=spotify_comando is not None)
         if spotify_comando is not None and not pendente.get("uris") \
                 and pendente.get("texto"):
             # pendente guardada sem URI (sem aparelho na hora):
@@ -8799,6 +8828,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             pendente["validacao"], bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
         return {"resposta": resp, "acao": "spotify_fila_v162",
+                "tocou": bool((execucao or {}).get("tocou")),
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
                 "falar_texto": resp}  # bloco14 voz=texto completo
@@ -8834,14 +8864,44 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             return None
         resolucao = None
         if spotify_comando is not None:
-            try:
-                bruto = spotify_comando(
-                    "resolver_plano_v158",
-                    json.dumps(iris160.pedido_resolucao_spotify(plano),
-                               ensure_ascii=False))
-                resolucao = json.loads(bruto) if isinstance(bruto, str) else bruto
-            except Exception:
-                resolucao = None
+            # bloco22 melhoria Spotify rate limit: 429/rate nao e
+            # sem aparelho; espera curta (Retry-After cap 2s) e
+            # retry 1x, senao diag nomeado resolver_rate_limit
+            # (developer.spotify.com/documentation/web-api/
+            # concepts/rate-limits). Antes: excecao/string rate
+            # virava resolucao=None -> pendente sem URI, executor
+            # nunca chamado, diag vazio.
+            for _tent22 in range(2):
+                try:
+                    bruto = spotify_comando(
+                        "resolver_plano_v158",
+                        json.dumps(iris160.pedido_resolucao_spotify(plano),
+                                   ensure_ascii=False))
+                    resolucao = json.loads(bruto) if isinstance(bruto, str) else bruto
+                except Exception as _er22:
+                    resolucao = None
+                    _fila_diag22("resolver_excecao", type(_er22).__name__, t)
+                    break
+                _rate22 = (isinstance(bruto, str) and any(
+                    k in bruto.lower() for k in
+                    ("429", "rate", "muitos comandos", "retry"))) or (
+                    isinstance(resolucao, dict) and (
+                        resolucao.get("status") == 429
+                        or "429" in str(resolucao.get("erro") or "")))
+                if _rate22 and _tent22 == 0:
+                    _fila_diag22("resolver_rate_retry", "rate_limit", t)
+                    time.sleep(1.0)
+                    continue
+                if _rate22:
+                    _fila_diag22("resolver_rate_limit", "rate_limit", t)
+                    resolucao = None
+                elif not isinstance(resolucao, dict):
+                    _fila_diag22("resolver_resposta_invalida",
+                                 "resposta_nao_json", t)
+                    resolucao = None
+                break
+        else:
+            _fila_diag22("resolver_sem_cliente", "sem_cliente_spotify", t)
         validacao = iris160.validar_fila_v162(plano, resolucao)
         _nomes = " depois ".join(
             str(_tr.get("rotulo") or _tr.get("termo") or "")
@@ -8865,10 +8925,14 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             if (_ex17 or {}).get("tocou"):
                 _resp17 = iris160.resposta_execucao_v162(
                     validacao, True, (_ex17 or {}).get("artista"))
-                return {"resposta": _resp17, "acao": "spotify_fila_v162",
+                return {"resposta": _resp17, "acao": "spotify_fila_v162", "tocou": True,
                         "fonte": "iris", "aprendeu": False, "falar": True,
                         "stream_frases": True, "falar_texto": _resp17}
         if _sem_aparelho:
+            if not validacao.get("uris"):
+                _fila_diag22("sem_aparelho_sem_uri",
+                             "resolver_sem_uri" if resolucao is None
+                             else "sem_uri", t, merge=bool(_FILA_DIAG20))
             # Danilo 01/01: Spotify nao ligado na TV = detectar sem
             # aparelho ativo, GUARDAR a fila pendente e dizer isso;
             # nunca "sem ferramenta"/erro seco. Vale tambem quando
@@ -8946,7 +9010,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
                 if (_ex21 or {}).get("tocou"):
                     _resp21 = iris160.resposta_execucao_v162(
                         validacao, True, (_ex21 or {}).get("artista"))
-                    return {"resposta": _resp21,
+                    return {"resposta": _resp21, "tocou": True,
                             "acao": "spotify_fila_v162", "fonte": "iris",
                             "aprendeu": False, "falar": True,
                             "stream_frases": True, "falar_texto": _resp21}
@@ -8978,6 +9042,7 @@ def _rota_iris_v162(t, contexto=None, spotify_comando=None):
             validacao, bool((execucao or {}).get("tocou")),
             (execucao or {}).get("artista"))
         return {"resposta": resp, "acao": "spotify_fila_v162",
+                "tocou": bool((execucao or {}).get("tocou")),
                 "fonte": "iris", "aprendeu": False, "falar": True,
                 "stream_frases": True,
                 "falar_texto": resp}  # bloco14 voz=texto completo
@@ -9101,7 +9166,7 @@ def _rota_iris_v161(t, contexto=None, spotify_comando=None):
                 if (_ex21 or {}).get("tocou"):
                     _resp21 = iris160.resposta_execucao_v162(
                         validacao, True, (_ex21 or {}).get("artista"))
-                    return {"resposta": _resp21,
+                    return {"resposta": _resp21, "tocou": True,
                             "acao": "spotify_fila_v162", "fonte": "iris",
                             "aprendeu": False, "falar": True,
                             "stream_frases": True, "falar_texto": _resp21}
@@ -9485,8 +9550,13 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                              pendente_texto=str(_pend3.get("texto") or ""))
         except Exception:
             _r3 = None
-        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida", "fila_estado") \
-                and spotify_comando is not None:
+        if _r3 and _r3.get("tipo") in ("fila_guardar", "fila_repetida", "fila_estado"):
+            _fila_diag22("dono_"+str(_r3.get("tipo")), None, t,
+                         pendente_uris=len(_pend3.get("uris") or []),
+                         cliente=spotify_comando is not None)
+            if spotify_comando is None:
+                _fila_diag22("dono_sem_cliente", "sem_cliente_spotify", t)
+                return _r3
             # bloco16: repetida idempotente nao e no-op eterno;
             # revalida aparelho ativo na hora de executar (caixa
             # ativa vol70 no vivo e fila nao tocou). Melhoria:
@@ -9506,10 +9576,19 @@ def _dono_conversa19(t, contexto=None, spotify_comando=None):
                     _exec3.get("resposta") or ""):
                 return _exec3
             if _r3.get("tipo") == "fila_guardar":
-                _pendente_v162_guardar(dono, {
-                    "validacao": {"resposta": "", "uris": [],
-                                  "pendente": True},
-                    "uris": [], "texto": t, "plano": {}})
+                # bloco22: guardar com uris=[] apagava a pendente
+                # COM uris que o v162 acabara de guardar; repetida/
+                # toca ficava sem URI e nunca chamava executor.
+                _atual22 = _pendente_v162_obter(dono) or {}
+                if not _atual22.get("uris"):
+                    _pendente_v162_guardar(dono, {
+                        "validacao": {"resposta": "", "uris": [],
+                                      "pendente": True},
+                        "uris": [], "texto": t, "plano": {}})
+                else:
+                    _fila_diag22("pendente_uris_preservadas", None, t,
+                                 merge=True,
+                                 pendente_uris=len(_atual22["uris"]))
             return _r3
         if _r3 and re.search(r"falta, Danilo: (qual|o nome|o objetivo)\b",
                              str(_r3.get("resposta") or "")):
@@ -10067,7 +10146,11 @@ def _rota_direta_com_prazo(texto, contexto=None, spotify_comando=None,
     existente = _pedido_existente(owner, conversa_id, texto)
     if existente is not None:
         pid_ex, estado_ex, res_ex = existente
-        if estado_ex == "completo" and res_ex:
+        if estado_ex == "completo" and res_ex and not (
+                str(res_ex.get("acao") or "").startswith("spotify_fila")
+                and res_ex.get("tocou") is not True):
+            # bloco22: fila guardada/pendente cacheada reexecuta,
+            # nunca replay (diag vazio no vivo b21).
             # bloco12: cache completo nao fura ficha do sintoma
             _ficha_cache = _ficha_antes_pesquisa(texto)
             if _ficha_cache:
