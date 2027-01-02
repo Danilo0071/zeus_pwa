@@ -456,3 +456,18 @@ def rota_ordem_rust(texto):
                  tipo=(res or {}).get("ordem") if isinstance(res, dict)
                  else None)
     return res if isinstance(res, dict) and res.get("ordem") else None
+
+
+# --- bloco 11: gate de evidencia da compra no Rust ---
+def gate_compra_rust(texto, resposta):
+    """Compra so completa com preco E fonte URL na resposta.
+    None/falha = servidor usa guarda Python equivalente.
+    Rollback: ZEUS_GATE_COMPRA_RUST=0."""
+    if not _ligado() or os.getenv("ZEUS_GATE_COMPRA_RUST", "1").strip() == "0":
+        return None
+    d = _ctx("gate_compra", texto, extra={"resposta": resposta or ""})
+    res = (d or {}).get("resultado")
+    _DIAG.update(op="gate_compra", chamadas=_DIAG["chamadas"] + 1,
+                 tipo="completo" if isinstance(res, dict)
+                 and res.get("completo") else "parcial")
+    return res if isinstance(res, dict) and "completo" in res else None

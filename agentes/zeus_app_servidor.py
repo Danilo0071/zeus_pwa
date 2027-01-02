@@ -5279,6 +5279,40 @@ def _sintese_pesquisa_hedge(prompt, tokens=800):
     tele["sintese_ms"] = int((time.monotonic()-t0)*1000)
     return "", tele
 
+def _gate_compra_resposta(texto, r):
+    """Bloco11 citation gate: compra sem preco e/ou fonte URL nao
+    sai como completa; parcial honesto nomeando o que faltou,
+    sem inventar preco nem fonte. Rust decide, Python espelha."""
+    try:
+        if not isinstance(r, dict) or not r.get("resposta"):
+            return r
+        g = None
+        try:
+            from agentes.zeus_linguistica_rust import gate_compra_rust as _g
+        except Exception:
+            from zeus_linguistica_rust import gate_compra_rust as _g
+        g = _g(texto, str(r.get("resposta") or ""))
+        if g is None:
+            n = _sem_acento(texto or ""); resp = str(r.get("resposta") or "")
+            compra = bool(re.search(r"\b(comprar|compra|preco|loja|oferta)\b|quanto custa|onde compro", n))
+            falt = (["preco"] if compra and not re.search(r"R\$\s*\d", resp) else []) + \
+                   (["fonte"] if compra and "http" not in resp else [])
+            g = {"compra": compra, "completo": not falt, "faltando": falt}
+        if not g.get("compra"):
+            return r
+        r = dict(r); r["completo"] = bool(g.get("completo"))
+        r["faltando"] = list(g.get("faltando") or [])
+        if not g.get("completo") and "parcial honesto" not in _sem_acento(r["resposta"]):
+            falta = " e ".join("preco confirmado" if f == "preco" else "fonte com link"
+                                for f in r["faltando"])
+            r["resposta"] = str(r["resposta"]).rstrip() + (
+                "\nParcial honesto, Danilo: nao confirmei %s nesta "
+                "busca; nao vou inventar. Pede de novo que eu tento "
+                "outra fonte." % falta)
+        return r
+    except Exception:
+        return r
+
 def _pesquisa_agente(texto):
     """Pesquisa longa sem fila: rotas deterministicas (trade/clima/
     github/docs), busca multi-consulta ranqueada com URL obrigatoria,
@@ -5310,12 +5344,12 @@ def _pesquisa_agente(texto):
             # v155 deterministico com preco real nao espera LLM 16s nem
             # vira lista de titulos; parcial honesto ja vem no comparativo.
             _resp=_comp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
-            return {"resposta":_limpar_fonte_vazia(_resp),"acao":"pesquisa_agente",
+            return _gate_compra_resposta(t, {"resposta":_limpar_fonte_vazia(_resp),"acao":"pesquisa_agente",
                     "fonte":"web","aprendeu":False,
                     "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"comparativo_v155"},
                     "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":False,
                              "telemetria":dict(_PESQUISA_TELEMETRIA_ULTIMA),
-                             "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]}}
+                             "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]}})
     fontes=_fontes_linhas(resultados)
     web=_pacote_evidencia(resultados)  # v154 frases de campo por fonte
     fraca=len(resultados)<2
@@ -5385,12 +5419,12 @@ def _pesquisa_agente(texto):
     if fontes:
         resp=resp+"\n\nFontes:\n"+_fontes_linhas(resultados[:3])
     resp=_limpar_fonte_vazia(resp)
-    return {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
+    return _gate_compra_resposta(t, {"resposta":resp,"acao":"pesquisa_agente","fonte":"web",
             "interpretacao":{"intencao":"pesquisa_agente","fonte_entendimento":"pesquisa_longa"},
             "dados":{"urls":[r["url"] for r in resultados],"busca_fraca":fraca,
                      "telemetria":dict(_PESQUISA_TELEMETRIA_ULTIMA,**_tele_sintese),
                      "fontes_titulos":[str(r.get("titulo") or "")+" "+str(r.get("trecho") or "") for r in resultados]},
-            "aprendeu":False}
+            "aprendeu":False})
 
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
@@ -10033,6 +10067,11 @@ def _rota_direta_v153(texto, contexto=None, spotify_comando=None, interaction_id
         VERSAO_SERVIDOR_V153, _ARQUIVO_SERVIDOR_SHA, os.getpid(),
         len(str(texto or ""))), flush=True)
     r = _resposta_foto_anexada(texto, contexto)
+    # bloco11: ficha do sintoma ANTES do deterministico na rota
+    # direta tambem (noticia/comparacao capturavam antes da ficha;
+    # wrapper ja fazia). Miss segue fluxo normal.
+    if r is None:
+        r = _ficha_antes_pesquisa(texto)
     # v156 deterministico ANTES do codigo: 51 planilha gastos caia no
     # arquetipo item21; padroes 51-100 especificos nao capturam 21-50
     # (regressao 44/45/49 no teste v156).
