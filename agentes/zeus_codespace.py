@@ -1,7 +1,7 @@
 """Ponte Zeus -> Codespace: pedido de busca abre o navegador no desktop.
-Bloco31 correcao10: daemon COMPLETO com ferramenta anuncio31 neste
+Bloco31 correcao11: daemon COMPLETO com ferramenta anuncio31 neste
 arquivo (sync do restart nao reverte mais; snippet solto apagado)."""
-import json, os, re, socket, subprocess, time
+import json, os, re, socket, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -407,13 +407,35 @@ def _preparar_clone():
     email = _git("config", "user.email").stdout.strip() or "Danilo0071@users.noreply.github.com"
     _git("config", "user.name", nome, cwd=CLONE); _git("config", "user.email", email, cwd=CLONE)
 
+def _autoatualizar_daemon():
+    # correcao11: workspace do Codespace pode estar commits atras
+    # (daemon velho sem anuncio31). O clone da ponte puxa main a
+    # cada volta; se o daemon do clone mudou, re-executa dele.
+    # Nao toca no workspace nem nas alteracoes nao commitadas dele.
+    import hashlib
+    alvo=CLONE/"agentes"/"zeus_codespace.py"
+    try:
+        bruto=alvo.read_bytes(); meu=Path(__file__).read_bytes()
+    except Exception:
+        return
+    if bruto==meu: return
+    marca=hashlib.sha256(bruto).hexdigest()[:16]
+    if os.environ.get("ZEUS_DAEMON_REEXEC")==marca: return
+    print("ZEUS_DAEMON_AUTOATUALIZA "+marca, flush=True)
+    os.environ["ZEUS_DAEMON_REEXEC"]=marca
+    os.execv(sys.executable,[sys.executable,str(alvo)])
+
 def daemon(intervalo=3):  # correcao9: fila ZC responde dentro do orcamento do chat
     _preparar_clone(); garantir_desktop()
+    # correcao11: importar agentes do clone atualizado, nunca do
+    # workspace defasado do Codespace.
+    if str(CLONE) not in sys.path: sys.path.insert(0,str(CLONE))
     print("ZEUS_CODESPACES_DAEMON_ON clone=" + str(CLONE), flush=True)
     feitos = set()
     while True:
         try:
             _git("pull", "--ff-only", "origin", "main", cwd=CLONE)
+            _autoatualizar_daemon()
             pedidos = sorted((CLONE / "ponte_muse" / "pedidos").glob("*.json"))
             for arq in pedidos:
                 try:
@@ -427,6 +449,17 @@ def daemon(intervalo=3):  # correcao9: fila ZC responde dentro do orcamento do c
                 if res.exists():
                     feitos.add(pid); continue
                 dados = p.get("dados") or {}
+                if dados.get("ferramenta")=="anuncio31":
+                    # correcao11: job despachado com start403 e daemon
+                    # dormindo nao executa velho quando acordar.
+                    _criado=str(dados.get("criado_em") or p.get("criado_em") or p.get("created_at") or "")
+                    try:
+                        _dt=datetime.fromisoformat(_criado.replace("Z","+00:00"))
+                        if _dt.tzinfo is None: _dt=_dt.replace(tzinfo=timezone.utc)
+                        if (datetime.now(timezone.utc)-_dt).total_seconds()>900:
+                            feitos.add(pid); continue
+                    except Exception:
+                        pass
                 consulta = dados.get("consulta") or p.get("pedido") or p.get("descricao") or ""
                 dados.setdefault("consulta", consulta)
                 try:

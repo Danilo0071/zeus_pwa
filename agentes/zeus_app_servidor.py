@@ -4990,14 +4990,15 @@ def _codespace_anuncios31(texto, espera_s=None):
                          {"ok":bool(zc.acordar_codespace())})
         except Exception: _diag_start={"ok":False,"erro":"start_excecao"}
         acordou=bool(_diag_start.get("ok"))
+        # correcao11: start403 (escopo codespace) NAO aborta o job.
+        # Codespace acordado manual tem daemon respondendo na fila ZC
+        # mesmo sem o servidor poder dar start (oficial GitHub: start
+        # exige escopo codespace). Despacha e sonda o daemon por ate
+        # 60s; se ninguem responder, diag job_start403_sem_daemon e
+        # o local nao empilha (orcamento do chat). Wake autonomo
+        # continua exigindo token com escopo codespace.
         if not acordou:
-            _diag31_chamada("codespace_anuncio31",0,
-                "start_negado_%s_token_%s_nome_%s_estado_%s"%(
-                    _diag_start.get("erro") or "desconhecido",
-                    _diag_start.get("token_env") or "?",
-                    _diag_start.get("nome_fonte") or "?",
-                    _diag_start.get("estado") or "?"),None)
-            return []
+            espera=min(espera,60.0)
         r=zc.pedir_ferramenta_computador(texto,"anuncio31",
             {"texto_anuncio31":texto},origem="app") or {}
         job=str(r.get("job_id") or "")
@@ -5009,7 +5010,7 @@ def _codespace_anuncios31(texto, espera_s=None):
             from zeus_ponte_muse import adaptador_github as _ag31
         except Exception:
             _diag31_chamada("codespace_anuncio31",0,_erro_http(_e),None); return []
-    fim=time.monotonic()+espera; anuncios=[]; erro="job_espera_%ss_start%s_estado_%s"%(int(espera),_diag_start.get("start_status") or _diag_start.get("get_status") or 0,_diag_start.get("estado") or "?")
+    fim=time.monotonic()+espera; anuncios=[]; erro=("job_espera_%ss_start%s_estado_%s" if acordou else "job_start403_sem_daemon_%ss_start%s_estado_%s")%(int(espera),_diag_start.get("start_status") or _diag_start.get("get_status") or 0,_diag_start.get("estado") or "?")
     while True:
         try:
             gh=_ag31()
@@ -8130,7 +8131,7 @@ def prova_servidor_v154():
              "fila_linhagem27": list(_FILA_LINHAGEM27),
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
-             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao10_start_diag_escopo_espera_fria", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
+             "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao11_despacha_start403_daemon_acordado", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
              "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
