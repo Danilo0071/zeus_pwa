@@ -1,0 +1,28 @@
+{
+  "job_id": "PT-20270102-054320-77B7",
+  "criado_em": "2027-01-02T05:43:20-03:00",
+  "criado_ts": 1798879400.0153723,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade breakeven ZENUSDT #2 1798879400",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento breakeven, ZENUSDT): ",
+  "dados": {
+    "simbolo": "ZENUSDT",
+    "lado": "SHORT",
+    "pnl_usdt": null,
+    "pnl_status": "marcado",
+    "pnl_marcado_liquido_posicao_usdt": 2.26896596,
+    "stop_usdt": 0.85490725,
+    "r_usdt": 3.419629,
+    "pico_pnl": 2.268966,
+    "evento": "breakeven",
+    "ts": 1798879400,
+    "seq": 2
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
