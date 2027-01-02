@@ -954,6 +954,28 @@ pub fn local37_despacho37(executor: &str) -> bool {
     executor != "codespace"
 }
 
+pub fn conceitual_noticia38(texto: &str) -> bool {
+    // bloco38 paridade: conceitual antes da busca de manchete
+    let n = crate::norm(texto);
+    ["o que e","o que significa","significado de","para que serve"].iter().any(|w| n.contains(w))
+        && (n.contains("noticia") || n.contains("manchete"))
+}
+pub fn noticia38(texto: &str) -> Option<&'static str> {
+    // bloco38 paridade: manchete com pubDate/fonte/link, conceitual fora
+    let n = crate::norm(texto);
+    if conceitual_noticia38(texto) { return None; }
+    if ["fotossintese","saldo","trade","vai chover","cotacao do dolar"].iter().any(|w| n.contains(w)) { return None; }
+    if !["noticia","manchete","novidade","o que rolou","o que aconteceu","me atualiza"].iter().any(|w| n.contains(w)) { return None; }
+    if n.contains("bitcoin") { return Some("bitcoin"); }
+    if n.contains("ipatinga") { return Some("ipatinga"); }
+    if n.contains("economia") { return Some("economia"); }
+    Some("brasil")
+}
+pub fn noticia38_fonte(pubdate: bool, fonte: bool, link: bool) -> bool {
+    // bloco38: item so entra com titulo/link; data/fonte rotuladas
+    link && (pubdate || fonte)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1133,5 +1155,16 @@ mod tests {
         assert_eq!(local37_dist37(false,true,false), Some("endereco_geocodificado"));
         assert_eq!(local37_dist37(false,false,false), None);
         assert!(!local37_busca37("brave_captcha"));
+    }
+
+    #[test]
+    fn noticia38_manchete_data_fonte() {
+        assert_eq!(noticia38("quais as noticias do bitcoin hoje?"), Some("bitcoin"));
+        assert_eq!(noticia38("me conta uma noticia de Ipatinga"), Some("ipatinga"));
+        assert_eq!(noticia38("o que significa noticia?"), None);
+        assert!(conceitual_noticia38("o que significa manchete?"));
+        assert_eq!(noticia38("me explica fotossintese"), None);
+        assert!(noticia38_fonte(true,true,true));
+        assert!(!noticia38_fonte(true,true,false));
     }
 }
