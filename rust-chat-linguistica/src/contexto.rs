@@ -826,7 +826,14 @@ pub fn clima_offset33(texto: &str) -> Option<i64> {
     let follow = ["depois de amanha", "e depois de amanha",
         "depois de amanha, como fica", "e depois de amanha, como fica"]
         .contains(&curto);
-    if !follow && !(t.contains("clima") || t.contains("chuva")
+    // correcao2 bloco33: frase completa com tempo+cidade/data
+    // ("depois de amanha, como fica o tempo em Ipatinga?")
+    // tambem e clima, antes do fallback sem data.
+    let tempo_cidade = t.contains("como fica o tempo")
+        || t.contains("como ta o tempo") || t.contains("como esta o tempo")
+        || t.contains("tempo em ") || t.contains("tempo hoje")
+        || t.contains("tempo amanha") || t.contains("tempo depois");
+    if !follow && !tempo_cidade && !(t.contains("clima") || t.contains("chuva")
         || t.contains("chover") || t.contains("temperatura")
         || t.contains("previsao") || t.contains("quantos graus")) {
         return None;
@@ -955,6 +962,8 @@ mod tests {
         assert_eq!(clima_offset33("clima depois de amanha"), Some(2));
         assert_eq!(clima_offset33("temperatura hoje"), Some(0));
         assert_eq!(clima_offset33("e depois de amanha, como fica?"), Some(2));
+        assert_eq!(clima_offset33("e depois de amanha, como fica o tempo em Ipatinga?"), Some(2));
+        assert_eq!(clima_offset33("como fica o tempo hoje em Ipatinga?"), Some(0));
         assert_eq!(clima_offset33("me explica fotossintese"), None);
     }
 }
