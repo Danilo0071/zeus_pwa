@@ -1,0 +1,31 @@
+{
+  "job_id": "PT-20270102-055435-2021",
+  "criado_em": "2027-01-02T05:54:35-03:00",
+  "criado_ts": 1798880075.1479313,
+  "origem": "trade",
+  "chat_id": "6832895567",
+  "tipo": "evento_trade",
+  "pedido": "evento_trade saida HYPEUSDT #3 1798880075",
+  "foto": null,
+  "foto_mime": null,
+  "prompt": "Relato de trade para a CEO (evento saida, HYPEUSDT): STEP_TRAILING_TP — degrau 0 travado em +0.88 USDT líquidos (pnl líquido +1.0254, pico +2.4959, buffer entrega 0.1459)",
+  "dados": {
+    "simbolo": "HYPEUSDT",
+    "lado": "SHORT",
+    "codigo": "STEP_TRAILING_TP",
+    "motivo": "STEP_TRAILING_TP — degrau 0 travado em +0.88 USDT líquidos (pnl líquido +1.0254, pico +2.4959, buffer entrega 0.1459)",
+    "pnl_usdt": 0.0,
+    "pnl_status": "ok",
+    "pnl_realizado_bruto_usdt": 0.0,
+    "comissao_usdt": 0.0,
+    "pnl_marcado_liquido_posicao_usdt": 1.025415692,
+    "preco_saida": 67.704,
+    "qtd": 4.31,
+    "evento": "saida",
+    "ts": 1798880075,
+    "seq": 3
+  },
+  "chave_decisao": null,
+  "status": "pendente",
+  "versao_protocolo": 1
+}
