@@ -501,9 +501,20 @@ pub fn resposta_correcao(texto: &str, contexto: Option<&J>) -> Option<Resposta> 
 // ---------- continuacao / memoria ----------
 pub fn continuacao_tipo(texto: &str) -> &'static str {
     let n = norm(texto);
+    // bloco32: dono fila/lista/Spotify nao e continuacao de texto;
+    // "me explica <assunto novo>" tambem nao repete a anterior.
     if tem_frase(&n, &["continua tocando", "pula essa musica",
-                       "passa essa musica", "continua a musica"]) {
-        return ""; // Spotify, nao continuacao de texto
+                       "passa essa musica", "continua a musica",
+                       "spotify", "musica", "fila", "lista", "toca"]) {
+        return "";
+    }
+    if n.trim_start().starts_with("me explica") {
+        let resto = n.trim_start().trim_start_matches("me explica")
+            .trim_start_matches(" direito").trim();
+        if !resto.is_empty() && resto != "isso" && resto != "de novo"
+            && resto != "melhor" && resto != "mais simples" {
+            return "";
+        }
     }
     if tem_frase(&n, &["nao entendi", "me explica", "explica melhor",
                        "explica de novo", "explica isso melhor",
@@ -555,9 +566,30 @@ pub fn resposta_continuacao(texto: &str, contexto: Option<&J>) -> Option<Respost
         return resp(format!("Resumindo, Danilo: {}", frases[..frases.len().min(2)].join(" ")),
                     "continuacao_resumir");
     }
-    resp(format!("Explicando mais simples, Danilo: {}",
-                 frases[..frases.len().min(5)].join(" ")),
-         "continuacao_explicar")
+    // bloco32 linguagem simples oficial (frases curtas, uma
+    // ideia por frase, palavra simples): quebra clausula longa
+    // em ;/porque/mas/entao, troca palavra dificil, max 4 curtas.
+    let mut curtas: Vec<String> = Vec::new();
+    for frase in &frases {
+        let mut f = frase.to_string();
+        for (dificil, simples) in [("utilizar", "usar"),
+            ("aproximadamente", "mais ou menos"), ("entretanto", "mas"),
+            ("portanto", "entao"), ("verificar", "conferir"),
+            ("atualmente", "hoje"), ("posteriormente", "depois")] {
+            f = f.replace(dificil, simples);
+        }
+        for parte in f.split(';') { // virgula decimal nao quebra
+            let parte = parte.trim().trim_end_matches(['.', '!', '?']);
+            if parte.split_whitespace().count() >= 3 {
+                curtas.push(format!("{}.", parte));
+            }
+            if curtas.len() >= 4 { break; }
+        }
+        if curtas.len() >= 4 { break; }
+    }
+    if curtas.is_empty() { curtas.push(frases[0].to_string()); }
+    resp(format!("Explicando mais simples, Danilo: {}", curtas.join(" ")),
+         "continuacao_explicar_simples")
 }
 
 pub fn resposta_memoria_caso(texto: &str, contexto: Option<&J>) -> Option<Resposta> {
