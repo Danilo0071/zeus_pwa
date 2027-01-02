@@ -6342,7 +6342,7 @@ def _pesquisa_agente(texto):
 # mantem numero/nome/assunto, sem inventar fato novo.
 _ULTIMA_RESPOSTA32={"texto":"","acao":""}
 def _tipo_continuacao32(texto):
-    n=_sem_acento(str(texto or "")).strip().strip("?!.")
+    n=_sem_acento(str(texto or "")).strip().rstrip("?!. ")
     n=re.sub(r"^(zeus|senhor do olimpio)[, ]+","",n)
     if re.search(r"\b(spotify|musica|fila|lista|toca|tocando|curtidas)\b",n):
         return ""  # dono fila/lista/Spotify, nao continuacao de texto
@@ -6461,6 +6461,87 @@ def _guardar_ultima32(r):
                 _ULTIMA_RESPOSTA32.update(texto=txt[:4000],acao=str(r.get("acao") or ""))
     except Exception: pass
     return r
+# bloco35 calculadora dono unico rota viva. Fonte oficial Python:
+# ast.parse(mode="eval") monta a arvore sem executar e so nos
+# permitidos (numero/+ - * / ** parenteses) sao avaliados com
+# Decimal (sem eval, sem float binario): docs.python.org/3/library/ast.html
+# e docs.python.org/3/library/decimal.html
+_NUM35={"zero":0,"um":1,"uma":1,"dois":2,"duas":2,"tres":3,"quatro":4,"cinco":5,"seis":6,"sete":7,"oito":8,"nove":9,"dez":10,"onze":11,"doze":12,"treze":13,"catorze":14,"quatorze":14,"quinze":15,"dezesseis":16,"dezessete":17,"dezoito":18,"dezenove":19,"vinte":20,"trinta":30,"quarenta":40,"cinquenta":50,"sessenta":60,"setenta":70,"oitenta":80,"noventa":90,"cem":100,"cento":100,"duzentos":200,"duzentas":200,"trezentos":300,"trezentas":300,"quatrocentos":400,"quatrocentas":400,"quinhentos":500,"quinhentas":500,"seiscentos":600,"seiscentas":600,"setecentos":700,"setecentas":700,"oitocentos":800,"oitocentas":800,"novecentos":900,"novecentas":900}
+def _extenso35(n):
+    palavras=n.split(); out=[]; i=0
+    while i<len(palavras):
+        w=palavras[i]
+        if w not in _NUM35 and w!="mil": out.append(w); i+=1; continue
+        total=atual=0; consumiu=False
+        while i<len(palavras):
+            q=palavras[i]
+            if q=="e" and consumiu and i+1<len(palavras) and (palavras[i+1] in _NUM35 or palavras[i+1]=="mil"): i+=1; continue
+            if q=="mil": atual=(atual or 1)*1000; total+=atual; atual=0; consumiu=True; i+=1; continue
+            if q in _NUM35: atual+=_NUM35[q]; consumiu=True; i+=1; continue
+            break
+        out.append(str(total+atual))
+    return " ".join(out)
+def _fmt35(v):
+    from decimal import Decimal
+    if v==v.to_integral_value(): return f"{int(v):,}".replace(",",".")
+    txt=f"{v.normalize():f}"
+    inteiro,_,frac=txt.partition(".")
+    sinal="-" if inteiro.startswith("-") else ""
+    inteiro=inteiro.lstrip("-")
+    return sinal+f"{int(inteiro):,}".replace(",",".")+","+frac.rstrip("0")
+def _calculadora35(texto,contexto=None):
+    n=_sem_acento(str(texto or "")).strip().rstrip("?!. ")
+    n=re.sub(r"^(zeus[, ]+|pra mim[, ]+|me (diz|diga|fala|fale)[, ]+)","",n)
+    if not n or _horario_funcionamento34(texto): return None
+    if re.search(r"\b(significa|quer dizer|o que e|o que sao|por que|porque|como funciona|pra que serve|para que serve|diferenca entre|chance|probabilidade|chuva|chover|backup|previsao|clima|temperatura|que horas|que dia|farmacia|fotossintese|spotify|musica|lista|aluguel|roteador)\b",n): return None
+    verbo=bool(re.match(r"(calcula|calcule|calcular|conta|faz a conta|faca a conta|resolve|resolva|resultado de|quanto (e|da|fica|seria))\b",n))
+    expr=re.sub(r"^(calcula|calcule|calcular|conta|faz a conta|faca a conta|resolve|resolva|resultado de|quanto (e|da|fica|seria))\s+","",n)
+    expr=re.sub(r"\bpor ?cento de\b","/100*",expr); expr=re.sub(r"%\s*de\b","/100*",expr)
+    expr=_extenso35(expr)
+    expr=re.sub(r"raiz(?: quadrada)? de\s*(\([^)]*\)|[0-9]+(?:[.,][0-9]+)?)",r"sqrt(\1)",expr)
+    expr=expr.replace("%","/100").replace("dividido por","/").replace("vezes","*")
+    expr=re.sub(r"\bmais\b","+",expr); expr=re.sub(r"\bmenos\b","-",expr)
+    expr=expr.replace("elevado a","**").replace("a potencia de","**").replace("^","**")
+    expr=expr.replace("÷","/").replace("×","*")
+    expr=re.sub(r"\bx\b","*",expr)
+    expr=re.sub(r"(\d)\.(\d{3})(?![\d])",r"\1\2",expr)  # milhar pt-BR
+    expr=re.sub(r"(\d),(\d)",r"\1.\2",expr)  # decimal pt-BR
+    expr=expr.strip()
+    if not expr or not re.search(r"\d",expr): return None
+    if not verbo and not re.search(r"(sqrt|\+|-|\*|/|\*\*)",expr): return None
+    if re.search(r"[^0-9.+\-*/() ]",expr.replace("sqrt","")): return None
+    if len(expr)>120: return None
+    import ast as _ast
+    from decimal import Decimal,InvalidOperation
+    def ev(no):
+        if isinstance(no,_ast.Expression): return ev(no.body)
+        if isinstance(no,_ast.Constant) and isinstance(no.value,(int,float)): return Decimal(str(no.value))
+        if isinstance(no,_ast.UnaryOp) and isinstance(no.op,(_ast.UAdd,_ast.USub)):
+            v=ev(no.operand); return v if isinstance(no.op,_ast.UAdd) else -v
+        if isinstance(no,_ast.Call) and isinstance(no.func,_ast.Name) and no.func.id=="sqrt" and len(no.args)==1 and not no.keywords:
+            v=ev(no.args[0])
+            if v<0: raise ValueError("raiz negativa")
+            return v.sqrt()
+        if isinstance(no,_ast.BinOp) and isinstance(no.op,(_ast.Add,_ast.Sub,_ast.Mult,_ast.Div,_ast.Pow)):
+            a,bv=ev(no.left),ev(no.right)
+            if isinstance(no.op,_ast.Add): return a+bv
+            if isinstance(no.op,_ast.Sub): return a-bv
+            if isinstance(no.op,_ast.Mult): return a*bv
+            if isinstance(no.op,_ast.Div):
+                if bv==0: raise ZeroDivisionError
+                return a/bv
+            if bv!=bv.to_integral_value() or abs(bv)>12 or abs(a)>1000000: raise ValueError("potencia fora do teto")
+            return a**int(bv)
+        raise ValueError("no nao permitido")
+    try:
+        valor=ev(_ast.parse(expr,mode="eval"))
+    except ZeroDivisionError:
+        return {"resposta":"Divisao por zero nao tem resultado, Danilo. Nao vou inventar numero.","acao":"calculadora35","fonte":"calculadora35","aprendeu":False,"dados":{"calculadora35":{"erro":"divisao_por_zero"}}}
+    except Exception:
+        return None
+    if not valor.is_finite() or abs(valor)>Decimal("1000000000000000"): return None
+    return {"resposta":f"Da {_fmt35(valor)}, Danilo. Conta fechada.","acao":"calculadora35","fonte":"calculadora35","aprendeu":False,"dados":{"calculadora35":{"expressao":expr,"resultado":str(valor)}}}
+
 def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=None):
     """Calculadora/relogio/clima sem LLM e sem busca web, igual ao
     app.py. None = nao e deterministico, fluxo normal segue.
@@ -6504,24 +6585,9 @@ def _deterministico_v108(texto, com_rede=True, contexto=None, interaction_id=Non
     _conc = _resposta_conceitual_direta(t)
     if _conc is not None:
         return _conc
-    try:
-        from agentes.zeus_calculadora_relogio import interceptar as _calc
-    except Exception:
-        try:
-            from zeus_calculadora_relogio import interceptar as _calc
-        except Exception:
-            _calc = None
-    if _calc is not None and not _horario_funcionamento34(t):
-        try:
-            resp = _calc(t)
-        except Exception:
-            resp = None
-        if resp:
-            return {"resposta": resp, "acao": "calculadora_relogio",
-                    "fonte": "local_v108",
-                    "interpretacao": {"intencao": "calculadora_relogio",
-                                      "fonte_entendimento": "local_v108"},
-                    "aprendeu": False}
+    _calc35=_calculadora35(t, contexto)  # bloco35 antes externo
+    if _calc35 is not None:
+        _calc35=dict(_calc35); _calc35["interpretacao"]={"intencao":"calculadora","fonte_entendimento":"calculadora35_antes_externo"}; return _calc35
     if not com_rede:
         return None
     n = _sem_acento(t)
@@ -8086,25 +8152,8 @@ def resposta_com_prazo(texto, contexto=None, spotify_comando=None,
 
 
 def _calculadora_acao(texto):
-    """Conta/relogio/data internos (sem LLM/web) no app iPhone.
-    None = nao e conta nem relogio, fluxo normal segue."""
-    try:
-        from agentes.zeus_calculadora_relogio import interceptar as _zcalc
-    except Exception:
-        try:
-            from zeus_calculadora_relogio import interceptar as _zcalc
-        except Exception:
-            return None
-    if _horario_funcionamento34(texto):
-        return None
-    try:
-        r = _zcalc(texto)
-    except Exception:
-        return None
-    if not r:
-        return None
-    return {"resposta": r, "acao": "calculadora", "fonte": "calculadora",
-            "aprendeu": False}
+    """Bloco35: dono unico _calculadora35, sem modulo externo."""
+    return _calculadora35(texto)
 
 def conversar(texto):
     """Memoria B2/R2 primeiro; web na voz dele; LLM so se web falhar.
@@ -8557,7 +8606,7 @@ def prova_servidor_v154():
              "fila_linhagem28": list(_FILA_LINHAGEM27),
              "fila_linhagem29": list(_FILA_LINHAGEM27),
              "fila_linhagem30": list(_FILA_LINHAGEM27), "anuncio31": {"exa_fresco": True, "tavily_raw": True, "gate_anuncio": True, "correcao": "correcao16_nome_limpo_dedup_cliente_cache", "env_busca": _env31_diag(), "ultima_busca": dict(_ANUNCIO31_DIAG), "diag_texto": _diag31_texto()},
-             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
+             "clima33": {"correcao": "bloco33_correcao2_tempo_cidade_antes_fallback_open_meteo"}, "relogio34": {"correcao": "bloco34_correcao2_funcionamento_antes_relogio_schema"}, "calculadora35": {"correcao": "bloco35_calculadora_ast_decimal_dono_unico"}, "continuacao32": {"correcao": "bloco32_correcao_simples_curto_3x14", "ultima_guardada": bool(_ULTIMA_RESPOSTA32.get("texto"))}, "fila_pendente_persistencia": dict(_PENDENTE_PERSIST23),
              "roteador": _prova_roteador_v168(),
              "persistencia": _prova_persistencia_v168(),
              "arquivo_atual": _arquivo_servidor_atual(),
@@ -11881,6 +11930,9 @@ def _v156_deterministico(texto, contexto=None, spotify_comando=None):
     _cl33=_clima33(t, contexto)  # bloco33 clima data certa
     if _cl33 is not None:
         return _cl33
+    _calc35v=_calculadora35(t, contexto)  # bloco35 calculadora rota viva
+    if _calc35v is not None:
+        return _calc35v
     _r19 = _dono_conversa19(t, contexto, spotify_comando)
     if _r19 is not None:
         return _r19
